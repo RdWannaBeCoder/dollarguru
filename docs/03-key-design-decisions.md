@@ -1,0 +1,296 @@
+# 03 · Key Design Decisions (ADRs)
+
+Each record gives the decision, why, what was rejected, and **when to revisit**. To change one, add a new ADR that supersedes it; don't edit history.
+
+| ADR | Decision | Status |
+|---|---|---|
+| 001 | Modular monolith, one Python codebase, multiple processes | Accepted |
+| 002 | Python 3.13 + FastAPI backend; Swift 6 + SwiftUI iOS; contract-first OpenAPI | Accepted |
+| 003 | PostgreSQL is the only datastore (queue, cache, RLS tenancy); no Redis | Accepted |
+| 004 | Money = integer minor units + currency; Decimal for rates; no floats | Accepted |
+| 005 | Append-only facts with provenance; projections; outbox events (not full event sourcing) | Accepted |
+| 006 | Provider-agnostic connector framework; personal-phase sources chosen for $0 cost | Accepted |
+| 007 | Deterministic, versioned calculation engines; the LLM never does arithmetic | Accepted |
+| 008 | Jurisdiction plugins; tax rules as versioned data + code per tax year | Accepted |
+| 009 | Agent = one orchestrator with typed tools on Claude; rules-first insights; approval gate; advice perimeter | Accepted |
+| 010 | On-device OCR + template parsers + Claude vision fallback for documents | Accepted |
+| 011 | One Canadian-region VM, Docker Compose, Tailscale-only access for Phases 0–4 | Accepted |
+| 012 | Envelope encryption; age-encrypted secrets vault; restic backups | Accepted |
+| 013 | iOS: server-authoritative, GRDB read cache, no CloudKit | Accepted |
+| 014 | Tax: build the estimate engine + filing pack; file via certified software; defer certification | Accepted |
+| 015 | Ship a read-only MCP server in Phase 1 (pulled forward from Module 27) | Accepted |
+| 016 | Build-over-buy rule and REA usage policy | Accepted |
+| 017 | Notifications: APNs direct, a notification budget, quiet hours, weekly digest | Accepted |
+| 018 | Auth: Sign in with Apple + passkeys; Face ID app lock | Accepted |
+| 019 | Testing: property tests for engines, golden vectors for tax, evals for the agent | Accepted |
+| 020 | Distribution Gate: the explicit checklist before anyone other than your household uses it | Accepted |
+
+---
+
+## ADR-001 · Modular monolith
+
+**Decision.** One Python package, `dollarguru`, with bounded-context sub-packages and five entry points (`api`, `agent`, `mcp`, `worker`, `scheduler`), deployed as separate containers from the same image.
+
+**Why.** One developer working through Claude Code, one user, one VM. A monolith gives one test suite, one migration history, transactional consistency across contexts, and no network hops between them. Contexts are isolated by `import-linter` contracts, so splitting one out later is mechanical.
+
+**Rejected.** Microservices (operational cost, distributed transactions over money data). Serverless functions (cold starts, harder local testing, vendor lock-in for the job model).
+
+**Revisit when.** More than one team works on the code, or a context (likely `intelligence` or `connectivity`) needs independent scaling after distribution.
+
+---
+
+## ADR-002 · Languages and contract
+
+**Decision.** Backend in **Python 3.13** (FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, uv). iOS in **Swift 6 / SwiftUI**, iOS 26 minimum. **The OpenAPI 3.1 spec is the contract.** The Swift client is generated with `swift-openapi-generator`. Web console: server-rendered Jinja + HTMX, with no SPA framework until the PRD's web platform is built.
+
+**Why Python.** It has the strongest ecosystem for this workload: `decimal`, data and statistics libraries for recurring detection and Monte Carlo, OFX/QFX and PDF parsing, the Anthropic SDK and Claude Agent SDK, the MCP Python SDK, open-source Canadian tax references (`canatax`, `t4127-engine`) to validate against. Claude Code is highly productive in it.
+
+**Why not share code with iOS (Swift on server / Vapor).** It would allow a shared domain model, but would lose the Python finance, LLM and connector ecosystem. The OpenAPI contract plus generated types covers most of what sharing would give.
+
+**Revisit when.** The web app (PRD future platform) starts; then evaluate a SvelteKit or Next.js frontend that consumes the same OpenAPI.
+
+---
+
+## ADR-003 · PostgreSQL for everything
+
+**Decision.** PostgreSQL 17 is the system of record **and** the job queue (Procrastinate), the cache (materialized tables), the tenancy boundary (RLS) and, later, vector search (pgvector). No Redis, Kafka or separate search engine.
+
+**Why.** Fewer moving parts and one backup. Transactional outbox and job enqueueing happen in the same transaction as the data change, which removes a whole class of "event lost" bugs.
+
+**Revisit when.** Job throughput exceeds roughly 50 jobs/s sustained, or multi-region is needed.
+
+---
+
+## ADR-004 · Money representation
+
+**Decision.**
+- `Money(amount_minor: int, currency: str)`, an immutable value object. DB: `BIGINT` + `CHAR(3)`.
+- Rates, FX and prices: `Decimal`, stored as `NUMERIC(p,s)` with a declared scale per field (FX `18,10`; unit prices `20,8`; interest rates `9,6`).
+- Rounding happens only at defined boundaries, with a declared mode per engine (CRA convention: round tax to the cent, half-up). Intermediate values stay `Decimal` at full precision.
+- Arithmetic between different currencies is a type error unless an `FxRate` (with its source and date) is passed explicitly.
+- JSON: decimal strings.
+
+**Why.** Exactness, auditability and simple equality checks (NFR-031). Integer minor units make INV-01 a precise integer comparison.
+
+**Rejected.** Floats (rounding drift). `NUMERIC` for all amounts (fine, but easy to misuse in Python as float through ORMs).
+
+---
+
+## ADR-005 · Append-only facts, projections, outbox
+
+**Decision.** Provider and import data lands in immutable `raw_record` rows. The ledger (`transaction`, `holding`, `balance_observation`) is a **projection** built by deterministic code. User and agent changes are versioned `transaction_annotation` rows. Domain events go through a transactional outbox to consumers (budgets, recurring, detectors, snapshots).
+
+**Why.**
+- Re-projection after a parser or categorizer fix is a job, not a data migration.
+- It gives the edit history (FR-031, FR-441) and lets the agent's suggested categorizations show who made each change.
+- Provenance and certainty labels are available on every figure (FR-288).
+
+**Rejected.** Full event sourcing: too much ceremony for a solo build, and reporting queries become painful. Mutable rows without history fail the auditability requirement.
+
+---
+
+## ADR-006 · Connector framework and personal-phase sources
+
+**Decision.** Every source implements one interface:
+
+```python
+class SourceAdapter(Protocol):
+    kind: AdapterKind                       # plaid | questrade | wealthsimple | file | email | flinks | snaptrade | financekit ...
+    capabilities: set[Capability]           # TXNS, BALANCES, HOLDINGS, ACTIVITIES, STATEMENTS, LIABILITY_DETAILS
+    async def link(self, ctx, params) -> LinkResult            # interactive auth where needed
+    async def fetch(self, ctx, conn, cursor) -> FetchResult    # raw items + next cursor (idempotent)
+    async def health(self, ctx, conn) -> HealthStatus
+    def project(self, raw: RawRecord) -> list[LedgerFact]      # pure mapping to normalized facts
+```
+
+The `Institution.routing` field lists the preferred adapters per institution, so changing the provider for an institution is a data change. Each adapter has a recorded-fixture test suite.
+
+**Personal phase sources (Phases 0–4), ordered by preference:**
+
+| Data | Source | Cost | Notes |
+|---|---|---|---|
+| Big-bank chequing, savings, cards, LOC | **Plaid Trial plan** | $0 | New US/Canada Plaid teams created on or after Apr 15, 2026 get real production data free, capped at 10 Production Items (one Item = one institution login). Enough for one household. **Your institutions:** Scotiabank (banking, TFSA, mortgage, GIC, RESP), Tangerine (separate login), RBC (banking, TFSA, mortgage, GIC, RESP) and Sun Life (group RRSP, to confirm on Plaid). That is about 4 Items per adult. RBC has a history of Plaid breakage, so its file fallback is built first-class. |
+| Bank-held TFSA/RESP/GIC holdings (Scotiabank, RBC, Tangerine) | Plaid investments where returned + **statement parsers** | $0 | Bank investment accounts usually hold mutual funds and GICs; unit prices come from the provider holding or the statement. GIC terms (rate, compounding, maturity) always come from the confirmation or statement (M2.3). |
+| Sun Life group RRSP | Plaid (if the listing works) → otherwise **my Sun Life export + statement parsing** | $0 | Detailed transactions are online-only at my Sun Life; REA-1 maps the own-account export flow. RRSP contribution receipts come from my Sun Life documents. Employer match into a DPSP is tracked as a separate account. |
+| Questrade / Wealthsimple (not used by your household) | Deferred adapters | — | Designed (Questrade official API; Wealthsimple own-account client) but not built until another user needs them (Distribution Gate). |
+| Any account without a connection | **File import**: CSV, OFX/QFX, PDF statements | $0 | Parsers per institution, built from your own statement samples. Claude vision handles unknown PDF layouts. |
+| Near-real-time spend signal | **Bank alert emails** via IMAP on a dedicated mailbox | $0 | Parsed into `email_alert` raw records and reconciled with the provider or statement later. |
+| GICs | Manual entry + statement/confirmation PDF parsing | $0 | No aggregator reliably exposes GIC terms (research gap). |
+| Property values | Manual, with valuation date and method | $0 | Comparable-sales sites are used by you, not scraped. |
+| FX | **Bank of Canada Valet API** | $0 | Free and keyless; cache daily rates. |
+| Prices (funds without quotes) | Statement prices / manual | $0 | |
+| Credit score | Manual import (e.g. a screenshot or PDF from a free score provider) | $0 | |
+
+**Commercial swap at the Distribution Gate.** Add `flinks` (Canadian banks), `snaptrade` (brokerages), a paid Plaid plan, and an accredited open-banking provider when Canada's framework goes live. The domain model does not change.
+
+**Revisit when.** Plaid's Trial terms change, you exceed 10 Items, or Canadian open banking access opens for accredited providers.
+
+---
+
+## ADR-007 · Deterministic engines; no LLM arithmetic
+
+**Decision.** All financial calculations live in `engines/` as pure, versioned functions: budget, forecast, fixed income, amortization (Canadian semi-annual compounding), ACB, rental, net worth, retirement, debt, contribution room, and the tax engines. Each result records `engine_version` and `inputs_hash`. The agent gets numbers only from tool results. A post-check fails any answer that contains a number not present in the tool results or facts (INV-05), apart from whitelisted trivial forms such as years and counts.
+
+**Why.** PRD principles: "Explainable and auditable financial calculations"; NFR-030; risk register ("Incorrect AI recommendations").
+
+---
+
+## ADR-008 · Jurisdiction plugins and versioned rules
+
+**Decision.**
+- `tax/jurisdictions/{ca,us,xborder}` implement a `Jurisdiction` protocol: `slip_types()`, `registered_plans()`, `estimate(profile, ruleset)`, `detectors()`, `deadlines(year)`, `filing_pack(estimate)`.
+- Rule data (brackets, credit amounts, contribution limits, CPP/EI/OAS parameters, deadlines) lives in `rulesets/<jur>/<year>/*.yaml`, with a `source` citation per value (CRA page and date retrieved). It is loaded into `RuleSetVersion` with a content hash.
+- Provinces are sub-plugins (`ca/provinces/on.py`, …). **Quebec (TP-1)** is a separate later plugin. At launch, Quebec residents get estimates flagged "federal only" plus a referral note (PRD v2 Quebec gap).
+- New tax year = new ruleset folder + golden tests. Engine code changes only when the form logic changes.
+
+**Why.** Annual rule churn becomes reviewable data diffs, and US/cross-border support adds plugins without touching core tables (PRD §4 architecture requirement).
+
+---
+
+## ADR-009 · AI agent architecture
+
+**Decision.**
+1. **One orchestrator** (the CFO) with a typed tool layer, not a society of agents. The PRD's specialized workflows (Cash Flow, Budget, Investment, GIC, Property, Tax, Retirement, Purchase, Household) are implemented as **tool groups plus workflow prompts** that the orchestrator selects. This follows the PRD's note that multiple independent LLMs are not required.
+2. **Models (Anthropic API):** `claude-sonnet-5-5` for conversation and planning; `claude-haiku-5-5` for high-volume categorization suggestions, extraction cleanup and insight narration; `claude-opus-5-5` reserved for offline jobs such as the annual tax-review pass and eval grading. Model IDs are config.
+3. **Insights are rules-first.** Detectors decide *whether* something matters and compute the numbers. The LLM only writes the explanation and helps rank, so the product still works if the LLM is down.
+4. **Approval gate.** Tools are split into `read` (default) and `propose`. Proposals create `ApprovalRequest`s. Nothing changes until you approve. There are no tools for money movement, trading or contacting third parties (PRD §10).
+5. **Advice perimeter.** Each answer is classified as education, general guidance, personalized cash-flow and registered-account mechanics (in scope), or security-specific investment recommendations (out of perimeter: the agent explains the trade-offs and does not name specific securities to buy or sell). This follows CSA Staff Notice 11-348 context and keeps the product distributable later without registration. While the only user is you, the perimeter is still enforced so the behaviour you validate is the behaviour you would ship.
+6. **Context card.** A compact household summary (≈2–4k tokens, regenerated on change) is cached with Anthropic prompt caching. Detail always comes from tools.
+7. **Memory** = explicit `MemoryItem`s created only with consent and shown in Settings; no hidden long-term memory.
+
+Details in `05-ai-agent-design.md`.
+
+---
+
+## ADR-010 · Documents and OCR
+
+**Decision.** Capture and first-pass OCR on the device (VisionKit document camera + Vision text recognition, plus the structured document recognition API on iOS 26 where available). Server-side, use template parsers for high-volume known layouts (your banks' statements, CRA slips, NOA) and **Claude vision with a JSON schema** for everything else. Fields carry confidence, and low confidence goes to review.
+
+**Why build.** On-device OCR is free and private. Template parsers for a household's dozen document layouts are cheap to write with Claude Code. Per-page OCR vendors (about $0.01–$0.08 per page from the research) are unnecessary at personal volume.
+
+**Revisit when.** Thousands of users with diverse documents. Then benchmark a commercial receipt API against Claude vision on cost and accuracy.
+
+---
+
+## ADR-011 · Hosting for Phases 0–4
+
+**Decision.** One Linux VM in a **Canadian region** (**Toronto**, as decided; for example DigitalOcean TOR1 or AWS Lightsail `ca-central-1`), 2 vCPU / 4 GB RAM / 80 GB disk, Docker Compose, **Tailscale-only access**, OpenTofu for the VM, DNS and backup bucket. Verify current pricing at setup; this class of VM is typically in the low tens of dollars per month.
+
+**Why.**
+- Canadian data residency from day one (useful for Quebec Law 25 and PIPEDA expectations later).
+- Smallest attack surface: there is no public endpoint.
+- Lowest cost; the same images move to managed AWS `ca-central-1` at the Distribution Gate.
+
+**Rejected.**
+- Running on your Mac: the agent must monitor 24/7.
+- Fully managed PaaS now: more cost and lock-in, with no benefit for one user.
+- Supabase or Firebase: RLS-heavy designs are possible there, but the job queue, encryption and agent process still need a server.
+
+---
+
+## ADR-012 · Secrets, encryption, backups
+
+**Decision.**
+- Secrets (Plaid access tokens, my Sun Life session material if an export helper is used, the Anthropic key, the APNs key) live in an **age-encrypted vault file**. The master identity is held in the VM's root-only tmpfs at boot, entered via `deploy.sh` from your password manager. Access goes through the `SecretStore` interface (AWS KMS / Secrets Manager adapter later).
+- Raw payloads and documents use per-object envelope encryption (libsodium secretbox, a random data key wrapped by the master key).
+- Backups: restic (encrypted) to a Canadian-region S3-compatible bucket, with monthly automated restore drills.
+
+---
+
+## ADR-013 · iOS data strategy
+
+**Decision.**
+- The server is authoritative. The app keeps a **GRDB (SQLite)** read cache filled by `/sync` cursors, which gives instant launch, offline read, and widgets that read the shared app-group database.
+- Writes go to the API, optimistically applied locally and rolled back on error.
+- No CloudKit or SwiftData sync, to avoid split-brain financial data.
+- Face ID lock; screenshots blurred in the app switcher.
+
+---
+
+## ADR-014 · Tax: estimate + filing pack, file via certified software
+
+**Decision.**
+- Build the Canadian T1 **estimate** engine (federal + provinces except Quebec at first), TaxItems discovery, and a **FilingPack**: a line-by-line worksheet and slip summary.
+- During personal use you **file through NETFILE-certified consumer software** (several are free or pay-what-you-want and support Auto-fill my return), using the pack to check every line.
+- The engine is validated against CRA worked examples, the open-source `canatax` and `t4127-engine` packages (used only as test oracles; note that `t4127-engine` is AGPL, so it is not linked into distributed code), and your own past returns (golden vectors).
+- **Deferred to the Distribution Gate:** CRA NETFILE certification (annual, product-level) vs embedding a certified partner (the research found CloudTax offers an API, with no Quebec support).
+
+**Why.** Certification is impossible to justify for one user. The estimate engine and year-round TaxItems are the differentiating part (PRD Module 12). Filing itself is a commodity.
+
+---
+
+## ADR-015 · MCP server in Phase 1
+
+**Decision.** Ship a **read-only MCP server** in Phase 1 (PRD Module 27 was "Could", Phase 5) exposing the same application services: `get_accounts`, `search_transactions`, `get_budget_status`, `get_cashflow_forecast`, `list_upcoming_events`, `get_networth`, `list_insights`, `explain_insight`, and more as contexts land. Transport: streamable HTTP inside the tailnet, plus a stdio shim for Claude Desktop and Claude Code.
+
+**Why.**
+- You can interrogate your real data with Claude **before** the in-app agent exists (Phase 3), which is the fastest way to learn which questions and insights matter.
+- The MCP tools are the same tool layer the Phase 3 agent uses, so they are built once and tested early.
+
+**Guardrails.** Household-scoped token; read-only; every call is audit-logged; the `ai_access` consent check applies.
+
+---
+
+## ADR-016 · Build-over-buy and REA policy
+
+**Rule.** Build when the 24-month total cost of building (your time via Claude Code, compute, upkeep) is lower than buying **and** building does not create compliance exposure you cannot carry. During personal use, buy only:
+- the Apple Developer Program (TestFlight, APNs; required)
+- Anthropic API usage
+- the VM and bucket
+- a domain name (optional; only if you want a public name)
+
+Everything else is built or uses free tiers and official free APIs (Plaid Trial, BoC Valet).
+
+**REA (Reverse Engineer Anything, `morluto/rea`).** Use REA to understand how existing software behaves so we can implement our own version. It is never used to copy proprietary code or assets, or to bypass security. Allowed targets:
+1. Your own accounts' web apps and network traffic, to keep own-account read paths working (my Sun Life export; RBC/Scotiabank/Tangerine statement export flows).
+2. Observable behaviour of competitor features on the web (e.g. how a recurring-detection UI treats variable amounts, how rules interact), producing a **behaviour spec**, not code.
+3. File formats you legitimately possess (exported statements, tax-software export files) to build importers and exporters.
+
+Every REA investigation produces `docs/re/<target>.md` with findings labelled **seen / inferred / unknown**, the legal basis (own account, interoperability), and the clean-room spec Claude Code then implements. Full playbook: `08-reverse-engineering-playbook.md`.
+
+---
+
+## ADR-017 · Notifications
+
+**Decision.**
+- APNs called directly from the worker (token-based `.p8` auth), with no Firebase.
+- Every push maps to an `Insight` or `FinancialEvent`.
+- A per-user **notification budget** (default: at most 3 pushes/day, unlimited for `urgent`), quiet hours (default 21:00–08:00), dedupe keys, and a Sunday weekly digest.
+- Thresholds are user-configurable (risk register: intrusive notifications).
+
+---
+
+## ADR-018 · Authentication
+
+**Decision.**
+- Sign in with Apple on iOS (server verifies the identity token) issues a server session plus a device-bound refresh token, stored in the Keychain.
+- Passkeys (WebAuthn) for the web console.
+- MFA is implied by device and passkey; Face ID gate on app launch and before showing account numbers.
+- Household invites by single-use link.
+- Advisor grants (Phase 4) are separate, scoped and expiring.
+
+---
+
+## ADR-019 · Quality strategy
+
+**Decision.**
+- **Engines:** unit tests plus Hypothesis property tests for every invariant in the domain model (INV-01…10).
+- **Tax:** golden vectors per year (CRA examples, your previous returns, oracle comparisons), with a 100% pass gate before a ruleset version is activated.
+- **Adapters:** recorded fixtures (VCR-style, scrubbed), plus a nightly live smoke test against your own connections.
+- **Agent:** an eval set of more than 150 questions with expected tool calls and facts, faithfulness and perimeter graders, regression gated in CI for prompt and model changes.
+- **iOS:** snapshot tests per screen against the PRD mockups, plus UI tests for critical flows.
+
+Details in `09-testing-and-quality.md`.
+
+---
+
+## ADR-020 · Distribution Gate
+
+Before anyone outside your household uses DollarGuru, all of these must be true:
+1. Trademark clearance (CIPO/USPTO) for "DollarGuru"; App Store name reserved.
+2. Move to managed infrastructure (`ca-central-1`): RDS, KMS, WAF, public ingress; pen test.
+3. Commercial connectivity contracts (Flinks/SnapTrade/Plaid paid) or an accredited open-banking path; any own-account export helpers are removed from distributed builds unless an authorized path exists.
+4. Privacy program: PIPEDA/Law 25 assessment, privacy policy, data-retention jobs live, breach-response runbook; SOC 2 readiness if selling to partners.
+5. Advice perimeter reviewed by counsel (CSA/CIRO, provincial planner title rules).
+6. Tax filing path chosen (certification vs partner) and Quebec plan.
+7. Business model decided (subscription; no data selling, per NFR-014).

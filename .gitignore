@@ -1,0 +1,77 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Secrets — never commit (vault master keys, env files, provider tokens)
+.env
+.env.*
+!.env.example
+*.key
+*.p8
+*.pem
+age-identity*.txt
+secrets/*.plain
+secrets.dec.*
+
+# Real financial data and captures (REA/HAR, statements, exports)
+*.har
+captures/
+real-data/
+statements/
+*.ofx
+*.qfx
+!backend/tests/fixtures/**/*.ofx
+!backend/tests/fixtures/**/*.qfx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Node (tooling only)
+node_modules/
+
+# Xcode / Swift
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+.build/
+.swiftpm/xcode/
+*.ipa
+*.dSYM.zip
+*.dSYM
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+*~
+
+# Infra
+infra/tofu/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Local databases and backups
+*.sqlite
+*.sqlite3
+*.dump
+pgdata/
+restic-cache/

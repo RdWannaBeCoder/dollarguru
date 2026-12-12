@@ -1,0 +1,178 @@
+# 07 · Phase Plan: design everything, build phase by phase
+
+**Rollout scope now:** Phases 0–4 (personal use in your household). Phases 5–6 are designed (hooks exist in the domain model and architecture) but not built.
+**Who builds:** Claude Code, working from this pack and the PRD v2.1 (`docs/prd/DollarGuru PRD v2.1.pdf`).
+**How progress is judged:** every phase ends with an **exit test you run on your own money**. A phase counts as done when it is useful in your own life, not just when its features exist.
+
+---
+
+## 0. Operating model with Claude Code
+
+1. **One milestone = one branch = one PR.** Each milestone below is sized for roughly 1–3 Claude Code sessions.
+2. Before coding a milestone, Claude Code writes `docs/specs/M<id>.md`. This is a short spec listing the FR IDs covered, the API changes, the migrations, the tests, and any open questions. You review it, then Claude Code implements it.
+3. **Definition of done (every milestone):**
+   - tests green: unit, property, integration
+   - `openapi.json` regenerated, with no unintended breaking diff
+   - migrations reversible
+   - the iOS screen matches the PRD mockup, verified by a snapshot test
+   - docs updated
+   - `CHANGELOG.md` entry
+4. **Engines first, then services, then API, then iOS.** Engines are pure functions and the cheapest place to get correctness right.
+5. **Seed data:** the synthetic *Rivera household* from the PRD screens (Ottawa, CAD, Northbank GIC maturing Jan 15, 2027 for $26,025) is the dev and test fixture throughout. Real data exists only in prod.
+6. **REA tasks** (`08-reverse-engineering-playbook.md`) are separate milestones that produce `docs/re/*.md` behaviour specs before the implementation milestone that uses them.
+
+---
+
+## Phase 0 — Foundation
+
+**Goal:** a deployable skeleton that has every hard decision built in: money, provenance, tenancy, audit, outbox, jurisdictions and auth.
+
+| ID | Milestone | Key outputs | PRD refs |
+|---|---|---|---|
+| M0.1 | Repo & tooling | Monorepo layout, `uv` workspace, Ruff/Pyright/pytest/Hypothesis, import-linter contracts (layering + INV-10 "no money movement"), pre-commit, GitHub Actions (lint, type, test) | NFR-030 |
+| M0.2 | Core primitives | `Money`, `Decimal` helpers, `FxRate` conversion, rounding policies, provenance mixin, ID types, clock abstraction; property tests | NFR-031, ADR-004 |
+| M0.3 | Database baseline | Postgres in Compose, Alembic, `schema/001_core.sql` as the first migration, RLS policies + session-variable middleware, audit hash chain, outbox table + dispatcher | NFR-004–006, ADR-003/005 |
+| M0.4 | Identity & household | SIWA verification, sessions, device refresh tokens, Household/Person/Membership/Consent, single-owner flow, passkey login for the console | NFR-002/003, FR-080 (partial) |
+| M0.5 | Platform data | Currency table, BoC Valet FX job, Institution seed with routing for **Scotiabank, Tangerine, RBC, Sun Life** (plus the major Canadian banks for later), Category taxonomy seed (incl. CRA T776 expense set), Merchant seed, `rulesets/ca/2026/` skeleton with TFSA/RRSP/FHSA limits and key deadlines (each cited) | FR-010, FR-020 |
+| M0.6 | Infra | OpenTofu VM in **Toronto**, Tailscale, Caddy, Compose prod profile, restic backups + restore drill job, Healthchecks pings, `deploy.sh`, GHCR images, deploy workflow over Tailscale | ADR-011/012 |
+| M0.7 | iOS shell | Xcode project, DGKit packages, design tokens from the PRD screens, 5-tab navigation (Home, Money, Wealth, Goals, AI CFO), SIWA sign-in, Face ID gate, generated OpenAPI client, GRDB cache + `/sync`, TestFlight build | §6 navigation |
+| M0.8 | Web console shell | HTMX console behind passkeys: health page, jobs page, audit viewer, manual data-entry forms (generic) | — |
+
+**Exit test:** you sign in on your iPhone over Tailscale, see an empty household with today's USD/CAD rate, and a backup has been restored successfully by the drill job.
+
+---
+
+## Phase 1 — Core financial management
+
+**Goal:** all your day-to-day accounts flow in automatically (or through a fallback), are categorized, budgeted and watched, and you can question your data with Claude through MCP.
+
+| ID | Milestone | Key outputs | PRD refs |
+|---|---|---|---|
+| M1.1 | Connectivity framework | `SourceAdapter` protocol, Connection/SyncRun/RawRecord, idempotent ingest, projection pipeline, dedupe, pending→posted, sync scheduling, Connection Health Center (API + console + iOS) | FR-001–010, Module 16 (FR-320–326), NFR-033/034 |
+| M1.2 | File import adapter | CSV/OFX profiles and PDF statement parsers for **RBC (first, as the Plaid fallback), Scotiabank, Tangerine and Sun Life**, built from your exports, OFX/QFX via ofxtools, PDF statement parsers (your banks), unknown-PDF → Claude vision extraction with review queue | FR-005/006, FR-253 |
+| M1.3 | Plaid adapter | Plaid Link in iOS, Trial-plan production team; connect Scotiabank, Tangerine (separate Item), RBC and try Sun Life; `/transactions/sync` cursors, balances, liabilities (mortgages), investments (bank TFSA/RESP, Sun Life RRSP where returned), webhook optional; Item budget tracker (Trial cap 10) | FR-001–004 |
+| M1.4 | Bank investment accounts | Map Plaid investment holdings for Scotiabank/RBC/Tangerine TFSA and RESP accounts; statement parsers for fund holdings and GIC confirmations; flag GICs for M2.3 detail capture | FR-100 (prep), ADR-006 |
+| M1.5 | **REA-1** my Sun Life own-account behaviour spec | `docs/re/my-sun-life.md`: where transaction history, fund holdings, unit prices and documents (RRSP receipts) live in my Sun Life; available exports; stable steps for a user-present export | ADR-016 |
+| M1.6 | Sun Life adapter | Plaid if the Sun Life listing works for your plan; otherwise an import profile for my Sun Life exports/statements (contributions, employer match, fund switches, unit prices); group RRSP + DPSP as separate accounts | FR-212 (prep) |
+| M1.7 | Email alerts adapter | Dedicated mailbox, IMAP poller, parsers for your banks' alert emails (amount/merchant/card), reconciliation against provider rows | FR-003 (latency), Module 22 (partial) |
+| M1.8 | Transfers & categorization | Transfer pairing engine, rules engine (ordered, deterministic), merchant normalization, Haiku suggestion batcher with cache, correction → learned-rule proposal, bulk triage swipe UI, edit log | FR-020–032, FR-440/441 |
+| M1.9 | Budgets | Budget/Line/Period, views over transactions (overlap without double counting), rollover, pace projection, pay-cycle & zero-based methods (Should), iOS Budgets screens | FR-040–052, FR-443/444 |
+| M1.10 | **REA-2** Recurring/subscription behaviour study | `docs/re/recurring-detection.md`: how leading apps handle variable amounts, annual renewals, price changes, cancellations (observable behaviour only) | ADR-016 |
+| M1.11 | Recurring & subscriptions | Recurring engine (cadence fit, tolerance, price history), suspected→active flow, renewals, duplicate household subscriptions, historical spend | FR-060–070 |
+| M1.12 | Household sharing | Invites, roles, private/shared visibility, member budgets, split/allocation, activity history | FR-080–092 |
+| M1.13 | Timeline & rule-based insights | FinancialEvent timeline, detector framework, first detectors (bill_due, price_increase, duplicate_charge, unusual_txn, budget_pace, connection_stale, balance_drift, scam_pattern rules), template narration, insight feed, APNs with notification budget & quiet hours | FR-283 (rules), Module 20 (partial), Module 26 (FR-420–422, 425) |
+| M1.14 | Basic net worth | Daily snapshot (accounts only), history chart, liquid vs illiquid | FR-190–194 |
+| M1.15 | **MCP server (read)** | Streamable HTTP in the tailnet + stdio shim; tools: accounts, transactions, spending, budgets, recurring, events, insights, net worth; consent + audit | Module 27 (pulled forward), ADR-015 |
+| M1.16 | Export & deletion | Full export, account disconnect keeping history, household delete with crypto-shred | NFR-009, NFR-012, NFR-035 |
+
+**Exit test (2 weeks of real use):**
+- At least 95% of your transactions arrive within 24 h with no manual entry (fallbacks included).
+- At least 90% are auto-categorized correctly after 2 weeks of corrections.
+- Every account has a health status.
+- You received at least one genuinely useful alert.
+- You answered three real questions about your money from Claude Desktop through MCP.
+
+---
+
+## Phase 2 — Wealth and planning
+
+**Goal:** the whole balance sheet (investments, GICs, property, debt, registered room) is tracked, with forecasts and plans.
+
+| ID | Milestone | Key outputs | PRD refs |
+|---|---|---|---|
+| M2.1 | Securities, prices, holdings | Security master, price jobs (provider holding prices, statement unit prices, manual), holdings projection, allocation, concentration, fees, double-count guard | FR-100–111, INV-03 |
+| M2.2 | ACB engine (Canada) | Pooled ACB per person per security across non-registered accounts, ROC/reinvested distributions, superficial-loss flags, realized/unrealized gains | FR-102/103, FR-446, FR-112 |
+| M2.3 | Fixed income & GICs | Instrument CRUD + statement parsing, the `fixed_income` engine (compounding, payout, day count, accrual, annual interest by tax year), maturity events 30/7/1 days, decision capture, renewal chain, ladder view | FR-120–131, FR-448 |
+| M2.4 | Liabilities & amortization | Mortgage/loan details, a Canadian amortization engine (semi-annual compounding for fixed), renewal events, prepayment modelling | FR-143–145, FR-154 |
+| M2.5 | Property & rental | Properties, valuations (dated, labelled estimate), leases, rental ledger via tags, `rental` engine (cash flow, NOI, yield, equity), vacancy/maintenance assumptions, T776-ready categorization | FR-140–160 |
+| M2.6 | Contribution room | Room & events for TFSA/RRSP/FHSA/RESP (incl. CESG tracking), limits from rulesets, deadlines, over-contribution warnings & 1%/month exposure preview (labelled estimate; verify the rule in the ruleset with a citation), NOA import hook (manual until Phase 4) | Module 17 (FR-330–339) |
+| M2.7 | Goals | Goals, links, required savings, forecast completion, conflicts, simulations | FR-170–180 |
+| M2.8 | Cash-flow forecast & calendar | Forecast engine (recurring + budgets + events + maturities), low-balance detector, calendar UI, safe-to-spend | Module 18 (FR-340–346), FR-047, FR-275 |
+| M2.9 | Debt planner | Avalanche/snowball/custom schedules, interest saved, payoff dates | Module 19 (FR-350–355) |
+| M2.10 | Net worth & health (full) | Attribution of changes, health indicators, savings rate, emergency months, debt ratios | FR-195–203 |
+| M2.11 | Retirement | Deterministic + seeded Monte Carlo engine, CPP/OAS start-age modelling from rulesets, pensions, inflation, sequence risk, chance of success | FR-210–224, FR-449 |
+| M2.12 | Reports | Balance over time, Sankey cash flow, treemap, custom date ranges, CSV export | Module 21 (FR-370–376) |
+| M2.13 | MCP tools (wealth) | Add read tools for all of the above | ADR-015 |
+
+**Exit test:**
+- Your net worth in DollarGuru matches a manual reconciliation within 0.5%.
+- Each GIC's maturity value matches the bank's confirmation to the cent.
+- The mortgage balance after the next payment matches the lender's within $1.
+- Your TFSA and RRSP room matches CRA My Account, and RESP grant (CESG) totals match the RESP statements.
+
+---
+
+## Phase 3 — AI CFO
+
+**Goal:** a trustworthy agent that explains, forecasts, simulates and proactively advises, with every number traceable to the engines.
+
+| ID | Milestone | Key outputs | PRD refs |
+|---|---|---|---|
+| M3.1 | Agent runtime | `agent` container, sessions/turns/tool calls, SSE streaming, context card + prompt caching, token budget | FR-270–273, NFR-024 |
+| M3.2 | Tool layer v1 | Typed read/simulate tools over the application services (shared with MCP) | FR-271 |
+| M3.3 | Guards | Faithfulness checker, perimeter classifier, certainty labelling, action-honesty rewrite, PII minimization | FR-284, FR-288, ADR-009 |
+| M3.4 | Approvals | Propose tools → ApprovalRequest → approve/reject UI (iOS + console); audit | FR-289 |
+| M3.5 | Narration | Haiku narration of insights from facts; weekly digest; insight feed with approve-before-act | Module 20 (FR-360–367) |
+| M3.6 | Scenario simulator | Engines for prepay vs invest, RRSP vs TFSA (marginal-rate placeholder until Phase 4), sell vs keep rental, GIC options, refinance | Appendix simulator |
+| M3.7 | Purchase advisor | Workflow + `simulate_purchase`, alternatives, record decision, outcome checks | FR-300–315 |
+| M3.8 | Detectors v2 | idle_cash, goal_off_track, rental_noi_drop, mortgage_renewal, savings finder | FR-274–282, FR-445 |
+| M3.9 | Memory & preferences | Consent-gated MemoryItems, Settings to view/delete, tone settings | FR-286, FR-451 |
+| M3.10 | Evals harness | 150-question Rivera eval set, graders, CI gate | ADR-019 |
+| M3.11 | Credit score import & scam detection v2 | Score import (screenshot/PDF), LLM-assisted scam explanation over rule hits | Module 24 (import), FR-423/424 |
+
+**Exit test (30 days):**
+- At least 20 real questions answered with 0 faithfulness failures in the audit.
+- At least 70% of the insights you received are rated useful.
+- At least one decision recorded, with its outcome check scheduled.
+
+---
+
+## Phase 4 — Canadian tax
+
+**Goal:** year-round tax intelligence and a filing pack that makes filing your own return a checking exercise.
+
+| ID | Milestone | Key outputs | PRD refs |
+|---|---|---|---|
+| M4.1 | Tax context & profiles | TaxProfile per person per year, residency (CA basic), dependants, province-on-Dec-31 | FR-230–233 |
+| M4.2 | Document vault | Full Document/Extraction/EvidenceLink, Share Extension, camera capture, review queue, tax-year organization, retention controls | Module 13 (FR-250–264) |
+| M4.3 | Slip parsers | Templates for T4, T4A, T5, T3, T5008, RRSP/FHSA receipts, T2202, donation receipts, NOA (built from your own documents) | FR-243–244 |
+| M4.4 | **REA-3** Tax-software interoperability study | `docs/re/tax-software-import.md`: which import formats your chosen certified software accepts (e.g. prior-year files, slip import); feasibility of producing an importable file vs a worksheet | ADR-014/016 |
+| M4.5 | `tax_ca` engine | Federal + ON (then other provinces) T1 lines, credits, CPP/EI overpayment, OAS clawback, pension splitting flag, capital gains from ACB, GIC annual accrual, rental T776, versioned rulesets; golden vectors (CRA examples, oracles, your past returns) | FR-240–242, FR-245 |
+| M4.6 | TaxItems discovery | Medical (12-month window choice), donations (carry-forward), childcare, moving, home office, union dues, tuition transfer: eligibility tri-state + evidence | FR-234–240, FR-247 |
+| M4.7 | Tax scenarios | Marginal rate tool, RRSP contribution what-ifs, pension splitting what-if, donation timing | FR-242, FR-337 |
+| M4.8 | Benefits & notices | CCB / GST-HST credit / provincial benefit schedules (from rulesets), NOA parsing → room reconciliation, instalment reminders | Module 25 (FR-410–416), FR-339 |
+| M4.9 | Filing pack | Line-by-line worksheet PDF + slip summary + missing-document checklist; status tracking; post-filing NOA comparison | FR-246, FR-248 |
+| M4.10 | Email receipts | Receipts/bills via the mailbox → documents → evidence matching | Module 22 (FR-380–385) |
+| M4.11 | Advisor access | Read-only, scoped, expiring grants; accountant view of the filing pack | Module 23 (FR-390–395) |
+
+**Exit test (your 2026 tax year, filed in spring 2027):**
+- DollarGuru's estimate matches the certified software's result within $5 per person.
+- No slip is missed.
+- The NOA matches the filed return and updates contribution room automatically.
+
+---
+
+## Distribution Gate (between Phase 4 and any public release)
+
+See ADR-020. This is a project of its own (infra migration, commercial connectors, privacy program, legal review of the advice perimeter, filing path, business model). It is planned only after the Phase 4 exit test passes.
+
+---
+
+## Phase 5 — US expansion (designed, not scheduled)
+
+| Area | Hook already in place | Work when scheduled |
+|---|---|---|
+| Accounts | `jurisdiction`, `currency`, US registered-plan enums reserved | US institutions in routing; FinanceKit adapter (US Apple Card/Cash/Savings); paid aggregator |
+| Investments | Lot model alongside ACB pools | US lot methods (FIFO/specific ID), wash-sale flags, 1099-B import |
+| Tax | `Jurisdiction` protocol; `TaxSlip.slip_type` open enum; `RuleSetVersion` per jurisdiction | `tax_us` federal + state plugins, W-2/1099 parsers, US filing partner (embedded e-file vendor) |
+| Retirement | Plan model is jurisdiction-neutral | Social Security, 401(k)/IRA rules |
+
+## Phase 6 — Cross-border intelligence (designed, not scheduled)
+
+| Area | Hook | Work |
+|---|---|---|
+| Residency | `ResidencyPeriod` multi-period | Part-year residency workflows, flags for treaty tie-breaker *facts* (never a determination) |
+| Income | Jurisdiction on accounts and slips; FX with source and date | Duplicate-income guard in consolidation; source-of-income tagging |
+| Credits | `ForeignTaxPaid` | FTC calculation both directions, with professional review |
+| Reporting | `ForeignAssetReport` | T1135 / FBAR / Form 8938 threshold monitoring as detectors |
+| Coordination | `CrossBorderLink` | Coordinated filing packs per jurisdiction; reviewer workflow (AccessGrant `read_tax`) |

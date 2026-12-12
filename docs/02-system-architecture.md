@@ -1,0 +1,290 @@
+# 02 · System Architecture
+
+**Status:** v1.0 · Dec 12, 2026
+**Shape:** a modular monolith in Python, one PostgreSQL database, a native iOS app, a small web console, and an MCP server. It runs on one Canadian-region VM for Phases 0–4 (personal use). Every external dependency sits behind an interface, so moving to managed cloud services at distribution time changes configuration, not code.
+
+---
+
+## 1. Context (C4 level 1)
+
+```mermaid
+flowchart LR
+    U["You / household members<br/>(iPhone)"]
+    D["You at the desk<br/>(Mac: web console, Claude Desktop/Code)"]
+    A["Accountant (Phase 4)<br/>read-only grant"]
+    DG["DollarGuru platform"]
+    P["Plaid (Trial, 10 items)<br/>banks and cards"]
+    Q["Scotiabank · Tangerine · RBC<br/>(via Plaid; statement fallback)"]
+    W["Sun Life group RRSP<br/>(Plaid or my Sun Life export)"]
+    F["Statement files<br/>CSV / OFX / QFX / PDF"]
+    E["Mailbox (IMAP)<br/>bank alerts, receipts"]
+    B["Bank of Canada Valet<br/>FX rates"]
+    M["Fund unit prices<br/>(provider holdings / statements)"]
+    L["Anthropic API<br/>(Claude models)"]
+    APN["Apple Push (APNs)"]
+    CRA["Certified tax software<br/>(filed by you; Phase 4)"]
+
+    U <--> DG
+    D <--> DG
+    A --> DG
+    DG --> P & Q & W & B & M & L
+    F --> DG
+    E --> DG
+    DG --> APN --> U
+    DG -- "filing pack" --> CRA
+```
+
+**There are no outbound money-movement integrations, by design.** Every external data scope is read-only (INV-10).
+
+---
+
+## 2. Containers (C4 level 2)
+
+```mermaid
+flowchart TB
+    subgraph Device["iPhone"]
+        IOS["iOS app (SwiftUI)<br/>GRDB cache, Face ID lock"]
+        WID["Widgets / App Intents"]
+        SHR["Share + camera extension<br/>(on-device Vision OCR)"]
+        NSE["Notification service ext."]
+    end
+    subgraph Mac["Your Mac"]
+        WEB["Web console (browser)"]
+        CC["Claude Desktop / Claude Code<br/>(MCP client)"]
+    end
+    subgraph VM["Canadian VM — Docker Compose — Tailscale only"]
+        CADDY["Caddy (TLS, reverse proxy)"]
+        API["api — FastAPI<br/>REST + OpenAPI, auth, console"]
+        AGENT["agent — FastAPI<br/>CFO orchestrator, chat SSE"]
+        MCP["mcp — MCP server<br/>(read-only tools)"]
+        WRK["worker — Procrastinate<br/>sync, projection, detectors, snapshots"]
+        SCH["scheduler — periodic jobs"]
+        PG[("PostgreSQL 17<br/>RLS, pgcrypto")]
+        FS[("Document store<br/>encrypted files")]
+        VAULT[("Secrets vault<br/>age-encrypted")]
+    end
+    BK[("Offsite backup<br/>S3-compatible, CA region")]
+
+    IOS & WID & SHR --> CADDY
+    WEB --> CADDY
+    CC --> MCP
+    CADDY --> API & AGENT
+    API --> PG & FS
+    AGENT --> PG
+    MCP --> PG
+    WRK --> PG & FS & VAULT
+    SCH --> WRK
+    PG -. "restic, nightly" .-> BK
+    FS -. "restic, nightly" .-> BK
+```
+
+| Container | Responsibility | Tech |
+|---|---|---|
+| **api** | Auth, REST resources for every context, file upload, the OpenAPI contract, the web console (server-rendered pages), webhooks (Plaid) | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2, Jinja2 + HTMX for the console |
+| **agent** | Conversational CFO: session handling, tool routing, streaming answers (SSE), approval requests, insight narration | Same codebase, separate process; Anthropic Python SDK / Claude Agent SDK |
+| **mcp** | Read-only MCP tools over the same application services (Module 27, pulled forward) | Official MCP Python SDK, streamable HTTP; stdio shim for Claude Desktop |
+| **worker** | Background jobs: connector syncs, raw-to-ledger projection, categorization, recurring detection, budget/forecast recompute, insight detectors, snapshots, price/FX fetch, email polling, document extraction, notification dispatch | Procrastinate (Postgres-backed queue), same codebase |
+| **scheduler** | Cron-like periodic tasks | Procrastinate periodic tasks |
+| **PostgreSQL** | System of record. RLS by `household_id`; JSONB for raw payloads; optional pgvector later for document search | PostgreSQL 17 |
+| **Document store** | Original documents and statements, encrypted per file | Local volume behind a `BlobStore` interface (S3 later) |
+| **Secrets vault** | Provider tokens (Plaid access tokens), API keys | age-encrypted file + in-memory decryption; `SecretStore` interface (KMS later) |
+| **iOS app** | All PRD screens; local read cache; capture; notifications; widgets | Swift 6, SwiftUI, Swift Charts, GRDB, swift-openapi-generator client, VisionKit/Vision |
+
+**One codebase, several processes.** `api`, `agent`, `mcp`, `worker` and `scheduler` are entry points of one Python package (`dollarguru`), started with different commands. This is the cheapest architecture to build with Claude Code and to run on one VM. The context boundaries in §4 keep a later split possible.
+
+---
+
+## 3. Key runtime flows
+
+### 3.1 Ingestion pipeline (Modules 1, 2, 4, 16)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as scheduler
+    participant W as worker
+    participant A as SourceAdapter
+    participant DB as Postgres
+    S->>W: sync_connection(conn_id) (every 4–6 h, or Plaid webhook)
+    W->>A: fetch(cursor)
+    A-->>W: raw items + new cursor
+    W->>DB: INSERT raw_record ON CONFLICT DO NOTHING
+    W->>DB: SyncRun(outcome, counts)
+    W->>W: project(raw → Transaction / Holding / Balance)
+    W->>W: dedupe (dedupe_key, pending→posted, CSV↔provider match)
+    W->>W: transfer pairing (amount ± fx, ±3 days, own accounts)
+    W->>W: categorize (user rules → learned rules → merchant default → ML/LLM suggestion)
+    W->>DB: Transaction + TransactionAnnotation + OutboxEvent(TransactionsChanged)
+    W->>W: outbox consumer → recompute BudgetPeriods, RecurringSeries, Forecast
+    W->>W: detectors → FinancialEvent → Insight (dedupe, severity)
+    W->>W: notifier → APNs (respecting budget and quiet hours)
+```
+
+- **Categorization order** is deterministic: (1) user rules, (2) accepted learned rules, (3) merchant default, (4) a model suggestion. The model is a small classifier trained on your own corrections, or a Claude Haiku call batched per sync, cached per normalized description. Model output is stored as `certainty=estimated` with `author=model`, and the UI shows it as a suggestion until it is confirmed or a rule covers it.
+- **Recurring detection** groups by merchant and normalized amount, fits a cadence (weekly to annual) by interval statistics, and needs three or more occurrences or user confirmation. Its tolerance absorbs price changes, and a price change raises a `price_increase` event (FR-063).
+
+### 3.2 Proactive loop (Module 20, Module 14)
+
+```mermaid
+flowchart LR
+    EV["FinancialEvent<br/>(scheduled + detected)"] --> DET["Detectors<br/>(pure rules, versioned)"]
+    DET --> CAND["Insight candidates<br/>facts computed by engines"]
+    CAND --> RANK["Rank + dedupe + budget<br/>(severity × value × urgency)"]
+    RANK --> NARR["Narrate (Phase 3)<br/>Claude writes title/body<br/>from facts only"]
+    NARR --> CHK["Faithfulness check<br/>numbers ⊆ facts"]
+    CHK --> FEED["Insight feed / weekly digest"]
+    CHK --> PUSH["Push if urgent<br/>and within budget"]
+```
+
+- **Detectors are code, not prompts.** Examples: GIC matures in ≤ 30 days with no decision recorded; projected balance below the buffer within 14 days; subscription price up by more than 5%; duplicate charge; TFSA over-contribution risk; RRSP deadline within 30 days with room > 0 and a positive marginal-rate delta; rental NOI down more than 15% vs the trailing 6 months; a slip expected but not received by the end of March.
+- Before Phase 3, insights use **templates** (`"{instrument} at {institution} matures on {date}: {amount}"`). Phase 3 swaps in LLM narration without changing the detectors.
+- **Weekly digest**: a scheduled job composes the top-N open insights, the week's spending and upcoming events into one notification plus an in-app page.
+
+### 3.3 Conversational agent (Module 14, 15)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as iOS app
+    participant AG as agent
+    participant C as Claude (Anthropic API)
+    participant T as Tool layer (application services)
+    participant DB as Postgres
+    App->>AG: POST /chat (question, session)
+    AG->>AG: consent check, load context card (household summary, ~2–4k tokens)
+    AG->>C: system + context card + tool schemas + history
+    loop until answer
+        C->>AG: tool_use(get_cashflow_forecast, ...)
+        AG->>T: call (household-scoped, read-only by default)
+        T->>DB: query / run engine
+        T-->>AG: result + facts
+        AG->>C: tool_result
+    end
+    C-->>AG: answer draft (cites tool results)
+    AG->>AG: faithfulness + advice-perimeter checks
+    AG-->>App: stream answer + sources + proposed actions (ApprovalRequests)
+```
+
+The agent's tools are the same application services the REST API uses. The full design is in `05-ai-agent-design.md`.
+
+### 3.4 Documents (Modules 13, 22)
+
+1. On the phone, VisionKit's document camera captures the image. Vision text recognition (on-device, free) produces raw text and a first guess at the type.
+2. The app uploads the image or PDF plus the on-device text. The server stores the encrypted original (`Document`).
+3. The worker extracts structure. Known layouts (Canadian slips: T4, T5, T3, T5008, RRSP receipts; your own bank statements) use **template parsers built from samples**. Other documents use Claude vision with a JSON schema. Each field gets a confidence, and anything below threshold goes to `needs_review`.
+4. A matcher proposes `EvidenceLink`s: receipt ↔ transaction (amount, date ± 5 days, merchant similarity), slip ↔ tax profile.
+5. Email (Module 22): a dedicated mailbox is polled over IMAP. Bank alert emails become `RawRecord(kind=email_alert)`, a near-real-time signal that is reconciled later against provider or statement data. Receipts and bills become Documents.
+
+### 3.5 Tax (Module 12, Phase 4)
+
+```mermaid
+flowchart LR
+    SL["Slips (documents / manual)"] --> TP["TaxProfile (person, year, CA-ON)"]
+    LED["Ledger: tax-tagged txns,<br/>donations, medical, childcare, rental"] --> TI["TaxItems<br/>eligible / potentially / not"]
+    ACB["ACB engine (T5008, cap gains)"] --> TP
+    FI["Fixed-income engine<br/>(annual accrual)"] --> TP
+    ROOM["Contribution room"] --> TP
+    TI --> TP
+    TP --> ENG["tax_ca engine<br/>(RuleSetVersion for year)"]
+    ENG --> EST["TaxEstimate (T1 lines)"]
+    EST --> PACK["FilingPack<br/>line-by-line worksheet + slip summary"]
+    PACK --> YOU["You enter/import into<br/>NETFILE-certified software"]
+```
+
+---
+
+## 4. Code structure (backend)
+
+```
+dollarguru/                      # Python package (uv workspace)
+  core/                          # money, ids, time, errors, provenance, RLS session, outbox
+  contexts/
+    identity/                    # A
+    connectivity/                # B  + adapters/{plaid,questrade,wealthsimple,files,email,...}
+    ledger/                      # C
+    planning/                    # D
+    wealth/                      # E
+    tax/                         # F  + jurisdictions/{ca,us,xborder}
+    documents/                   # G
+    intelligence/                # H  + detectors/, narration/, agent/
+    platform/                    # I  (audit, fx, calendar, rulesets)
+  engines/                       # PURE functions, no I/O, no DB, 100% unit + property tested
+    money.py fx.py
+    categorize.py recurring.py transfers.py dedupe.py
+    budget.py forecast.py debt.py
+    fixed_income.py amortization.py acb.py rental.py
+    networth.py retirement.py room.py
+    tax_ca/ (federal.py, provinces/on.py …, credits/, slips/)
+    tax_us/ (Phase 5)  xborder/ (Phase 6)
+  entrypoints/ api.py agent.py mcp.py worker.py scheduler.py cli.py
+  rulesets/ ca/2025/*.yaml ca/2026/*.yaml …   # versioned rule data with source citations
+tests/  unit/ property/ golden/ integration/ e2e/ evals/
+ios/    DollarGuru.xcodeproj (SwiftUI app, extensions, Packages/DGKit)
+infra/  compose.yaml, Caddyfile, tofu/ (VM, DNS, bucket), backup/, scripts/
+docs/   (this pack)
+```
+
+**Layering rules (enforced with `import-linter`):**
+- `engines/*` imports nothing from `contexts/*`, does no I/O, and keeps no global state. These are pure, deterministic functions that take `Money`/`Decimal` and return the same.
+- `contexts/<x>/domain` imports only `core` and `engines`.
+- One context never imports another context's `infrastructure`. Cross-context calls go through `application` services or outbox events.
+- No module may import a payment, transfer or trading SDK (INV-10).
+
+---
+
+## 5. API design
+
+- **Contract-first OpenAPI 3.1**, generated from FastAPI and checked into the repo (`openapi.json`). The iOS client is generated with `swift-openapi-generator`. CI fails on breaking changes (`oasdiff`).
+- REST resources follow the contexts: `/accounts`, `/transactions`, `/budgets`, `/recurring`, `/goals`, `/holdings`, `/fixed-income`, `/properties`, `/liabilities`, `/networth`, `/forecast`, `/insights`, `/events`, `/tax/{year}/…`, `/documents`, `/connections`, `/chat` (SSE).
+- **Sync for the app**: `GET /sync?since=<cursor>` returns changed rows per entity type (cursor = Postgres `xid8` / monotonic `updated_seq`). The app keeps a GRDB cache for instant launch and offline reads (NFR-020, NFR-023).
+- Every money field is serialized as `{"amount": "123.45", "currency": "CAD"}`: a decimal string, never a JSON number.
+- Idempotency keys are honoured on all POSTs (`Idempotency-Key` header).
+
+---
+
+## 6. Deployment (Phases 0–4: personal)
+
+```mermaid
+flowchart LR
+    subgraph Tailnet["Tailscale tailnet (private)"]
+        PH["iPhone"] --- VM
+        MAC["Mac"] --- VM
+        GH["GitHub Actions runner<br/>(tailscale/github-action)"] --- VM
+    end
+    VM["VM (Toronto)<br/>Docker Compose"] -- "outbound only" --> Ext["Plaid · Sun Life<br/>Anthropic · APNs · BoC · IMAP"]
+    VM -. "restic" .-> BK["Offsite bucket (Canada)"]
+```
+
+- **No public ingress.** The API, console and MCP endpoints are reachable only inside your Tailscale tailnet. The iPhone runs the Tailscale app. This removes most of the attack surface for a single-user system that holds full financial data. APNs, Plaid, Anthropic and the rest are outbound calls. Plaid webhooks are optional: without them, scheduled polling is enough.
+- Containers: `caddy`, `api`, `agent`, `mcp`, `worker`, `scheduler`, `postgres`. Everything is pinned by digest. Compose is applied by `infra/scripts/deploy.sh` (pull, migrate, restart, health check).
+- Backups: nightly `pg_dump` plus the document store, using restic (encrypted) to an S3-compatible bucket in a Canadian region. Retention is 7 daily, 8 weekly and 12 monthly. A **monthly restore drill** runs as a scheduled job against a scratch database and reports through healthchecks.
+- **Distribution path (after personal validation):** the same images run on AWS `ca-central-1` (ECS Fargate or a small Kubernetes cluster), RDS PostgreSQL, S3 with SSE-KMS, KMS-backed `SecretStore`, public ingress with a WAF, and Plaid or commercial aggregators. That migration is listed in `07-phase-plan.md` as the *Distribution Gate*. It is not part of Phases 0–4.
+
+---
+
+## 7. Cross-cutting
+
+| Concern | Approach |
+|---|---|
+| Multi-tenancy | `household_id` on every row; Postgres RLS (`SET app.household_id`) on every session; a superuser bypass only for migrations. INV-07 tests. |
+| Auth | Sign in with Apple → server session; passkeys for the web console; device-bound refresh tokens; Face ID gate in the app (ADR-018). |
+| Encryption | Disk encryption on the VM; TLS everywhere (Caddy, internal CA on the tailnet); per-file envelope encryption for documents and raw payloads (libsodium secretbox, data keys wrapped by a master key from the vault); provider tokens in the vault only. |
+| Audit | `AuditLog` hash chain; every agent tool call and approval is logged. |
+| Observability | Structured JSON logs (structlog) → local Loki + Grafana (or plain journald at first); job metrics from Procrastinate tables; Healthchecks.io (free tier) pings from scheduled jobs; Sentry (free developer tier) for API and iOS crash reports, with PII scrubbing. |
+| Config | 12-factor env vars + `rulesets/` data in git; feature flags in a `feature_flag` table (per household). |
+| Time | All timestamps `timestamptz` in UTC; display in `America/Toronto` (household setting); financial dates (`posted_on`, `maturity_on`) are `date` with no timezone. |
+| i18n | `en-CA` first; all user-facing strings in String Catalogs (iOS) and gettext (server) from day one, so `fr-CA` can be added later (NFR for French). |
+
+---
+
+## 8. Phase-by-phase architecture growth
+
+| Phase | Architecture added | Stays out |
+|---|---|---|
+| 0 Foundation | Repo, CI, VM + Tailscale, Postgres + RLS, core/money/provenance, outbox, audit, identity, seed taxonomy, rulesets structure, iOS shell with auth and the 5 tabs, web console shell | Connectors |
+| 1 Core money | Connectivity framework + adapters (Plaid trial for Scotiabank/Tangerine/RBC/Sun Life, files and statements, IMAP bank alerts), projection pipeline, categorization, rules, transfers, budgets, recurring, basic net worth, detectors with templates, APNs, **MCP read-only server**, statement documents | LLM narration |
+| 2 Wealth & planning | Holdings/prices/ACB, fixed-income engine, property and amortization engines, goals, cash-flow forecast, debt planner, contribution room, retirement (deterministic + Monte Carlo), reports | Tax filing |
+| 3 AI CFO | Agent container, context card, tool layer, approvals, narration + faithfulness checks, scenario simulator, purchase advisor, memory with consent, evals harness | Autonomous actions |
+| 4 Canadian tax | Tax context (CA plugin), slip templates, TaxItems, T1 estimate engine, filing pack, benefits and notices, document vault, email receipts, advisor grants | NETFILE certification (deferred to the Distribution Gate) |
+| 5 US | `tax_us` plugin, US enums and rulesets, US slips, USD accounts at full parity, FinanceKit adapter (US Apple Card/Cash) | — |
+| 6 Cross-border | `xborder` plugin: residency periods, FTC calculation, T1135/FBAR/8938 detection, coordinated packs, professional-review workflow | Treaty determinations without a professional |
