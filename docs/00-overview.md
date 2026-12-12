@@ -52,9 +52,9 @@ These are the engineering deliverables that sit between the PRD and the code:
 | RBC | Banking, TFSA, mortgage, GIC, RESP | Plaid, with a **known breakage history** → RBC CSV/statement fallback built first-class (M1.2) |
 | Sun Life | Group RRSP (and DPSP/group TFSA if your plan has them) | Plaid listing to be confirmed at M1.3; otherwise my Sun Life transaction history + statements via import (M1.5–M1.6); RRSP receipts from my Sun Life documents (M4.3) |
 | Server | **Toronto** region | M0.6 (for example DigitalOcean TOR1 or AWS `ca-central-1`) |
-| Household members connecting accounts | **2 adults** | About 8 Plaid Items in total (4 institutions each, fewer where accounts are joint), within the 10-Item Trial cap |
+| Household members connecting accounts | **2 adults** | **About 5 Plaid Items in total** for the Canadian institutions (joint accounts share logins), leaving about 5 of the 10-Item Trial cap for US banks later |
 | RESP beneficiaries | **Two children, born 2015 and 2022** | `Person` rows (relationship `child`); birth years drive RESP grant (CESG) eligibility windows and contribution-room tracking (M2.6) |
-| US accounts | **Some exist; added in Phase 5** | Not connected in Phases 0–4. The model already carries `jurisdiction` and `currency`, so they slot in later. Adding them will likely push past the 10-Item Trial cap (plan a paid Plaid tier or file imports) |
+| US accounts | **Some exist; added in Phase 5** | Not connected in Phases 0–4. The model already carries `jurisdiction` and `currency`, so they slot in later. About 5 Trial Items remain for them; only a paid Plaid tier or file imports are needed if US logins exceed that |
 
 ## Open items for you
 
