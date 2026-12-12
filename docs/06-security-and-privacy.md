@@ -6,14 +6,16 @@ Maps to PRD NFR-001…NFR-018 and the risk register. The scope is personal use (
 
 | Asset | Threat | Control |
 |---|---|---|
-| Full financial picture in Postgres | VM compromise via an exposed service | **No public ingress** (Tailscale only); host firewall; automatic security updates; minimal images; non-root containers; read-only root filesystems where possible |
+| Full financial picture in Postgres (on your Mac) | Malware or a compromised app on your daily-use Mac; an exposed service | **No public or LAN ingress** (services bound to Tailscale only); macOS firewall; FileVault; automatic macOS security updates; minimal images; non-root containers; DB only reachable inside the Docker network; vault master key in Keychain, not in files; screen lock |
+| Laptop | Theft, loss or hardware failure | FileVault; Tailscale node key revocable from the admin console; nightly encrypted backups to an external drive plus a rotated offsite drive; restore drill proves recovery |
+| Data leaving the Mac | Plaid (bank data), Anthropic (AI context), Apple Push (alert text) | These are the only services that receive data. AI context is minimized; push payloads use lock-screen-private content; Sentry and heartbeat services are off by default |
 | Provider tokens (Plaid) | Theft → data exfiltration (read-only scopes limit the damage) | Vault-only storage, envelope encryption, never logged, rotated on a schedule |
 | Documents (slips, NOA, IDs) | Leak via backup or bucket | Per-file encryption before backup; restic encryption; bucket private and versioned |
 | Phone | Lost or stolen device | Face ID gate, Keychain, remote session revoke from the console, no sensitive data in notifications on the lock screen (`.private` content) |
 | LLM provider | Data retention, prompt injection | Minimized context (card + tool results); no document images in chat; injection defence: tool results are wrapped as data, documents and emails are treated as untrusted text, no tool can exfiltrate (no outbound send tools) |
 | Email ingestion | Phishing or a malicious attachment | Dedicated mailbox; allowlisted senders for alerts; attachments parsed in a sandboxed worker (no macros, PDFs parsed text-only); never auto-click links |
 | Unofficial clients | Account lock or ToS breach | Read-only use, a polite schedule (≤ a few syncs/day), stop on any challenge, never automate MFA bypass; a CSV fallback always exists |
-| Supply chain | Malicious package (including REA copies) | Pinned lockfiles, `pip-audit`, Dependabot; install REA only from the official `morluto/rea` repo or the npm package `rea-agents`, and run it on your Mac, never on the VM |
+| Supply chain | Malicious package (including REA copies) | Pinned lockfiles, `pip-audit`, Dependabot; install REA only from the official `morluto/rea` repo or the npm package `rea-agents`, and run it in a separate folder (ideally a separate macOS user account) on your Mac, never inside the production stack or its data directory |
 
 ## 2. Controls checklist by NFR
 

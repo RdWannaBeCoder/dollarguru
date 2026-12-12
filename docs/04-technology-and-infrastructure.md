@@ -48,15 +48,15 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 
 | Concern | Choice |
 |---|---|
-| Compute | One VM, 2 vCPU / 4 GB / 80 GB, Ubuntu 24.04 LTS, in the Toronto region |
-| Runtime | Docker Engine + Compose v2; images built in CI and pushed to GHCR (private) |
-| Network | Tailscale (free personal plan): VM, iPhone, Mac and the CI runner via `tailscale/github-action`; host firewall denies everything except `tailscale0`; Caddy with an internal CA cert, or a Tailscale HTTPS cert (`*.ts.net`) |
-| IaC | OpenTofu (VM, firewall, DNS, bucket) + cloud-init; idempotent `infra/scripts/bootstrap.sh` |
-| Database | PostgreSQL 17 container with a named volume and `pg_stat_statements`; tuned for 4 GB |
-| Backups | restic → S3-compatible bucket in a Canadian region; nightly; monthly automated restore test |
-| CI/CD | GitHub (private repo) + GitHub Actions: lint → type-check → test → build → push → deploy over Tailscale SSH (`deploy.sh`: pull, migrate, rolling restart, health check) |
-| Monitoring | Healthchecks.io (free) pings from scheduled jobs; Sentry (free developer tier); Grafana + Loki optional once there is a reason |
-| Secrets | age-encrypted `secrets.age` in the repo; master key from your password manager entered at deploy |
+| Compute | **Your Mac** (Apple silicon) as the production host (ADR-021). Portable targets: another Mac, a Mac mini, or a Linux VM (Ubuntu 24.04 LTS; 2 vCPU / 2–4 GB is enough for two users) |
+| Runtime | Docker Compose v2 on a macOS Docker runtime (OrbStack, Docker Desktop or Colima), started at login by launchd; Docker Engine + systemd on Linux. **Multi-arch images** (arm64 + amd64), built locally on the host; GHCR optional |
+| Network | Tailscale (free personal plan) on the host and the iPhone; services bound to the Tailscale interface only; `tailscale serve` HTTPS on a stable name `dollarguru.<tailnet>.ts.net` (the name moves with the host); macOS firewall on |
+| IaC / host setup | `infra/hosts/<host>.env` profiles; `infra/hosts/macos/` (launchd plists: stack, backup, drill; setup script) and `infra/hosts/linux/` (systemd units, cloud-init); OpenTofu modules kept for the cloud-VM target only |
+| Database | PostgreSQL 17 container with a named volume and `pg_stat_statements`; modest memory settings (shared with your desktop apps) |
+| Backups | restic (client-side encrypted) → external drive nightly; a second rotated offsite drive; cloud bucket opt-in only; monthly automated restore drill; `make migrate-host` reuses the same backup/restore path |
+| CI/CD | GitHub Actions for lint → type-check → test only (synthetic data). Deploy is local on the host: `make prod-deploy` (build, migrate, restart, health check, auto-rollback) |
+| Monitoring | Local: console health page (jobs, syncs, last backup, last drill) + push alert to your phone on failure. Optional and off by default: Healthchecks.io heartbeats (no financial data), Sentry with PII scrubbing |
+| Secrets | age-encrypted `secrets.age` (kept outside git or encrypted in it); master key in the macOS Keychain on a Mac host (`SecretStore=keychain`), tmpfs on Linux, KMS in cloud later |
 
 ---
 
@@ -99,14 +99,16 @@ Rule (ADR-016): **build when it is cheaper over 24 months and adds no compliance
 
 | Item | Basis | Rough monthly |
 |---|---|---|
-| VM (Canada, 2 vCPU/4 GB) | Commodity VPS pricing | about US$12–25 |
-| Object storage for backups | Tens of GB | about US$1–5 |
-| Anthropic API | Daily insight narration + categorization batches + ~10–30 chats/day; prompt caching on the context card | Set a **hard budget cap** in the Anthropic console; expect single- to low-double-digit dollars/month at this volume |
+| Hosting | Self-hosted on your Mac (ADR-021) | $0 (electricity aside) |
+| Backups | External drive(s), one-time purchase; cloud bucket opt-in | $0/month |
+| Anthropic API | Haiku 5.5 for categorization and insight narration; Sonnet 5.5 for chats, with prompt caching on the context card | About US$2–10 for two users chatting a few times a day; set a **hard budget cap** in the Anthropic console |
 | Apple Developer Program | US$99/year | about US$8 |
 | Plaid | Trial plan, ≤10 Items | $0 |
-| BoC Valet, Tailscale personal, Healthchecks.io, Sentry developer | Free tiers / free APIs | $0 |
+| BoC Valet, Tailscale personal (optional: Healthchecks.io, Sentry) | Free tiers / free APIs | $0 |
 | Domain (optional) | | about US$1 |
-| **Total** | | **about US$25–60/month** |
+| **Total** | | **about US$10–20/month** |
+
+If you later move to a cloud VM, add about US$12–24/month (a 2 GB or 4 GB droplet in Toronto).
 
 Track actual LLM spend in the app: `agent_turn.tokens` × price table, shown in the console.
 
@@ -117,8 +119,8 @@ Track actual LLM spend in the app: `agent_turn.tokens` × price table, shown in 
 | Env | Where | Data | Purpose |
 |---|---|---|---|
 | `dev` | Your Mac (Docker Compose, same compose file with a `dev` profile) | Synthetic "Rivera household" seed (the PRD screen data) + scrubbed fixtures | Claude Code's working environment; all tests |
-| `prod` | The VM | Your real data | Daily use |
-| `restore-drill` | Ephemeral DB on the VM | Last night's backup | Monthly automated restore test |
+| `prod` | Your Mac, Compose project `dollarguru-prod` (portable to a Mac mini or VM) | Your real data | Daily use |
+| `restore-drill` | Ephemeral Compose project on the host | Last night's backup | Monthly automated restore test; doubles as the host-migration rehearsal |
 
 **Never point `dev` at real provider credentials.** Plaid Sandbox and recorded fixtures cover development. A separate Plaid team for production keeps the Trial Items for real accounts only.
 

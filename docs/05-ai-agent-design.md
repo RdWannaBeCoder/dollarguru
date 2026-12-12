@@ -60,14 +60,14 @@ The MCP server (ADR-015) exposes the **read** tools from Phase 1, adding **simul
 
 - **System prompt** (versioned in `intelligence/agent/prompts/system.md`): role ("DollarGuru's AI CFO for this household"); hard rules (numbers only from tools; say "I don't know" or "I estimate" with the certainty label; never recommend a specific security; never imply an action was taken; Canadian context first; cite sources by tool result); style (concise, the answer first, then why, then what you could do).
 - **Context card**, regenerated on `household_changed` and cached with prompt caching:
-  - members (first names, ages)
-  - province
-  - account list (names, kinds, registered types, balances rounded to $100)
-  - active goals
-  - next 10 events
-  - open urgent insights
-  - stated preferences (MemoryItems)
-  - last-sync freshness per connection
+    - members (first names, ages)
+    - province
+    - account list (names, kinds, registered types, balances rounded to $100)
+    - active goals
+    - next 10 events
+    - open urgent insights
+    - stated preferences (MemoryItems)
+    - last-sync freshness per connection
 - **Workflow prompts**: short playbooks the orchestrator loads for a question type. Example for *Purchase*: (1) restate the purchase; (2) `simulate_purchase` for cash vs each financing option; (3) check the emergency-fund floor and goals; (4) give opportunity cost; (5) offer 2–3 alternatives; (6) show assumptions; (7) offer `record_decision`. This meets FR-300 to FR-315; the output is a reasoned assessment, not approve/reject.
 - **Few-shot examples** live in the eval set, not the prompt, to keep the prompt small.
 

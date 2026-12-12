@@ -7,4 +7,4 @@ AI-powered personal CFO for Canadian households: accounts, budgets, subscription
 - Claude Code instructions: [`CLAUDE.md`](CLAUDE.md)
 - Docs index: [`docs/README.md`](docs/README.md)
 
-Status: design complete (Engineering Foundations v1.1). Build starts at milestone M0.1 (`docs/07-phase-plan.md`).
+Status: design complete (Engineering Foundations v1.2). Build starts at milestone M0.1 (`docs/07-phase-plan.md`).
