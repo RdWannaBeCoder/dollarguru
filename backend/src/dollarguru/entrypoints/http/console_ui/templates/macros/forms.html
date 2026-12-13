@@ -1,0 +1,31 @@
+{# The generic form macro (docs/specs/M0.8.md §3.7). `state` is a forms.FormState. #}
+{% macro form(state, csrf, disabled=False) %}
+{% set spec = state.spec %}
+<form method="post" action="{{ spec.action }}" class="card form" id="form-{{ spec.id }}" novalidate>
+  <h3>{{ spec.title }}</h3>
+  {% if state.message %}<p class="error" role="alert">{{ state.message }}</p>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="idempotency_key" value="{{ state.idempotency_key }}">
+  {% for f in spec.fields %}
+  {% set value = state.values.get(f.name, "") %}
+  {% set err = state.errors.get(f.name) %}
+  <div class="field{% if err %} invalid{% endif %}">
+    {% if f.kind == "checkbox" %}
+    <label><input type="checkbox" name="{{ f.name }}" {% if value in ("on", "true", "1") %}checked{% endif %} {% if disabled %}disabled{% endif %}> {{ f.label }}</label>
+    {% else %}
+    <label for="{{ spec.id }}-{{ f.name }}">{{ f.label }}{% if f.required %} <span aria-hidden="true">*</span>{% endif %}</label>
+    {% if f.kind == "select" %}
+    <select id="{{ spec.id }}-{{ f.name }}" name="{{ f.name }}" {% if f.required %}required{% endif %} {% if disabled %}disabled{% endif %}>
+      {% for v, label in f.choices %}<option value="{{ v }}" {% if v == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <input id="{{ spec.id }}-{{ f.name }}" name="{{ f.name }}" type="{{ f.kind }}" value="{{ value }}" {% if f.max_length %}maxlength="{{ f.max_length }}"{% endif %} {% if f.required %}required{% endif %} {% if disabled %}disabled{% endif %}>
+    {% endif %}
+    {% endif %}
+    {% if f.help %}<small>{{ f.help }}</small>{% endif %}
+    {% if err %}<small class="error" role="alert">{{ err }}</small>{% endif %}
+  </div>
+  {% endfor %}
+  {% if not disabled %}<button type="submit">{{ spec.submit }}</button>{% endif %}
+</form>
+{% endmacro %}

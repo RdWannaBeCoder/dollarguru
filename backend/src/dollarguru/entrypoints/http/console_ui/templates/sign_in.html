@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block main %}
+<section class="card narrow">
+  <h1>Sign in</h1>
+  <p>Use a passkey on this device, or Sign in with Apple to start (and to add a passkey).</p>
+  <p><button type="button" id="passkey-sign-in" data-next="{{ next }}">Sign in with a passkey</button></p>
+  <p><a class="button secondary" href="/v1/console/apple/start">Sign in with Apple</a></p>
+  <p id="status" role="status" class="muted"></p>
+</section>
+{% endblock %}

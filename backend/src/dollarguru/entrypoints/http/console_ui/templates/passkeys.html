@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Passkeys{% endblock %}
+{% block main %}
+<h1>Passkeys</h1>
+<section class="card">
+  {% if passkeys %}
+  <table>
+    <thead><tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr></thead>
+    <tbody>
+    {% for p in passkeys %}
+      <tr>
+        <td>{{ p.name }}</td><td>{{ p.created_at|dt }}</td><td>{{ p.last_used_at|dt if p.last_used_at else "never" }}</td>
+        <td><form method="post" action="/console/passkeys/{{ p.id }}/remove"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="danger small">Remove</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No passkeys yet.</p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>Add a passkey</h2>
+  {% if can_add %}
+  <label for="passkey-name">Name</label>
+  <input id="passkey-name" maxlength="100" value="Passkey">
+  <p><button type="button" id="passkey-add">Add a passkey</button></p>
+  {% else %}
+  <p>Adding a passkey needs a sign-in in the last 5 minutes. <a href="/console/sign-in?next=/console/passkeys">Sign in again</a>.</p>
+  {% endif %}
+  <p id="status" role="status" class="muted"></p>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+<p class="overall pill {{ overall.value }}">Overall: {{ overall.value }}</p>
+<div class="grid">
+{% for c in checks %}
+  <section class="card check {{ c.status.value }}">
+    <h3><span class="dot {{ c.status.value }}" aria-hidden="true"></span>{{ c.title }} <span class="pill {{ c.status.value }}">{{ c.status.value }}</span></h3>
+    <p>{{ c.summary }}</p>
+  </section>
+{% endfor %}
+</div>
+<p class="muted small">Checked {{ checked_at|dt }} · refreshes every 30 s</p>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="htmx-config" content='{"selfRequestsOnly": true, "allowEval": false, "allowScriptTags": false, "historyCacheSize": 0, "refreshOnHistoryMiss": true, "includeIndicatorStyles": false}'>
+  <title>{% block title %}Console{% endblock %} · DollarGuru</title>
+  <link rel="stylesheet" href="/console/static/console.css">
+  <script src="/console/static/htmx.min.js" integrity="{{ htmx_sri }}" defer></script>
+  <script src="/console/static/passkeys.js" defer></script>
+</head>
+<body{% if csrf %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'{% endif %} data-page="{{ active }}">
+  <header class="top">
+    <a class="brand" href="/console">DollarGuru <span>console</span></a>
+    {% if csrf %}
+    <nav aria-label="Main">
+      <a href="/console" {% if active == "home" %}aria-current="page"{% endif %}>Home</a>
+      <a href="/console/household" {% if active == "household" %}aria-current="page"{% endif %}>Household</a>
+      <a href="/console/audit" {% if active == "audit" %}aria-current="page"{% endif %}>Audit</a>
+      <a href="/console/devices" {% if active == "devices" %}aria-current="page"{% endif %}>Devices</a>
+      <a href="/console/passkeys" {% if active == "passkeys" %}aria-current="page"{% endif %}>Passkeys</a>
+      {% if is_operator %}
+      <span class="sep" aria-hidden="true"></span>
+      <a href="/console/ops/health" {% if active == "health" %}aria-current="page"{% endif %}>Health</a>
+      <a href="/console/ops/jobs" {% if active == "jobs" %}aria-current="page"{% endif %}>Jobs</a>
+      <a href="/console/ops/audit" {% if active == "ops-audit" %}aria-current="page"{% endif %}>System audit</a>
+      {% endif %}
+    </nav>
+    <form method="post" action="/console/sign-out" class="signout">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button type="submit" class="link">Sign out</button>
+    </form>
+    {% endif %}
+  </header>
+  <main>
+    {% block main %}{% endblock %}
+  </main>
+</body>
+</html>

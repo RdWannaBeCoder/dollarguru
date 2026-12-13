@@ -18,7 +18,15 @@ from dollarguru.db.schema import HEAD_REVISION
 from dollarguru.db.session import system_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import session_factory
-from dollarguru.entrypoints.http import auth, console, errors, households, redaction, reference
+from dollarguru.entrypoints.http import (
+    auth,
+    console,
+    console_ui,
+    errors,
+    households,
+    redaction,
+    reference,
+)
 from dollarguru.entrypoints.http.wiring import (
     IdentityResolver,
     IdentitySetup,
@@ -50,6 +58,11 @@ def create_app(
         engine = make_engine(db.app_url)
         app.state.session_factory = make_session_factory(engine)
         auth_engine = make_engine(db.auth_url, pool_size=2) if db.auth_url else None
+        # Console operator pages (M0.8): read-only dg_ops and the job-control dg_jobctl roles.
+        ops_engine = make_engine(db.ops_url, pool_size=2) if db.ops_url else None
+        jobctl_engine = make_engine(db.jobctl_url, pool_size=1) if db.jobctl_url else None
+        app.state.ops_sessions = make_session_factory(ops_engine) if ops_engine else None
+        app.state.jobctl_sessions = make_session_factory(jobctl_engine) if jobctl_engine else None
         setup = identity
         if setup is None:
             config = identity_config_from_env()
@@ -66,8 +79,9 @@ def create_app(
             yield
         finally:
             await engine.dispose()
-            if auth_engine is not None:
-                await auth_engine.dispose()
+            for extra in (auth_engine, ops_engine, jobctl_engine):
+                if extra is not None:
+                    await extra.dispose()
 
     app = FastAPI(
         title="DollarGuru API",
@@ -80,7 +94,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(households.router)
     app.include_router(console.api)
-    app.include_router(console.router)
+    console_ui.install(app)
 
     app.include_router(reference.router)
 

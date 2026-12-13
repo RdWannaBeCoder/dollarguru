@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Devices{% endblock %}
+{% block main %}
+<h1>Signed-in phones</h1>
+<section class="card">
+  {% if devices %}
+  <table>
+    <thead><tr><th>Name</th><th>Added</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for d in devices %}
+      <tr>
+        <td>{{ d.name }}</td><td>{{ d.created_at|dt }}</td><td>{{ d.last_seen_at|dt }}</td>
+        <td>{% if d.revoked_at %}<span class="pill fail">signed out</span>{% else %}<span class="pill ok">active</span>{% endif %}</td>
+        <td>{% if not d.revoked_at %}<form method="post" action="/console/devices/{{ d.id }}/revoke"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="danger small">Sign out this phone</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No phones have signed in.</p>
+  {% endif %}
+</section>
+{% endblock %}

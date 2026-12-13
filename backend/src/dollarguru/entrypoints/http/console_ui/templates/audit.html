@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ "System audit" if scope == "system" else "Audit log" }}{% endblock %}
+{% block main %}
+<h1>{{ "System audit chain" if scope == "system" else "Household audit log" }}</h1>
+<section class="card">
+  <form method="get" action="{{ base_url }}" class="filters">
+    <label>Action <input name="action" value="{{ flt.action or '' }}" maxlength="100"></label>
+    <label>Actor <input name="actor" value="{{ flt.actor or '' }}" maxlength="100"></label>
+    <label>Target <input name="target_kind" value="{{ flt.target_kind or '' }}" maxlength="100"></label>
+    <button type="submit" class="secondary">Filter</button>
+  </form>
+  <div class="verify">
+    <button type="button" class="secondary" hx-post="{{ verify_url }}" hx-target="#chain" hx-swap="innerHTML">Verify the hash chain</button>
+    <span id="chain" role="status"></span>
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+    <tbody>
+    {% for r in page.rows %}
+      <tr>
+        <td>{{ r.id }}</td><td>{{ r.at|dt }}</td><td class="mono">{{ r.actor }}</td><td>{{ r.action }}</td>
+        <td>{{ r.target_kind or "" }}{% if r.target_id %} <span class="mono">{{ r.target_id }}</span>{% endif %}</td>
+        <td class="mono small">{% for k, v in r.meta.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6">No entries.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if page.next_before_id %}
+  <p><a href="{{ base_url }}?before={{ page.next_before_id }}{% if flt.action %}&amp;action={{ flt.action|urlencode }}{% endif %}{% if flt.actor %}&amp;actor={{ flt.actor|urlencode }}{% endif %}{% if flt.target_kind %}&amp;target_kind={{ flt.target_kind|urlencode }}{% endif %}">Older entries</a></p>
+  {% endif %}
+</section>
+{% endblock %}
