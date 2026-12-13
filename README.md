@@ -24,6 +24,15 @@ make help    # every target
 The database enforces household isolation with row-level security: the app connects as
 `dg_app`, which cannot bypass it. See `docs/specs/M0.3.md` and `docs/schema/current.sql`.
 
+## Web console and operator's manual
+
+The web console (`/console` on the API's origin) is where you manage the household from a desk
+and where operators watch the system: health, jobs (with Retry and Cancel) and the system audit
+chain. Sign-in is Sign in with Apple, then passkeys. **Operator's manual:
+[`docs/runbooks/console.md`](docs/runbooks/console.md)**: configuration, signing in, every page,
+how to make someone an operator (`cli operator grant`, owner role only), what each health panel
+means and what to do when it is not green.
+
 DollarGuru is read-only by design: it never moves money or places trades (INV-10).
 `make arch` enforces that with `tools/check_money_movement.py`; its rules live in
 `tools/money_movement_denylist.toml` and change only through a reviewed PR.

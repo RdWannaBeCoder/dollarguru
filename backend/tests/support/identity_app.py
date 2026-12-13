@@ -72,7 +72,12 @@ def world(urls: Urls, **config_changes: Any) -> Iterator[World]:
         apple=AppleIdentityTokenVerifier(AppleJwks(clock.now, fetch=apple.fetch)),
         attest_root=ca.root,
     )
-    app = create_app(DatabaseSettings(app_url=urls.app, auth_url=urls.auth), identity=setup)
+    app = create_app(
+        DatabaseSettings(
+            app_url=urls.app, auth_url=urls.auth, ops_url=urls.ops, jobctl_url=urls.jobctl
+        ),
+        identity=setup,
+    )
     with TestClient(app, base_url=ORIGIN) as client:
         yield World(client, apple, ca, clock, urls)
 

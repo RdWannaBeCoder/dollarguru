@@ -4,6 +4,19 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M0.8 Web console shell (`docs/specs/M0.8.md`)
+- Server-rendered console (Jinja2 + vendored, pinned htmx 2.0.11 with SRI; strict CSP, no inline script or style): sign-in, step-up, home, household settings, people, consents, devices, passkeys and the household audit log (owners), with **Verify the hash chain**.
+- Generic form layer (Pydantic model + field metadata, inline errors, one-time idempotency key per form) used by the household forms; it calls the same application services as `/v1`.
+- Operator (staff) role, deferred from M0.4: `operator_grant` table written only by the owner role through `cli operator grant|revoke|list`, audited on the system chain; operator pages need an active grant and a passkey assertion in the last 15 minutes (`POST /v1/console/step-up/options`, `/v1/console/step-up/verify`; `auth_session.passkey_at`).
+- Operator pages: **Health** (database revision, worker heartbeats, queue, periodic tasks, outbox, Bank of Canada rate freshness, M0.6 backups and drills when installed; refreshes every 30 s), **Jobs** (counts, filters, **Retry** for failed and **Cancel** for waiting or running jobs) and **System audit**. Every operator page view is audited (`ops.view`).
+- Database roles `dg_ops` (read only, column-limited, system audit chain only by a restrictive policy, no job arguments or outbox payloads) and `dg_jobctl` (no table rights; only `ops_retry_job` / `ops_cancel_job`, `SECURITY DEFINER` functions that check job state and audit). Migration `0005_console` (reversible).
+- CSRF token bound to the console cookie on every console write, on top of `SameSite=Strict` and the `Origin` check.
+- Operator's manual: `docs/runbooks/console.md`, linked from the README.
+- Tests: unit tests for health thresholds, form parsing, CSRF, redirects, template rules and the pinned htmx; integration tests for pages, forms, idempotency, household audit, operator guard and step-up, job Retry/Cancel and the `dg_ops` / `dg_jobctl` privileges.
+
+### Changed — M0.8
+- M0.4's bare console pages (`/console`, `/console/passkeys`, `/console/console.js`) are replaced by the M0.8 pages; the JSON sign-in API is unchanged. `Permission.AUDIT_READ` (owners). `DG_DATABASE_URL_OPS` and `DG_DATABASE_URL_JOBCTL` settings; `infra/postgres/roles.sql`, Compose secrets and `make dev-env` gain the two roles. `jinja2` added.
+
 ### Added — M0.4 Identity & household (`docs/specs/M0.4.md`)
 - `identity` context: Sign in with Apple from the iPhone (`POST /v1/auth/challenge`, `/v1/auth/apple/sign-in`) with an App Attest attestation verified against Apple's pinned root; opaque, hashed tokens (`dga_` access 15 min, `dgr_` refresh 30 days idle / 180 absolute); `POST /v1/auth/refresh` with an App Attest assertion on every call, rotation within a family and family revocation on reuse; `POST /v1/auth/sign-out`; `GET /v1/me`; `POST /v1/session/household`; `GET/DELETE /v1/devices`.
 - Households for any user, several per user: `POST /v1/households` (with `Idempotency-Key`), `GET/PATCH /v1/household`, `GET/POST/PATCH /v1/persons`, `GET/POST /v1/consents`, `POST /v1/consents/{id}/revoke`. Role and permission checks (`owner`, `adult`, `viewer`, `advisor`); audit and outbox events on every change.

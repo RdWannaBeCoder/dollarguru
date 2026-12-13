@@ -196,9 +196,9 @@ class TestPasskeys:
 
 
 def test_pages_are_served_with_a_strict_csp(w: World) -> None:
-    for path in ("/console", "/console/passkeys"):
-        r = w.client.get(path)
-        assert r.status_code == 200
-        assert "script-src 'self'" in r.headers["content-security-policy"]
-        assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
-    assert w.client.get("/console/console.js").headers["content-type"].startswith("text/javascript")
+    r = w.client.get("/console/sign-in")
+    assert r.status_code == 200
+    assert "script-src 'self'" in r.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    js = w.client.get("/console/static/passkeys.js")
+    assert js.headers["content-type"].startswith("text/javascript")
