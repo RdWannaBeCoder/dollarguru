@@ -1,4 +1,4 @@
-"""The api process: FastAPI app factory (M0.3: health endpoints and the household session).
+"""The api process: FastAPI app factory (M0.3 health endpoints; M0.4 identity and households).
 
 Run with any ASGI server, e.g. `uvicorn --factory dollarguru.entrypoints.api:create_app`.
 """
@@ -18,8 +18,15 @@ from dollarguru.db.schema import HEAD_REVISION
 from dollarguru.db.session import system_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import session_factory
+from dollarguru.entrypoints.http import auth, console, errors, households, redaction
+from dollarguru.entrypoints.http.wiring import (
+    IdentityResolver,
+    IdentitySetup,
+    build_identity,
+    identity_config_from_env,
+)
 
-API_VERSION = "0.1.0"
+API_VERSION = "0.2.0"
 
 
 class Health(BaseModel):
@@ -31,24 +38,49 @@ class Readiness(BaseModel):
     schema_revision: str
 
 
-def create_app(settings: DatabaseSettings | None = None) -> FastAPI:
+def create_app(
+    settings: DatabaseSettings | None = None, *, identity: IdentitySetup | None = None
+) -> FastAPI:
+    """Build the api. Sign-in is enabled when the dg_auth URL and the Apple settings exist."""
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        redaction.install()
         db = settings or DatabaseSettings.from_env()
         engine = make_engine(db.app_url)
         app.state.session_factory = make_session_factory(engine)
+        auth_engine = make_engine(db.auth_url, pool_size=2) if db.auth_url else None
+        setup = identity
+        if setup is None:
+            config = identity_config_from_env()
+            setup = IdentitySetup(config) if config else None
+        if setup is not None and auth_engine is not None:
+            deps = build_identity(
+                setup,
+                app_sessions=app.state.session_factory,
+                auth_sessions=make_session_factory(auth_engine),
+            )
+            app.state.identity = deps
+            app.state.principal_resolver = IdentityResolver(deps)
         try:
             yield
         finally:
             await engine.dispose()
+            if auth_engine is not None:
+                await auth_engine.dispose()
 
     app = FastAPI(
         title="DollarGuru API",
         version=API_VERSION,
         description="Personal finance intelligence for Canadian households. Read-only: "
-        "DollarGuru never moves money.",
+        "DollarGuru never moves money. Errors are `{code, message}`; money is a decimal string.",
         lifespan=lifespan,
     )
+    errors.install(app)
+    app.include_router(auth.router)
+    app.include_router(households.router)
+    app.include_router(console.api)
+    app.include_router(console.router)
 
     @app.get("/healthz", tags=["ops"], operation_id="healthz")
     async def healthz() -> Health:

@@ -925,7 +925,7 @@ def load_postgres(
         raise SystemExit("--dsn must point at a database migrated with `make migrate`")
     hh = fx.uid("household", fx.d["household"]["key"])
     scope = f"SELECT set_config('app.household_id', '{hh}', false);"
-    if sql_value(dsn, scope + "SELECT count(*) FROM household") != "0":
+    if sql_value(dsn, scope + f"SELECT count(*) FROM household WHERE id = '{hh}'") != "0":
         if skip_if_loaded:
             print("postgres: household already loaded, skipping")
             return

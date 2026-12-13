@@ -79,7 +79,7 @@ def _app_with_household_route(urls: Urls) -> TestClient:
     return TestClient(app)
 
 
-def test_household_routes_answer_401_until_sign_in_exists(urls: Urls) -> None:
+def test_household_routes_answer_401_without_credentials(urls: Urls) -> None:
     with _app_with_household_route(urls) as c:
         assert c.get("/test/accounts").status_code == 401
 

@@ -32,9 +32,10 @@ arch: ## Layering contracts and INV-10 (no money movement)
 	$(UV) lint-imports
 	$(UV) python tools/check_money_movement.py
 
-test: ## Unit, property and architecture tests; core/ and engines/ must stay at 100% coverage
+test: ## Unit, property and architecture tests; core/, engines/ and identity domain stay at 100% coverage
 	$(UV) pytest --ignore=backend/tests/golden --ignore=backend/tests/evals -m "not integration" \
-		--cov=backend/src/dollarguru/engines --cov=backend/src/dollarguru/core --cov-report=term-missing --cov-fail-under=100
+		--cov=backend/src/dollarguru/engines --cov=backend/src/dollarguru/core \
+		--cov=backend/src/dollarguru/contexts/identity/domain --cov-report=term-missing --cov-fail-under=100
 
 # pytest exits 5 when it collects nothing; an empty suite is fine until engines and the agent exist.
 test-golden: ## Golden-vector accuracy tests
@@ -53,8 +54,11 @@ check: lint type arch test openapi-check test-integration ## Everything CI runs
 openapi: ## Regenerate openapi/openapi.json (review the diff before committing)
 	$(UV) python tools/export_openapi.py
 
-openapi-check: ## Fail if openapi/openapi.json is stale
+openapi-check: ## Fail if openapi/openapi.json is stale or breaks the contract on main
 	$(UV) python tools/export_openapi.py --check
+	tools/openapi_breaking.sh $(OPENAPI_BASE)
+
+OPENAPI_BASE ?= origin/main
 
 # ---------------------------------------------------------------- dev database (M0.3)
 COMPOSE := docker compose -f infra/compose.yaml --profile dev
@@ -65,7 +69,7 @@ dev_url = postgresql://$(1):$$(cat $(SECRETS)/$(1)_password)@127.0.0.1:$(DG_DEV_
 dev-secrets: ## Generate random dev database passwords (once) into infra/.secrets/
 	@mkdir -p $(SECRETS)
 	@chmod 700 $(SECRETS)
-	@for s in postgres dg_owner dg_app dg_dispatcher; do \
+	@for s in postgres dg_owner dg_app dg_dispatcher dg_auth; do \
 		test -s $(SECRETS)/$${s}_password || openssl rand -hex 24 > $(SECRETS)/$${s}_password; \
 	done
 
@@ -79,6 +83,7 @@ dev-env: ## Print the dev database URLs (export them for the API and worker)
 	@echo "DG_DATABASE_URL=$(call dev_url,dg_app)"
 	@echo "DG_DATABASE_URL_OWNER=$(call dev_url,dg_owner)"
 	@echo "DG_DATABASE_URL_DISPATCHER=$(call dev_url,dg_dispatcher)"
+	@echo "DG_DATABASE_URL_AUTH=$(call dev_url,dg_auth)"
 
 dev-down: ## Stop the dev database (keeps the volume)
 	$(COMPOSE) down

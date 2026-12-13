@@ -21,6 +21,11 @@ GLOBAL_TABLES = {
 }
 # Tables without household_id that still carry user data and therefore need RLS.
 USER_TABLES_WITHOUT_HOUSEHOLD_ID = {"app_user"}
+# Tables that belong to a login, not a household (M0.4 §4.4): isolated by user_id. The catalogue
+# test fails when a new user_id table is missing here, so it cannot skip the two-user test.
+USER_SCOPED_TABLES = ["auth_device", "auth_session", "idempotency_key", "webauthn_credential"]
+# Sign-in internals: no household or user owns the rows, and dg_app has no rights at all.
+AUTH_INTERNAL_TABLES = {"auth_challenge"}
 # Every table with household_id. The catalogue test fails when a new one is missing here, so a
 # new table cannot skip the isolation test below.
 HOUSEHOLD_TABLES = [
@@ -61,13 +66,34 @@ def test_catalogue_every_table_is_global_or_protected(urls: Urls) -> None:
                       (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)
                FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"""
         ).fetchall()
-    with_household = [*sorted(t for t, _, _, has_hh, _ in tables if has_hh), "household"]
+    # auth_session carries the household a session acts in, but belongs to its login.
+    with_household = [
+        *sorted(t for t, _, _, has_hh, _ in tables if has_hh and t not in USER_SCOPED_TABLES),
+        "household",
+    ]
     assert sorted(with_household) == sorted([*HOUSEHOLD_TABLES, "household"])
+    with psycopg.connect(urls.admin) as conn:
+        with_user = {
+            r[0]
+            for r in conn.execute(
+                """SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+                   WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+                   AND a.attname = 'user_id' AND NOT a.attisdropped"""
+            ).fetchall()
+        }
+    # Every user_id table is either a household table, a user-scoped table or sign-in internal.
+    assert with_user - set(HOUSEHOLD_TABLES) == set(USER_SCOPED_TABLES) | AUTH_INTERNAL_TABLES
     for name, rls, forced, has_hh, policies in tables:
         if name in GLOBAL_TABLES:
             assert not has_hh, f"{name} is global but has household_id"
             continue
-        assert has_hh or name in USER_TABLES_WITHOUT_HOUSEHOLD_ID | {"household"}, name
+        allowed = (
+            USER_TABLES_WITHOUT_HOUSEHOLD_ID
+            | set(USER_SCOPED_TABLES)
+            | AUTH_INTERNAL_TABLES
+            | {"household"}
+        )
+        assert has_hh or name in allowed, name
         assert rls, f"{name}: RLS must be enabled"
         assert forced, f"{name}: RLS must be forced"
         assert policies > 0, f"{name}: no policy"

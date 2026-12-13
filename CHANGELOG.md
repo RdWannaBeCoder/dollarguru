@@ -4,6 +4,20 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M0.4 Identity & household (`docs/specs/M0.4.md`)
+- `identity` context: Sign in with Apple from the iPhone (`POST /v1/auth/challenge`, `/v1/auth/apple/sign-in`) with an App Attest attestation verified against Apple's pinned root; opaque, hashed tokens (`dga_` access 15 min, `dgr_` refresh 30 days idle / 180 absolute); `POST /v1/auth/refresh` with an App Attest assertion on every call, rotation within a family and family revocation on reuse; `POST /v1/auth/sign-out`; `GET /v1/me`; `POST /v1/session/household`; `GET/DELETE /v1/devices`.
+- Households for any user, several per user: `POST /v1/households` (with `Idempotency-Key`), `GET/PATCH /v1/household`, `GET/POST/PATCH /v1/persons`, `GET/POST /v1/consents`, `POST /v1/consents/{id}/revoke`. Role and permission checks (`owner`, `adult`, `viewer`, `advisor`); audit and outbox events on every change.
+- Web console sign-in: Sign in with Apple on the web, `__Host-dg_console` cookie session, passkeys (user verification, step-up to add one, sign-count regression revokes), bare `/console` and `/console/passkeys` pages with a strict CSP, Origin checks on cookie requests.
+- Migration `0002_identity` (reversible): `auth_challenge`, `auth_device`, `auth_session`, `webauthn_credential`, `idempotency_key`; `app_user.display_name/disabled_at`; consent kind check, one active consent per person and kind, revoke-only trigger; deferred "household keeps an owner" trigger. New database role `dg_auth` for pre-authentication lookups with column-limited grants.
+- `python -m dollarguru.entrypoints.cli dev-token` (DG_ENV=dev only, Rivera users) and `python -m dollarguru.entrypoints.worker purge-auth`.
+- Log redaction of tokens and cookies; per-IP rate limits; `DG_SIGNUP` and `DG_MAX_OWNED_HOUSEHOLDS`.
+- Tests: unit and Hypothesis tests for the identity domain (now in the 100% coverage gate and Pyright strict), integration tests for sign-in, refresh, households, consents, console, passkeys, two-user and two-household isolation for the new tables, dev token and purge; an architecture test that only `entrypoints/` opens `dg_auth`.
+- `oasdiff` breaking-change gate (`tools/openapi_breaking.sh`, in `make openapi-check` and CI job `api-contract`; label `api-breaking` to skip). API version 0.2.0, additions only.
+
+### Changed — M0.4
+- `current_principal` resolves real sessions (M0.3's stub always answered 401). `app_user` and `consent` can no longer be deleted by `dg_app`.
+- CLAUDE.md #6 (user-scoped tables), docs/01 §3, docs/02 §4, docs/06 §1a, docs/03 ADR-020 items 8–9, docs/07 (M0.5 schedules `purge-auth`; M1.16, M0.8 rows), `.env.example`.
+
 ### Added — M0.3 Database baseline (`docs/specs/M0.3.md`)
 - Alembic with hand-written SQL migrations (`backend/migrations/`); `0001_core` turns `docs/schema/001_core.sql` into the first migration with fixes F1-F13: shared system categories stay visible under RLS while only the seed writes them; RLS on `household`, `membership` and `app_user` (new `app.user_id` setting); policies use `app_household()`/`app_user_id()` so an unset setting on a pooled connection means "no rows", not an error; household-safe composite foreign keys (FK checks ignore RLS); provenance columns completed on `txn` and `balance_observation`; INV-01 deferred constraint trigger; append-only grants; database timezone UTC. Reversible.
 - `email_route` table (ADR-022: forwarding or own-mailbox IMAP, per person, with consent and a connection) and `connection.person_id`; Apple Wallet taps land as `raw_record(kind='wallet_tap')` on a per-person `wallet` connection.

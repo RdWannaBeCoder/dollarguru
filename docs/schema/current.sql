@@ -6,6 +6,10 @@
 -- ───────────── enums
 CREATE TYPE account_kind AS ENUM ('depository','credit_card','line_of_credit','loan','mortgage','investment','fixed_income_holder','property','cash','other_asset','other_liability');
 
+CREATE TYPE auth_challenge_purpose AS ENUM ('apple_sign_in','apple_web_sign_in','webauthn_register','webauthn_login');
+
+CREATE TYPE auth_session_kind AS ENUM ('app','console');
+
 CREATE TYPE category_group AS ENUM ('income','essential','discretionary','savings','debt','transfer','business');
 
 CREATE TYPE certainty AS ENUM ('verified','reported','estimated','user_asserted');
@@ -13,6 +17,8 @@ CREATE TYPE certainty AS ENUM ('verified','reported','estimated','user_asserted'
 CREATE TYPE conn_status AS ENUM ('healthy','degraded','needs_reauth','broken','disabled');
 
 CREATE TYPE data_source AS ENUM ('plaid','questrade_api','wealthsimple','file_import','email','wallet_tap','document','manual','derived','flinks','snaptrade','financekit');
+
+CREATE TYPE device_key_kind AS ENUM ('production','development','software');
 
 CREATE TYPE email_route_kind AS ENUM ('forwarding','imap_pull');
 
@@ -95,6 +101,41 @@ BEGIN
       USING ERRCODE = 'foreign_key_violation';
   END IF;
   RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.consent_revoke_only()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF OLD.revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'consent % is already revoked', OLD.id USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.revoked_at IS NULL
+     OR (NEW.id, NEW.household_id, NEW.person_id, NEW.kind, NEW.scope, NEW.granted_at)
+        IS DISTINCT FROM (OLD.id, OLD.household_id, OLD.person_id, OLD.kind, OLD.scope, OLD.granted_at)
+  THEN
+    RAISE EXCEPTION 'a consent can only be revoked (set revoked_at), never edited'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.membership_keeps_an_owner()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  -- A household that no longer exists is being deleted (cascade): nothing to keep.
+  IF EXISTS (SELECT 1 FROM household WHERE id = OLD.household_id)
+     AND NOT EXISTS (SELECT 1 FROM membership
+                     WHERE household_id = OLD.household_id AND role = 'owner') THEN
+    RAISE EXCEPTION 'household % must keep at least one owner', OLD.household_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
 END $function$;
 
 CREATE OR REPLACE FUNCTION public.merchant_category_check()
@@ -198,7 +239,10 @@ CREATE TABLE app_user (
   email text,
   locale text NOT NULL DEFAULT 'en-CA'::text,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  display_name text,
+  disabled_at timestamp with time zone,
   CONSTRAINT app_user_apple_sub_key UNIQUE (apple_sub),
+  CONSTRAINT app_user_display_name_check CHECK (((display_name IS NULL) OR ((length(display_name) >= 1) AND (length(display_name) <= 200)))),
   CONSTRAINT app_user_pkey PRIMARY KEY (id)
 );
 
@@ -225,6 +269,92 @@ CREATE TABLE audit_log (
 ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE auth_challenge (
+  id uuid NOT NULL,
+  purpose auth_challenge_purpose NOT NULL,
+  challenge_hash bytea NOT NULL,
+  binding_hash bytea,
+  user_id uuid,
+  created_at timestamp with time zone NOT NULL,
+  expires_at timestamp with time zone NOT NULL,
+  consumed_at timestamp with time zone,
+  CONSTRAINT auth_challenge_binding_hash_check CHECK (((binding_hash IS NULL) OR (length(binding_hash) = 32))),
+  CONSTRAINT auth_challenge_challenge_hash_check CHECK ((length(challenge_hash) = 32)),
+  CONSTRAINT auth_challenge_challenge_hash_key UNIQUE (challenge_hash),
+  CONSTRAINT auth_challenge_check CHECK ((expires_at > created_at)),
+  CONSTRAINT auth_challenge_pkey PRIMARY KEY (id),
+  CONSTRAINT auth_challenge_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE
+);
+
+ALTER TABLE auth_challenge ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE auth_challenge FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE auth_device (
+  id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  key_id bytea NOT NULL,
+  public_key bytea NOT NULL,
+  key_kind device_key_kind NOT NULL,
+  sign_count bigint NOT NULL DEFAULT 0,
+  name text NOT NULL,
+  platform text NOT NULL,
+  created_at timestamp with time zone NOT NULL,
+  last_seen_at timestamp with time zone NOT NULL,
+  revoked_at timestamp with time zone,
+  revoke_reason text,
+  CONSTRAINT auth_device_check CHECK (((revoked_at IS NULL) = (revoke_reason IS NULL))),
+  CONSTRAINT auth_device_id_user_id_key UNIQUE (id, user_id),
+  CONSTRAINT auth_device_key_id_key UNIQUE (key_id),
+  CONSTRAINT auth_device_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100))),
+  CONSTRAINT auth_device_pkey PRIMARY KEY (id),
+  CONSTRAINT auth_device_platform_check CHECK (((length(platform) >= 1) AND (length(platform) <= 50))),
+  CONSTRAINT auth_device_sign_count_check CHECK ((sign_count >= 0)),
+  CONSTRAINT auth_device_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE
+);
+
+ALTER TABLE auth_device ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE auth_device FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE auth_session (
+  id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  kind auth_session_kind NOT NULL,
+  device_id uuid,
+  household_id uuid,
+  family_id uuid NOT NULL,
+  parent_id uuid,
+  access_hash bytea NOT NULL,
+  access_expires_at timestamp with time zone NOT NULL,
+  refresh_hash bytea,
+  refresh_expires_at timestamp with time zone,
+  absolute_expires_at timestamp with time zone NOT NULL,
+  step_up_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL,
+  last_seen_at timestamp with time zone NOT NULL,
+  rotated_at timestamp with time zone,
+  revoked_at timestamp with time zone,
+  revoke_reason text,
+  CONSTRAINT auth_session_access_hash_check CHECK ((length(access_hash) = 32)),
+  CONSTRAINT auth_session_access_hash_key UNIQUE (access_hash),
+  CONSTRAINT auth_session_check CHECK (((kind = 'app'::auth_session_kind) = (device_id IS NOT NULL))),
+  CONSTRAINT auth_session_check1 CHECK (((kind = 'app'::auth_session_kind) = (refresh_hash IS NOT NULL))),
+  CONSTRAINT auth_session_check2 CHECK (((refresh_hash IS NULL) = (refresh_expires_at IS NULL))),
+  CONSTRAINT auth_session_check3 CHECK (((revoked_at IS NULL) = (revoke_reason IS NULL))),
+  CONSTRAINT auth_session_device_id_user_id_fkey FOREIGN KEY (device_id, user_id) REFERENCES auth_device(id, user_id) ON DELETE CASCADE,
+  CONSTRAINT auth_session_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES auth_session(id) ON DELETE SET NULL,
+  CONSTRAINT auth_session_pkey PRIMARY KEY (id),
+  CONSTRAINT auth_session_refresh_hash_check CHECK (((refresh_hash IS NULL) OR (length(refresh_hash) = 32))),
+  CONSTRAINT auth_session_refresh_hash_key UNIQUE (refresh_hash),
+  CONSTRAINT auth_session_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE,
+  CONSTRAINT auth_session_user_id_household_id_fkey FOREIGN KEY (user_id, household_id) REFERENCES membership(user_id, household_id) ON DELETE SET NULL (household_id)
+);
+
+ALTER TABLE auth_session ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE auth_session FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE balance_observation (
   account_id uuid NOT NULL,
@@ -300,6 +430,7 @@ CREATE TABLE consent (
   revoked_at timestamp with time zone,
   CONSTRAINT consent_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT consent_id_household_id_key UNIQUE (id, household_id),
+  CONSTRAINT consent_kind_known CHECK ((kind = ANY (ARRAY['account_access'::text, 'ai_access'::text, 'ai_memory'::text, 'email_ingest'::text, 'advisor_share'::text]))),
   CONSTRAINT consent_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id),
   CONSTRAINT consent_pkey PRIMARY KEY (id)
 );
@@ -393,6 +524,24 @@ ALTER TABLE household ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE household FORCE ROW LEVEL SECURITY;
 
+CREATE TABLE idempotency_key (
+  user_id uuid NOT NULL,
+  key text NOT NULL,
+  request_hash bytea NOT NULL,
+  status_code smallint NOT NULL,
+  response jsonb NOT NULL,
+  created_at timestamp with time zone NOT NULL,
+  expires_at timestamp with time zone NOT NULL,
+  CONSTRAINT idempotency_key_key_check CHECK (((length(key) >= 8) AND (length(key) <= 200))),
+  CONSTRAINT idempotency_key_pkey PRIMARY KEY (user_id, key),
+  CONSTRAINT idempotency_key_request_hash_check CHECK ((length(request_hash) = 32)),
+  CONSTRAINT idempotency_key_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE
+);
+
+ALTER TABLE idempotency_key ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE idempotency_key FORCE ROW LEVEL SECURITY;
+
 CREATE TABLE insight (
   id uuid NOT NULL,
   household_id uuid NOT NULL,
@@ -437,6 +586,7 @@ CREATE TABLE membership (
   role member_role NOT NULL,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT membership_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT membership_keeps_an_owner TRIGGER DEFERRABLE INITIALLY DEFERRED,
   CONSTRAINT membership_pkey PRIMARY KEY (user_id, household_id),
   CONSTRAINT membership_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id)
 );
@@ -518,8 +668,10 @@ CREATE TABLE person (
   user_id uuid,
   relationship text NOT NULL,
   is_tax_filer boolean NOT NULL DEFAULT false,
+  CONSTRAINT person_birth_date_plausible CHECK (((birth_date IS NULL) OR (birth_date >= '1900-01-01'::date))),
   CONSTRAINT person_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT person_id_household_id_key UNIQUE (id, household_id),
+  CONSTRAINT person_one_per_user UNIQUE (household_id, user_id),
   CONSTRAINT person_pkey PRIMARY KEY (id),
   CONSTRAINT person_relationship_check CHECK ((relationship = ANY (ARRAY['self'::text, 'partner'::text, 'child'::text, 'other'::text]))),
   CONSTRAINT person_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id)
@@ -728,16 +880,60 @@ ALTER TABLE txn_split ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE txn_split FORCE ROW LEVEL SECURITY;
 
+CREATE TABLE webauthn_credential (
+  id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  credential_id bytea NOT NULL,
+  public_key bytea NOT NULL,
+  sign_count bigint NOT NULL DEFAULT 0,
+  transports text[] NOT NULL DEFAULT '{}'::text[],
+  aaguid uuid,
+  backed_up boolean NOT NULL DEFAULT false,
+  name text NOT NULL,
+  created_at timestamp with time zone NOT NULL,
+  last_used_at timestamp with time zone,
+  revoked_at timestamp with time zone,
+  revoke_reason text,
+  CONSTRAINT webauthn_credential_check CHECK (((revoked_at IS NULL) = (revoke_reason IS NULL))),
+  CONSTRAINT webauthn_credential_credential_id_key UNIQUE (credential_id),
+  CONSTRAINT webauthn_credential_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100))),
+  CONSTRAINT webauthn_credential_pkey PRIMARY KEY (id),
+  CONSTRAINT webauthn_credential_sign_count_check CHECK ((sign_count >= 0)),
+  CONSTRAINT webauthn_credential_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE
+);
+
+ALTER TABLE webauthn_credential ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE webauthn_credential FORCE ROW LEVEL SECURITY;
+
 -- ───────────── indexes
 CREATE INDEX audit_log_chain ON public.audit_log USING btree (household_id, id);
 
+CREATE INDEX auth_challenge_expiry ON public.auth_challenge USING btree (expires_at);
+
+CREATE INDEX auth_device_user ON public.auth_device USING btree (user_id);
+
+CREATE INDEX auth_session_device ON public.auth_session USING btree (device_id);
+
+CREATE INDEX auth_session_family ON public.auth_session USING btree (family_id);
+
+CREATE INDEX auth_session_parent ON public.auth_session USING btree (parent_id);
+
+CREATE INDEX auth_session_user ON public.auth_session USING btree (user_id);
+
+CREATE UNIQUE INDEX consent_one_active ON public.consent USING btree (household_id, person_id, kind) NULLS NOT DISTINCT WHERE (revoked_at IS NULL);
+
 CREATE INDEX email_route_person ON public.email_route USING btree (household_id, person_id);
+
+CREATE INDEX idempotency_key_expiry ON public.idempotency_key USING btree (expires_at);
 
 CREATE INDEX outbox_unprocessed ON public.outbox_event USING btree (id) WHERE (processed_at IS NULL);
 
 CREATE INDEX txn_account_date ON public.txn USING btree (account_id, posted_on DESC);
 
 CREATE INDEX txn_dedupe ON public.txn USING btree (household_id, dedupe_key);
+
+CREATE INDEX webauthn_credential_user ON public.webauthn_credential USING btree (user_id);
 
 -- ───────────── policies
 CREATE POLICY hh_isolation ON account AS PERMISSIVE FOR ALL TO public
@@ -754,9 +950,33 @@ CREATE POLICY app_user_access ON app_user AS PERMISSIVE FOR ALL TO public
   WHERE ((m.user_id = app_user.id) AND (m.household_id = app_household()))))))
   WITH CHECK ((id = app_user_id()));
 
+CREATE POLICY auth_lookup ON app_user AS PERMISSIVE FOR ALL TO dg_auth
+  USING (true)
+  WITH CHECK (true);
+
 CREATE POLICY hh_isolation ON audit_log AS PERMISSIVE FOR ALL TO public
   USING ((NOT (household_id IS DISTINCT FROM app_household())))
   WITH CHECK ((NOT (household_id IS DISTINCT FROM app_household())));
+
+CREATE POLICY auth_lookup ON auth_challenge AS PERMISSIVE FOR ALL TO dg_auth
+  USING (true)
+  WITH CHECK (true);
+
+CREATE POLICY auth_lookup ON auth_device AS PERMISSIVE FOR ALL TO dg_auth
+  USING (true)
+  WITH CHECK (true);
+
+CREATE POLICY user_isolation ON auth_device AS PERMISSIVE FOR ALL TO dg_app
+  USING ((user_id = app_user_id()))
+  WITH CHECK ((user_id = app_user_id()));
+
+CREATE POLICY auth_lookup ON auth_session AS PERMISSIVE FOR ALL TO dg_auth
+  USING (true)
+  WITH CHECK (true);
+
+CREATE POLICY user_isolation ON auth_session AS PERMISSIVE FOR ALL TO dg_app
+  USING ((user_id = app_user_id()))
+  WITH CHECK ((user_id = app_user_id()));
 
 CREATE POLICY hh_isolation ON balance_observation AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
@@ -801,13 +1021,31 @@ CREATE POLICY household_access ON household AS PERMISSIVE FOR ALL TO public
   WHERE ((m.household_id = household.id) AND (m.user_id = app_user_id()))))))
   WITH CHECK ((id = app_household()));
 
+CREATE POLICY household_invariant_read ON household AS PERMISSIVE FOR SELECT TO dg_owner
+  USING (true);
+
+CREATE POLICY auth_lookup ON idempotency_key AS PERMISSIVE FOR ALL TO dg_auth
+  USING (true)
+  WITH CHECK (true);
+
+CREATE POLICY user_isolation ON idempotency_key AS PERMISSIVE FOR ALL TO dg_app
+  USING ((user_id = app_user_id()))
+  WITH CHECK ((user_id = app_user_id()));
+
 CREATE POLICY hh_isolation ON insight AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY auth_lookup ON membership AS PERMISSIVE FOR ALL TO dg_auth
+  USING (true)
+  WITH CHECK (true);
+
 CREATE POLICY membership_access ON membership AS PERMISSIVE FOR ALL TO public
   USING (((user_id = app_user_id()) OR (household_id = app_household())))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY membership_invariant_read ON membership AS PERMISSIVE FOR SELECT TO dg_owner
+  USING (true);
 
 CREATE POLICY hh_isolation ON notification AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
@@ -865,6 +1103,14 @@ CREATE POLICY hh_isolation ON txn_split AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY auth_lookup ON webauthn_credential AS PERMISSIVE FOR ALL TO dg_auth
+  USING (true)
+  WITH CHECK (true);
+
+CREATE POLICY user_isolation ON webauthn_credential AS PERMISSIVE FOR ALL TO dg_app
+  USING ((user_id = app_user_id()))
+  WITH CHECK ((user_id = app_user_id()));
+
 -- ───────────── triggers
 CREATE TRIGGER audit_log_chain BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNCTION audit_log_chain();
 
@@ -873,6 +1119,10 @@ CREATE TRIGGER audit_log_guard BEFORE DELETE OR UPDATE ON public.audit_log FOR E
 CREATE TRIGGER audit_log_guard_truncate BEFORE TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION audit_log_guard();
 
 CREATE TRIGGER category_parent_check BEFORE INSERT OR UPDATE OF parent_id, household_id ON public.category FOR EACH ROW EXECUTE FUNCTION category_parent_check();
+
+CREATE TRIGGER consent_revoke_only BEFORE UPDATE ON public.consent FOR EACH ROW EXECUTE FUNCTION consent_revoke_only();
+
+CREATE CONSTRAINT TRIGGER membership_keeps_an_owner AFTER DELETE OR UPDATE ON public.membership DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION membership_keeps_an_owner();
 
 CREATE TRIGGER merchant_category_check BEFORE INSERT OR UPDATE OF default_category_id ON public.merchant FOR EACH ROW EXECUTE FUNCTION merchant_category_check();
 
@@ -887,9 +1137,13 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON account TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON account_ownership TO dg_app;
 
-GRANT DELETE, INSERT, SELECT, UPDATE ON app_user TO dg_app;
+GRANT INSERT, SELECT, UPDATE ON app_user TO dg_app;
 
 GRANT INSERT, SELECT ON audit_log TO dg_app;
+
+GRANT INSERT, SELECT ON auth_device TO dg_app;
+
+GRANT INSERT, SELECT ON auth_session TO dg_app;
 
 GRANT INSERT, SELECT ON balance_observation TO dg_app;
 
@@ -897,7 +1151,7 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON category TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON connection TO dg_app;
 
-GRANT DELETE, INSERT, SELECT, UPDATE ON consent TO dg_app;
+GRANT INSERT, SELECT, UPDATE ON consent TO dg_app;
 
 GRANT SELECT ON currency TO dg_app;
 
@@ -908,6 +1162,8 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON financial_event TO dg_app;
 GRANT SELECT ON fx_rate TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON household TO dg_app;
+
+GRANT DELETE, INSERT, SELECT ON idempotency_key TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON insight TO dg_app;
 
@@ -943,10 +1199,38 @@ GRANT INSERT, SELECT ON txn_annotation TO dg_app;
 
 GRANT INSERT, SELECT ON txn_split TO dg_app;
 
+GRANT INSERT, SELECT ON webauthn_credential TO dg_app;
+
+GRANT DELETE, INSERT, SELECT ON auth_challenge TO dg_auth;
+
+GRANT SELECT ON auth_session TO dg_auth;
+
+GRANT DELETE ON idempotency_key TO dg_auth;
+
 GRANT INSERT, SELECT, UPDATE ON outbox_delivery TO dg_dispatcher;
 
 GRANT SELECT ON outbox_event TO dg_dispatcher;
 
+GRANT UPDATE (last_seen_at, name, revoke_reason, revoked_at, sign_count) ON auth_device TO dg_app;
+
+GRANT UPDATE (household_id, last_seen_at, revoke_reason, revoked_at, rotated_at) ON auth_session TO dg_app;
+
 GRANT UPDATE (delivered_at) ON outbox_delivery TO dg_app;
+
+GRANT UPDATE (last_used_at, name, revoke_reason, revoked_at, sign_count) ON webauthn_credential TO dg_app;
+
+GRANT SELECT (apple_sub, disabled_at, id) ON app_user TO dg_auth;
+
+GRANT UPDATE (consumed_at) ON auth_challenge TO dg_auth;
+
+GRANT SELECT (id, key_id, key_kind, public_key, revoked_at, sign_count, user_id) ON auth_device TO dg_auth;
+
+GRANT UPDATE (last_seen_at) ON auth_session TO dg_auth;
+
+GRANT SELECT (expires_at) ON idempotency_key TO dg_auth;
+
+GRANT SELECT (household_id, role, user_id) ON membership TO dg_auth;
+
+GRANT SELECT (credential_id, id, public_key, revoked_at, sign_count, user_id) ON webauthn_credential TO dg_auth;
 
 GRANT UPDATE (processed_at) ON outbox_event TO dg_dispatcher;

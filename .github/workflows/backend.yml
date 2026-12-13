@@ -3,6 +3,8 @@ name: backend
 
 on:
   pull_request:
+    # labeled/unlabeled re-run the api-contract gate when `api-breaking` is added or removed
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -72,7 +74,19 @@ jobs:
       - run: uv sync --locked
       - run: make test
       - run: make test-golden
-      - run: make openapi-check
+      - run: uv run --locked python tools/export_openapi.py --check
+
+  # From M0.4: no breaking change to openapi/openapi.json against the PR's base branch, unless
+  # the PR is labelled `api-breaking`. oasdiff is pinned in tools/openapi_breaking.sh.
+  api-contract:
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'api-breaking')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: tools/openapi_breaking.sh "origin/${{ github.base_ref }}"
 
   # Real Postgres 17 through testcontainers (Docker is preinstalled on ubuntu runners):
   # migrations up/down, RLS isolation for every table, audit chain, outbox, API.

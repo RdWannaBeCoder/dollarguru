@@ -61,8 +61,21 @@ erDiagram
 | `AccessGrant` | id, household_id, grantee_user_id, scope (`read_all`,`read_tax`,`read_selected_accounts`), account_ids[], expires_at, revoked_at | Read-only accountant/advisor access (Module 23, FR-390–395). | 4 |
 | `Consent` | id, person_id, kind (`account_access`,`ai_access`,`ai_memory`,`email_ingest`,`advisor_share`), granted_at, revoked_at, scope_json | NFR-010, NFR-013, FR-286. Checked at runtime before AI or connector access. | 0 |
 
+**Sign-in records (M0.4, user-scoped: keyed by `user_id`, not `household_id`)**
+
+| Entity | Key fields | Notes |
+|---|---|---|
+| `AuthDevice` | id, user_id, key_id, public_key, key_kind (`production`/`development`/`software`), sign_count, revoked_at | One App Attest key per iPhone install; `software` only when `DG_ENV=dev` (simulator). |
+| `AuthSession` | id, user_id, kind (`app`/`console`), device_id?, household_id?, family_id, parent_id, access/refresh hashes and expiries, absolute_expires_at, step_up_at, revoked_at | Opaque tokens stored only as SHA-256 hashes. Refresh rotates within a family; reusing a spent refresh token revokes the family. `household_id` is the session's current household. |
+| `WebauthnCredential` | id, user_id, credential_id, public_key, sign_count, revoked_at | Console passkeys; a sign-count regression revokes the credential. |
+| `AuthChallenge` | id, purpose, challenge_hash, binding_hash?, user_id?, expires_at, consumed_at | Single-use, 5 minutes. Internal to `dg_auth`. |
+| `IdempotencyKey` | user_id, key, request_hash, response, expires_at | `Idempotency-Key` replay for 24 h. |
+
+A user may belong to several households and can create one (up to `DG_MAX_OWNED_HOUSEHOLDS`) or join by invitation (M1.12).
+
 **Invariants**
-- A household has at least one `owner` membership.
+- A household has at least one `owner` membership (deferred constraint trigger; deleting the household itself is allowed).
+- At most one active consent per (household, person, kind); consents are revoked, never edited or deleted.
 - `AccessGrant` is always read-only. Grantees never see `visibility=private` accounts unless those accounts are named in `account_ids`.
 - Revoking `ai_access` consent hides the household from the agent's tools on the next call. Every tool call checks it.
 

@@ -14,7 +14,7 @@ You are building **DollarGuru**, AI-powered personal finance intelligence for Ca
 3. **Engines are pure.** `engines/` does no I/O, uses no DB, no clock (pass `as_of`) and no randomness without a seed. Every engine result carries `engine_version` and `inputs_hash`.
 4. **The LLM never computes numbers.** Agent and insight text may only contain numbers present in tool results or `facts`. The faithfulness guard must pass.
 5. **Provenance on every financial fact** (`source`, `source_ref`, `certainty`, timestamps). Never overwrite facts: append annotations or new raw records.
-6. **Tenancy:** every user-data table has `household_id` with RLS. Every DB session sets `app.household_id`. Write a two-household isolation test for every new table.
+6. **Tenancy:** every user-data table has `household_id` with RLS. Every DB session sets `app.household_id`. Write a two-household isolation test for every new table. The only exception is **user-scoped** sign-in tables (`auth_device`, `auth_session`, `webauthn_credential`, `idempotency_key`): they are keyed by `user_id`, use RLS on `app.user_id`, and get a two-user isolation test. Only process wiring (`entrypoints/`) may open the `dg_auth` connection.
 7. **Secrets** only through `SecretStore`. Never log tokens, account numbers or document contents.
 8. **Rulesets** (`rulesets/<jurisdiction>/<year>/`) hold every tax limit, rate and deadline, with a `source` citation. Do not hard-code statutory numbers in code.
 9. **Context boundaries:** one context never imports another's `infrastructure`. Cross-context work goes through application services or outbox events.
@@ -30,6 +30,7 @@ Follow `docs/08-reverse-engineering-playbook.md`. REA runs in a separate session
 - `make test` / `make test-golden` / `make evals`
 - `make openapi`: regenerate and diff the contract (M0.3/M0.4)
 - `make migrate`: run Alembic migrations (M0.3)
+- `uv run python -m dollarguru.entrypoints.cli dev-token --user alex_user`: dev-only tokens for a Rivera user (M0.4)
 - `infra/scripts/deploy.sh`: production deploy over Tailscale (only when asked)
 
 ## Style

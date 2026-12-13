@@ -33,6 +33,7 @@ PASSWORDS = {
     "dg_owner": "owner-test-only-pw",
     "dg_app": "app-test-only-pw",
     "dg_dispatcher": "dispatcher-test-only-pw",
+    "dg_auth": "auth-test-only-pw",
 }
 
 
@@ -76,7 +77,7 @@ def create_database(server: str) -> str:
     name = f"dg_test_{secrets.token_hex(4)}"
     with psycopg.connect(server, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" OWNER dg_owner')  # type: ignore[arg-type]
-        conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO dg_app, dg_dispatcher')  # type: ignore[arg-type]
+        conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO dg_app, dg_dispatcher, dg_auth')  # type: ignore[arg-type]
     admin = with_login(server, *_admin_login(server), dbname=name)
     with psycopg.connect(admin, autocommit=True) as conn:
         conn.execute("ALTER SCHEMA public OWNER TO dg_owner")
@@ -100,6 +101,7 @@ def urls_for(server: str, dbname: str) -> Urls:
         owner=with_login(server, "dg_owner", PASSWORDS["dg_owner"], dbname),
         app=with_login(server, "dg_app", PASSWORDS["dg_app"], dbname),
         dispatcher=with_login(server, "dg_dispatcher", PASSWORDS["dg_dispatcher"], dbname),
+        auth=with_login(server, "dg_auth", PASSWORDS["dg_auth"], dbname),
     )
 
 
