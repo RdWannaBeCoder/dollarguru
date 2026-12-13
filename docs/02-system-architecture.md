@@ -203,8 +203,9 @@ flowchart LR
 ## 4. Code structure (backend)
 
 ```
-dollarguru/                      # Python package (uv workspace)
-  core/                          # money, ids, time, errors, provenance, RLS session, outbox
+backend/src/dollarguru/          # Python package (uv workspace member; repo layout in docs/04 §5)
+  core/                          # money, currency, decimals, fx, ids, clock, errors, provenance,
+                                 # hashing (M0.2); RLS session, outbox (M0.3)
   contexts/
     identity/                    # A
     connectivity/                # B  + adapters/{plaid,questrade,wealthsimple,files,email,...}
@@ -216,7 +217,6 @@ dollarguru/                      # Python package (uv workspace)
     intelligence/                # H  + detectors/, narration/, agent/
     platform/                    # I  (audit, fx, calendar, rulesets)
   engines/                       # PURE functions, no I/O, no DB, 100% unit + property tested
-    money.py fx.py
     categorize.py recurring.py transfers.py dedupe.py
     budget.py forecast.py debt.py
     fixed_income.py amortization.py acb.py rental.py
@@ -225,7 +225,7 @@ dollarguru/                      # Python package (uv workspace)
     tax_us/ (Phase 5)  xborder/ (Phase 6)
   entrypoints/ api.py agent.py mcp.py worker.py scheduler.py cli.py
   rulesets/ ca/2025/*.yaml ca/2026/*.yaml …   # versioned rule data with source citations
-tests/  unit/ property/ golden/ integration/ e2e/ evals/
+backend/tests/  unit/ property/ golden/ integration/ e2e/ evals/ architecture/ support/
 ios/    DollarGuru.xcodeproj (SwiftUI app, extensions, Packages/DGKit)
 infra/  compose.yaml, Caddyfile, tofu/ (VM, DNS, bucket), backup/, scripts/
 docs/   (this pack)

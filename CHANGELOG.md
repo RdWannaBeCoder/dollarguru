@@ -4,6 +4,19 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M0.2 Core primitives (`docs/specs/M0.2.md`)
+- `core/money.py`: immutable `Money(amount_minor: int, currency: Currency)`. Refuses floats, bools and Decimals; stays within PostgreSQL BIGINT; same-currency arithmetic and ordering only (`CurrencyMismatchError` otherwise); `Money.of` refuses extra decimals unless a `Rounding` is named; `scale(factor, rounding)`; largest-remainder `allocate` that always sums exactly (INV-01); JSON as `{"amount": "123.45", "currency": "CAD"}`.
+- `core/currency.py`: `Currency` with ISO 4217 minor units and an immutable `CurrencyRegistry` (built-in default until M0.5 loads the DB table).
+- `core/decimals.py`: `Rounding` modes with no default, declared scales matching the DDL (`FX_RATE` 18,10, `UNIT_PRICE` and `QUANTITY` 20,8, `INTEREST_RATE` 9,6, `CONFIDENCE` 4,3), `quantize`, `ensure_fits` and a float-refusing `to_decimal`, all in a local decimal context.
+- `core/fx.py`: `FxRate` (1 base = rate quote, BoC convention) with `FxSource`, `inverse()`, `cross()` through a shared currency (same date and source required, legs kept in `derived_from`), and `convert()` that rounds once and keeps the rate on the result (`Converted`).
+- `core/provenance.py`: `DataSource` and `Certainty` (tested against the SQL enums), FR-288 labels, `Provenance` value object and `ProvenanceFields` Pydantic mixin with UTC-normalised timestamps.
+- `core/ids.py` (UUID v7 typed ids, `SystemIdGenerator`; a reproducible `SeededIdGenerator` for tests in `backend/tests/support/`), `core/clock.py` (`Clock`, `SystemClock`, `FixedClock`, `SteppingClock`; "today" in America/Toronto), `core/hashing.py` (canonical JSON and `inputs_hash`), `core/engine.py` (`EngineResult` with `engine_version` and `inputs_hash`), `core/money_json.py` (`MoneyField` Pydantic type), `core/errors.py`.
+- Unit and Hypothesis property tests for core (allocation sums, FX rounding bound ≤ 0.5 minor unit, round-trip bounds, hash stability); `make test` now also requires 100% coverage of `core/`.
+- Ruff banned-API rules extended to `core/` (only `clock.py` and `ids.py` may read the clock or make ids); pydantic added as the first runtime dependency.
+
+### Changed
+- `docs/02` §4 code layout now matches `docs/04` §5 (`backend/src/dollarguru/`); Money and FX live in `core/`, not `engines/`.
+
 ### Added — M0.1 Repo & tooling (`docs/specs/M0.1.md`)
 - Monorepo layout from `docs/04` §5: `backend/src/dollarguru/{core,engines,contexts/*/{domain,application,infrastructure},entrypoints,rulesets}` and `backend/tests/{unit,property,golden,integration,evals,architecture}`.
 - `uv` workspace on Python 3.14 with a locked dev toolchain: Ruff, Pyright (strict in `core/` and `engines/`), pytest, pytest-cov, Hypothesis (`dev` and derandomized `ci` profiles), import-linter, pre-commit, bandit, pip-audit.

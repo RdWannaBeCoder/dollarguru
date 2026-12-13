@@ -57,7 +57,7 @@ pythonVersion = "3.14"
 include = ["backend/src", "backend/tests", "tools"]
 typeCheckingMode = "standard"
 strict = ["backend/src/dollarguru/core", "backend/src/dollarguru/engines"]
-extraPaths = ["tools"]
+extraPaths = ["tools", "backend/tests"]
 venvPath = "."
 venv = ".venv"
 
@@ -65,7 +65,7 @@ venv = ".venv"
 [tool.pytest.ini_options]
 minversion = "9.2"
 testpaths = ["backend/tests"]
-pythonpath = ["tools"]
+pythonpath = ["tools", "backend/tests"]
 addopts = ["--strict-markers", "--strict-config", "-ra", "--import-mode=importlib"]
 markers = [
     "property: Hypothesis property tests",

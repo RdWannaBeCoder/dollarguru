@@ -3,7 +3,7 @@ name = "dollarguru"
 version = "0.0.0"
 description = "DollarGuru backend: an AI personal CFO for Canadian households. Read-only; never moves money."
 requires-python = "==3.14.*"
-dependencies = []
+dependencies = ["pydantic>=2.12,<3"]
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14"]
