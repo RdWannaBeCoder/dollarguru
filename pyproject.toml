@@ -1,0 +1,84 @@
+# Workspace root. The installable package lives in backend/; shared tool config lives here
+# so ruff, pyright, pytest and import-linter behave the same from any directory.
+[project]
+name = "dollarguru-workspace"
+version = "0.0.0"
+requires-python = "==3.14.*"
+dependencies = ["dollarguru"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["backend"]
+
+[tool.uv.sources]
+dollarguru = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17",
+    "pyright>=1.1.414",
+    "pytest>=9.2",
+    "pytest-cov>=7.0",
+    "hypothesis>=6.173",
+    "import-linter>=2.17",
+    "pre-commit>=4.7",
+    "bandit>=1.9",
+    "pip-audit>=2.10",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["backend/src", "backend/tests", "tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S", "DTZ", "T20", "PT", "N", "C4", "PL", "TID"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/tests/**" = ["S101", "PLR2004"]
+"tools/**" = ["T20"]
+# Dev-only seed checker: prints its report, builds SQL from the synthetic Rivera fixture for a
+# local throwaway database, and keeps the PRD's short math names (D, A, T, U).
+"seed/tools/**" = ["T20", "S603", "S608", "PLR0912", "PLR0915", "PLR2004", "N802", "N806", "RUF002", "RUF003"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# Money never passes through a float (CLAUDE.md non-negotiable 1).
+"decimal.Decimal.from_float".msg = "Money and rates never pass through float; build Decimal from str or int."
+
+# ---------------------------------------------------------------- pyright
+[tool.pyright]
+pythonVersion = "3.14"
+include = ["backend/src", "backend/tests", "tools"]
+typeCheckingMode = "standard"
+strict = ["backend/src/dollarguru/core", "backend/src/dollarguru/engines"]
+extraPaths = ["tools"]
+venvPath = "."
+venv = ".venv"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "9.2"
+testpaths = ["backend/tests"]
+pythonpath = ["tools"]
+addopts = ["--strict-markers", "--strict-config", "-ra", "--import-mode=importlib"]
+markers = [
+    "property: Hypothesis property tests",
+    "golden: golden-vector accuracy tests (make test-golden)",
+    "integration: needs Postgres or other services",
+    "evals: agent evaluation suite (make evals)",
+]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+source = ["dollarguru"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true

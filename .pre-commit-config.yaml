@@ -1,0 +1,61 @@
+# Install with `make setup`. Python tools run through `uv run` so pre-commit uses exactly the
+# versions pinned in uv.lock (the same ones CI uses). Pyright and the test suite are slower and
+# run in `make check` and CI instead.
+default_install_hook_types: [pre-commit]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+        exclude: ^docs/.*\.(pdf|html)$
+      - id: trailing-whitespace
+        exclude: ^docs/.*\.(pdf|html)$
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+        exclude: ^docs/
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+      - id: detect-private-key
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --locked ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: uv-lock
+        name: uv.lock is in sync with pyproject.toml
+        entry: uv lock --check
+        language: system
+        files: (^|/)(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: import-contracts-fresh
+        name: .importlinter is up to date
+        entry: uv run --locked python tools/gen_import_contracts.py --check
+        language: system
+        files: ^(backend/src/|tools/|\.importlinter$)
+        pass_filenames: false
+      - id: lint-imports
+        name: import-linter (layering + INV-10 packages)
+        entry: uv run --locked lint-imports
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: money-movement
+        name: INV-10 no money movement
+        entry: uv run --locked python tools/check_money_movement.py
+        language: system
+        files: (\.py$|^uv\.lock$|^tools/money_movement_denylist\.toml$)
+        pass_filenames: false

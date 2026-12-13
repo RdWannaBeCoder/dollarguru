@@ -1,0 +1,30 @@
+# Dependency and code security scans (docs/09-testing-and-quality.md, Security row).
+# Trivy container scanning joins when images exist (M0.6).
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 9 * * 1" # Mondays 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: pip-audit (known vulnerabilities in locked dependencies)
+        run: uv run --locked pip-audit --skip-editable --progress-spinner off
+      - name: bandit (insecure code patterns)
+        run: uv run --locked bandit -q -r backend/src tools

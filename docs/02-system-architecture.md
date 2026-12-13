@@ -80,7 +80,7 @@ flowchart TB
 
 | Container | Responsibility | Tech |
 |---|---|---|
-| **api** | Auth, REST resources for every context, file upload, the OpenAPI contract, the web console (server-rendered pages), webhooks (Plaid) | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2, Jinja2 + HTMX for the console |
+| **api** | Auth, REST resources for every context, file upload, the OpenAPI contract, the web console (server-rendered pages), webhooks (Plaid) | Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2, Jinja2 + HTMX for the console |
 | **agent** | Guru, the conversational agent: session handling, tool routing, streaming answers (SSE), approval requests, insight narration | Same codebase, separate process; Anthropic Python SDK / Claude Agent SDK |
 | **mcp** | Read-only MCP tools over the same application services (Module 27, pulled forward) | Official MCP Python SDK, streamable HTTP; stdio shim for Claude Desktop |
 | **worker** | Background jobs: connector syncs, raw-to-ledger projection, categorization, recurring detection, budget/forecast recompute, insight detectors, snapshots, price/FX fetch, email polling, document extraction, notification dispatch | Procrastinate (Postgres-backed queue), same codebase |
