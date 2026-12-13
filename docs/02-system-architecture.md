@@ -205,7 +205,9 @@ flowchart LR
 ```
 backend/src/dollarguru/          # Python package (uv workspace member; repo layout in docs/04 §5)
   core/                          # money, currency, decimals, fx, ids, clock, errors, provenance,
-                                 # hashing (M0.2); RLS session, outbox (M0.3)
+                                 # hashing (M0.2). Pure: no I/O
+  db/                            # shared persistence plumbing (M0.3): engine, household-scoped
+                                 # sessions (RLS settings), Money/Provenance columns, outbox emit
   contexts/
     identity/                    # A
     connectivity/                # B  + adapters/{plaid,questrade,wealthsimple,files,email,...}
@@ -233,7 +235,8 @@ docs/   (this pack)
 
 **Layering rules (enforced with `import-linter`):**
 - `engines/*` imports nothing from `contexts/*`, does no I/O, and keeps no global state. These are pure, deterministic functions that take `Money`/`Decimal` and return the same.
-- `contexts/<x>/domain` imports only `core` and `engines`.
+- `contexts/<x>/domain` imports only `core` and `engines` (never `db`, SQLAlchemy or FastAPI).
+- `db/` imports only `core`; `core` and `engines` never import `db`.
 - One context never imports another context's `infrastructure`. Cross-context calls go through `application` services or outbox events.
 - No module may import a payment, transfer or trading SDK (INV-10).
 

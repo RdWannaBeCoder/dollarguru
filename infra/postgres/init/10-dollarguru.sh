@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs once when the Compose Postgres volume is first created (docker-entrypoint-initdb.d).
+# Creates the DollarGuru roles and a database owned by dg_owner. Passwords come from
+# Compose secrets mounted under /run/secrets, never from the repo.
+set -euo pipefail
+secret() { tr -d '\n' < "/run/secrets/$1"; }
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+  -c "SET dg.owner_password = '$(secret dg_owner_password)'" \
+  -c "SET dg.app_password = '$(secret dg_app_password)'" \
+  -c "SET dg.dispatcher_password = '$(secret dg_dispatcher_password)'" \
+  -f /docker-entrypoint-initdb.d/roles.sql.in \
+  -c "CREATE DATABASE dollarguru OWNER dg_owner" \
+  -c "REVOKE ALL ON DATABASE dollarguru FROM PUBLIC" \
+  -c "GRANT CONNECT ON DATABASE dollarguru TO dg_app, dg_dispatcher"
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname dollarguru \
+  -c "REVOKE CREATE ON SCHEMA public FROM PUBLIC" \
+  -c "ALTER SCHEMA public OWNER TO dg_owner"

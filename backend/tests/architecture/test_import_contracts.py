@@ -69,6 +69,19 @@ def test_contracts_hold_on_the_repository() -> None:
             "ledger reaches other contexts only through their application layer",
         ),
         ("contexts/tax/infrastructure/bad.py", "import stripe", "INV-10"),
+        ("core/bad.py", "import dollarguru.db.session", "Core imports no engines"),
+        ("engines/bad.py", "import dollarguru.db.session", "Engines are pure"),
+        ("db/bad.py", "import dollarguru.contexts.platform.application", "db imports only core"),
+        (
+            "contexts/ledger/domain/bad.py",
+            "import dollarguru.db.session",
+            "domain imports only core and engines",
+        ),
+        (
+            "contexts/ledger/domain/bad.py",
+            "import sqlalchemy",
+            "domain imports only core and engines",
+        ),
     ],
 )
 def test_planted_violation_breaks_contract(

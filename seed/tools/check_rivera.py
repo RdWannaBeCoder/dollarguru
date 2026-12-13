@@ -4,20 +4,24 @@
 What it does
   1. Structural checks: unique keys, references resolve, money strings have
      exactly two decimals, splits sum to the transaction amount (INV-01),
-     ownership shares sum to 10000 bps, enum values exist in the draft DDL.
+     ownership shares sum to 10000 bps, enum values exist in the schema.
   2. Recomputes every `check: arithmetic` expectation from the fixture and
      compares it with the stated value, so the mockup numbers and the data
      cannot drift apart.
-  3. With --dsn, applies docs/schema/001_core.sql to an EMPTY Postgres database
-     and loads the Phase 0–1 rows (household, people, accounts, transactions,
-     annotations, splits, balances, …), then re-checks net worth in SQL.
+  3. With --dsn, loads the Phase 0–1 rows (household, people, accounts,
+     transactions, annotations, splits, balances, …) into a database migrated
+     with `make migrate` (connect as dg_owner), then re-checks net worth in SQL.
+     Row-level security is forced, so the loader sets app.household_id (and
+     app.user_id for user rows) exactly like the app does.
 
 Usage
   python seed/tools/check_rivera.py
-  python seed/tools/check_rivera.py --dsn postgresql://localhost/rivera_check
+  python seed/tools/check_rivera.py --dsn postgresql://dg_owner:…@localhost/dollarguru
+  python seed/tools/check_rivera.py --dsn … --variant b --no-platform   # a second household
 
-Needs PyYAML; --dsn also needs the `psql` client. This is a stopgap until the
-M0.3 loader and pytest suite exist; it uses only Decimal, never float, for money.
+Needs PyYAML; --dsn also needs psycopg (both in the uv workspace). Uses only
+Decimal, never float, for money. Enum values are checked against
+docs/schema/current.sql, the schema snapshot generated from the migrations.
 """
 
 from __future__ import annotations
@@ -26,7 +30,6 @@ import argparse
 import datetime as dt
 import json
 import re
-import subprocess
 import sys
 import uuid
 from collections import defaultdict
@@ -37,7 +40,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "seed" / "rivera_household.yaml"
-DDL = ROOT / "docs" / "schema" / "001_core.sql"
+SCHEMA = ROOT / "docs" / "schema" / "current.sql"
 
 CENT = Decimal("0.01")
 MONEY_RE = re.compile(r"^-?\d+\.\d{2}$")
@@ -54,11 +57,16 @@ def pct(n: Decimal, d: Decimal, places: str = "1") -> str:
 
 
 class Fixture:
-    def __init__(self, data: dict):
+    def __init__(self, data: dict, variant: str | None = None):
         self.d = data
+        # A variant is the same household under other ids and Apple subs, for two-household
+        # isolation tests (INV-07).
+        self.variant = variant
         self.errors: list[str] = []
         self.as_of = dt.datetime.fromisoformat(data["meta"]["as_of"]).date()
         self.ns = uuid.UUID(data["meta"]["id_namespace"])
+        if variant:
+            self.ns = uuid.uuid5(self.ns, f"variant:{variant}")
         self.accounts = {a["key"]: a for a in data["accounts"]}
         self.txns = {t["key"]: t for t in data["transactions"]}
         self.cats = {c["key"]: c for c in data["platform"]["categories"]}
@@ -634,7 +642,7 @@ def minor(s: str) -> int:
     return int(D(s) * 100)
 
 
-def build_sql(fx: Fixture) -> str:
+def build_sql(fx: Fixture, include_platform: bool = True) -> str:
     d, U = fx.d, fx.uid
     hh = U("household", d["household"]["key"])
     out = ["BEGIN;", f"SELECT set_config('app.household_id', '{hh}', true);"]
@@ -642,6 +650,25 @@ def build_sql(fx: Fixture) -> str:
     def ins(table, row):
         values = ", ".join(q(v) for v in row.values())
         out.append(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({values});")
+
+    cat_ids = {c["key"]: U0(fx, "category", c["key"]) for c in d["platform"]["categories"]}
+    if include_platform:
+        platform_sql(fx, ins, out, cat_ids)
+    load_household(fx, ins, out, hh, cat_ids)
+    out.append("COMMIT;")
+    return "\n".join(out)
+
+
+def U0(fx: Fixture, section: str, key: str) -> str:
+    """Platform ids are shared by every variant (one system taxonomy per database)."""
+    return str(uuid.uuid5(uuid.UUID(fx.d["meta"]["id_namespace"]), f"{section}:{key}"))
+
+
+def platform_sql(fx: Fixture, ins, out: list[str], cat_ids: dict[str, str]) -> None:
+    d = fx.d
+
+    def U(section: str, key: str) -> str:
+        return U0(fx, section, key)
 
     for c in d["platform"]["currencies"]:
         ins("currency", {"code": c["code"], "minor_units": c["minor_units"]})
@@ -660,9 +687,7 @@ def build_sql(fx: Fixture) -> str:
             f"UPDATE institution SET routing = {q(json.dumps(i['routing']))}::jsonb "
             f"WHERE id = '{U('institution', i['key'])}';"
         )
-    cat_ids = {}
     for c in d["platform"]["categories"]:
-        cat_ids[c["key"]] = U("category", c["key"])
         ins(
             "category",
             {
@@ -687,22 +712,28 @@ def build_sql(fx: Fixture) -> str:
             },
         )
 
+
+def load_household(fx: Fixture, ins, out: list[str], hh: str, cat_ids: dict[str, str]) -> None:
+    d, U = fx.d, fx.uid
+    suffix = f":{fx.variant}" if fx.variant else ""
     h = d["household"]
     ins(
         "household",
         {
             "id": hh,
-            "name": h["name"],
+            "name": h["name"] + (f" ({fx.variant})" if fx.variant else ""),
             "base_currency": h["base_currency"],
             "home_jurisdiction": h["home_jurisdiction"],
         },
     )
     for u in d["users"]:
+        # app_user rows are visible and writable only to that user (RLS, spec F4).
+        out.append(f"SELECT set_config('app.user_id', '{U('user', u['key'])}', true);")
         ins(
             "app_user",
             {
                 "id": U("user", u["key"]),
-                "apple_sub": u["apple_sub"],
+                "apple_sub": u["apple_sub"] + suffix,
                 "email": u["email"],
                 "locale": u["locale"],
             },
@@ -739,7 +770,7 @@ def build_sql(fx: Fixture) -> str:
             {
                 "id": U("connection", c["key"]),
                 "household_id": hh,
-                "institution_id": U("institution", c["institution"]),
+                "institution_id": U0(fx, "institution", c["institution"]),
                 "adapter": c["adapter"],
                 "status": c["status"],
                 "credential_ref": c["credential_ref"],
@@ -761,7 +792,7 @@ def build_sql(fx: Fixture) -> str:
                 "subtype": a.get("subtype"),
                 "registered_plan": a.get("registered_plan"),
                 "currency": "CAD",
-                "institution_id": U("institution", a["institution"])
+                "institution_id": U0(fx, "institution", a["institution"])
                 if a.get("institution")
                 else None,
                 "visibility": a.get("visibility", "shared"),
@@ -820,12 +851,13 @@ def build_sql(fx: Fixture) -> str:
                 "amount_minor": minor(t["amt"]),
                 "currency": "CAD",
                 "description_raw": t["desc"],
-                "merchant_id": U("merchant", t["merchant"]) if t.get("merchant") else None,
+                "merchant_id": U0(fx, "merchant", t["merchant"]) if t.get("merchant") else None,
                 "kind": t["kind"],
                 "dedupe_key": f"seed:{t['key']}",
                 "source": src,
                 "source_ref": f"seed:rivera:{t['key']}",
                 "certainty": "user_asserted" if src == "manual" else "reported",
+                "observed_at": t.get("at") or t.get("date"),
             },
         )
         ins(
@@ -872,36 +904,45 @@ def build_sql(fx: Fixture) -> str:
             f"{q(json.dumps(r['conditions']))}::jsonb, "
             f"{q(json.dumps(r['actions']))}::jsonb, {q(r['origin'])}, {q(r['status'])});"
         )
-    out.append("COMMIT;")
-    return "\n".join(out)
 
 
-def psql(dsn: str, sql: str) -> str:
-    args = ["psql", dsn, "-v", "ON_ERROR_STOP=1", "-X", "-q", "-At"]
-    res = subprocess.run(args, input=sql, text=True, capture_output=True, check=False)
-    if res.returncode != 0:
-        raise SystemExit(f"psql failed:\n{res.stderr}")
-    return res.stdout.strip()
+def sql_value(dsn: str, sql: str) -> str:
+    import psycopg  # noqa: PLC0415 - only needed with --dsn
+
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        cur = conn.execute(sql)  # type: ignore[arg-type] - generated from the fixture, no params
+        while cur.nextset():
+            pass
+        row = cur.fetchone() if cur.description else None
+    return "" if row is None or row[0] is None else str(row[0])
 
 
-def load_postgres(fx: Fixture, dsn: str) -> None:
-    existing = psql(
-        dsn, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';"
-    )
-    if existing != "0":
-        raise SystemExit("--dsn must point at an EMPTY database (public schema has tables)")
-    psql(dsn, DDL.read_text())
-    psql(dsn, build_sql(fx))
+def load_postgres(
+    fx: Fixture, dsn: str, include_platform: bool = True, skip_if_loaded: bool = False
+) -> None:
+    migrated = sql_value(dsn, "SELECT to_regclass('public.alembic_version') IS NOT NULL")
+    if migrated != "True":
+        raise SystemExit("--dsn must point at a database migrated with `make migrate`")
     hh = fx.uid("household", fx.d["household"]["key"])
-    nw_sql = f"""
-      SELECT set_config('app.household_id', '{hh}', false);
+    scope = f"SELECT set_config('app.household_id', '{hh}', false);"
+    if sql_value(dsn, scope + "SELECT count(*) FROM household") != "0":
+        if skip_if_loaded:
+            print("postgres: household already loaded, skipping")
+            return
+        raise SystemExit("this household is already loaded (use --skip-if-loaded)")
+    sql_value(dsn, build_sql(fx, include_platform))
+    nw = sql_value(
+        dsn,
+        scope
+        + """
       SELECT sum(current_minor) FROM (
         SELECT DISTINCT ON (account_id) current_minor FROM balance_observation
-        ORDER BY account_id, as_of DESC) b;"""
-    nw = psql(dsn, nw_sql).splitlines()[-1]
-    counts = psql(
+        ORDER BY account_id, as_of DESC) b;""",
+    )
+    counts = sql_value(
         dsn,
-        "SELECT string_agg(t || '=' || n, ' ') FROM (SELECT 'txn' t, count(*) n FROM txn UNION ALL "
+        scope + "SELECT string_agg(t || '=' || n, ' ') FROM ("
+        "SELECT 'txn' t, count(*) n FROM txn UNION ALL "
         "SELECT 'txn_split', count(*) FROM txn_split UNION ALL "
         "SELECT 'account', count(*) FROM account UNION ALL "
         "SELECT 'balance_observation', count(*) FROM balance_observation) x;",
@@ -916,19 +957,30 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--dsn", help="empty Postgres database to load 001_core.sql + the fixture into")
+    ap.add_argument(
+        "--dsn", help="migrated Postgres database (as dg_owner) to load the fixture into"
+    )
+    ap.add_argument("--variant", help="load the household under other ids (isolation tests)")
+    ap.add_argument(
+        "--no-platform", action="store_true", help="skip currencies, categories, merchants…"
+    )
+    ap.add_argument(
+        "--skip-if-loaded", action="store_true", help="do nothing if the household exists"
+    )
     ap.add_argument(
         "-v", "--verbose", action="store_true", help="print every arithmetic expectation"
     )
     args = ap.parse_args()
 
-    fx = Fixture(yaml.safe_load(FIXTURE.read_text()))
-    structural(fx, parse_enums(DDL.read_text()))
+    fx = Fixture(yaml.safe_load(FIXTURE.read_text()), args.variant)
+    structural(fx, parse_enums(SCHEMA.read_text()))
     lines = check_expectations(fx)
     if args.verbose:
         print("\n".join(lines))
     if args.dsn and not fx.errors:
-        load_postgres(fx, args.dsn)
+        load_postgres(
+            fx, args.dsn, include_platform=not args.no_platform, skip_if_loaded=args.skip_if_loaded
+        )
     n_arith = sum(1 for e in fx.d["expectations"] if e["check"] == "arithmetic")
     if fx.errors:
         print(f"FAIL: {len(fx.errors)} problem(s)")

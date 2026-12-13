@@ -4,6 +4,22 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M0.3 Database baseline (`docs/specs/M0.3.md`)
+- Alembic with hand-written SQL migrations (`backend/migrations/`); `0001_core` turns `docs/schema/001_core.sql` into the first migration with fixes F1-F13: shared system categories stay visible under RLS while only the seed writes them; RLS on `household`, `membership` and `app_user` (new `app.user_id` setting); policies use `app_household()`/`app_user_id()` so an unset setting on a pooled connection means "no rows", not an error; household-safe composite foreign keys (FK checks ignore RLS); provenance columns completed on `txn` and `balance_observation`; INV-01 deferred constraint trigger; append-only grants; database timezone UTC. Reversible.
+- `email_route` table (ADR-022: forwarding or own-mailbox IMAP, per person, with consent and a connection) and `connection.person_id`; Apple Wallet taps land as `raw_record(kind='wallet_tap')` on a per-person `wallet` connection.
+- Database roles `dg_owner`, `dg_app`, `dg_dispatcher` (`infra/postgres/roles.sql`); none can bypass RLS.
+- Audit log as a per-household hash chain computed by the database under a per-chain lock; `platform.application.audit.record/verify`; `meta` refuses secret-looking keys and is size-capped.
+- Transactional outbox: `db.outbox.emit` in the caller's transaction, `outbox_delivery` per consumer, and a dispatcher (`python -m dollarguru.entrypoints.worker dispatch`) with LISTEN/NOTIFY wake-up, per-consumer retries with backoff and dead-lettering.
+- `dollarguru/db/`: async SQLAlchemy 2.1 + psycopg 3 engine, `household_scope`/`user_scope`/`system_scope` sessions, `MoneyAmount`/`CurrencyType`/`ScaledDecimal` columns that refuse floats, `money_composite`, `ProvenanceColumns`, FastAPI `household_session` dependency.
+- API skeleton (`entrypoints/api.py`): `GET /healthz`, `GET /readyz`; first `openapi/openapi.json` with `make openapi` / `make openapi-check`.
+- Dev database: `infra/compose.yaml` (Postgres 17, loopback only, generated secrets), `make dev`, `make dev-env`, `make migrate`, `make schema`; `seed/tools/check_rivera.py` loads into the migrated schema under RLS (`--variant`, `--no-platform`, `--skip-if-loaded`).
+- `docs/schema/current.sql`, a generated schema snapshot kept current by a test; `001_core.sql` is frozen.
+- 80 integration tests on real Postgres 17 (testcontainers or `DG_TEST_DATABASE_URL`): a catalogue test that every table is global or RLS-protected, a two-household isolation test generated for every household table, the F1-F6 fixes, INV-01, privileges, email routes, audit chain under concurrency and tampering, outbox delivery and retries, migration round trip, API. New CI job `integration`; `make check` runs it.
+- Import-linter: `db` imports only `core`; `core`, `engines` and every `domain` layer may not import `db` (or SQLAlchemy/FastAPI in `domain`).
+
+### Changed
+- docs/01 (Connection.person_id, EmailRoute.connection_id required, audit and outbox details, tenancy note), docs/02 §4 (`db/` package and its import rules).
+
 ### Added — M0.2 Core primitives (`docs/specs/M0.2.md`)
 - `core/money.py`: immutable `Money(amount_minor: int, currency: Currency)`. Refuses floats, bools and Decimals; stays within PostgreSQL BIGINT; same-currency arithmetic and ordering only (`CurrencyMismatchError` otherwise); `Money.of` refuses extra decimals unless a `Rounding` is named; `scale(factor, rounding)`; largest-remainder `allocate` that always sums exactly (INV-01); JSON as `{"amount": "123.45", "currency": "CAD"}`.
 - `core/currency.py`: `Currency` with ISO 4217 minor units and an immutable `CurrencyRegistry` (built-in default until M0.5 loads the DB table).
