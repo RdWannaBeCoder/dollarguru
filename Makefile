@@ -4,7 +4,7 @@ SHELL := bash
 UV := uv run --locked
 
 .PHONY: help setup lint fmt type arch contracts test test-integration test-golden evals cov check \
-	openapi openapi-check dev dev-secrets dev-env dev-down migrate schema schema-check
+	openapi openapi-check dev dev-secrets dev-env dev-down migrate refdata schema schema-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -69,13 +69,14 @@ dev_url = postgresql://$(1):$$(cat $(SECRETS)/$(1)_password)@127.0.0.1:$(DG_DEV_
 dev-secrets: ## Generate random dev database passwords (once) into infra/.secrets/
 	@mkdir -p $(SECRETS)
 	@chmod 700 $(SECRETS)
-	@for s in postgres dg_owner dg_app dg_dispatcher dg_auth; do \
+	@for s in postgres dg_owner dg_app dg_dispatcher dg_auth dg_fx dg_queue; do \
 		test -s $(SECRETS)/$${s}_password || openssl rand -hex 24 > $(SECRETS)/$${s}_password; \
 	done
 
-dev: dev-secrets ## Compose up (dev profile), migrate, seed Rivera
+dev: dev-secrets ## Compose up (dev profile), migrate, load reference data and rulesets, seed Rivera
 	DG_DEV_PG_PORT=$(DG_DEV_PG_PORT) $(COMPOSE) up -d --wait
 	DG_DATABASE_URL_OWNER="$(call dev_url,dg_owner)" $(UV) alembic -c backend/alembic.ini upgrade head
+	DG_DATABASE_URL_OWNER="$(call dev_url,dg_owner)" $(MAKE) --no-print-directory refdata
 	$(UV) python seed/tools/check_rivera.py --dsn "$(call dev_url,dg_owner)" --skip-if-loaded
 	@$(MAKE) --no-print-directory dev-env
 
@@ -84,12 +85,18 @@ dev-env: ## Print the dev database URLs (export them for the API and worker)
 	@echo "DG_DATABASE_URL_OWNER=$(call dev_url,dg_owner)"
 	@echo "DG_DATABASE_URL_DISPATCHER=$(call dev_url,dg_dispatcher)"
 	@echo "DG_DATABASE_URL_AUTH=$(call dev_url,dg_auth)"
+	@echo "DG_DATABASE_URL_FX=$(call dev_url,dg_fx)"
+	@echo "DG_DATABASE_URL_QUEUE=$(call dev_url,dg_queue)"
 
 dev-down: ## Stop the dev database (keeps the volume)
 	$(COMPOSE) down
 
 migrate: ## Run Alembic migrations (needs DG_DATABASE_URL_OWNER, the dg_owner role)
 	$(UV) alembic -c backend/alembic.ini upgrade head
+
+refdata: ## Load reference data and new ruleset versions (needs DG_DATABASE_URL_OWNER); idempotent
+	$(UV) python -m dollarguru.entrypoints.refdata load
+	$(UV) python -m dollarguru.entrypoints.refdata rulesets
 
 schema: ## Regenerate docs/schema/current.sql from the database at DG_DATABASE_URL_OWNER
 	$(UV) python tools/schema_snapshot.py --url "$$DG_DATABASE_URL_OWNER"

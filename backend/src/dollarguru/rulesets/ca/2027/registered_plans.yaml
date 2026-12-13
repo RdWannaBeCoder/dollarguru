@@ -1,0 +1,52 @@
+# Registered-plan dollar limits for 2027 published by CRA as of 2026-12-13.
+sources:
+  cra_limits:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html
+    title: "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and the YAMPE (modified 2026-12-01)"
+    retrieved: 2026-12-13
+  cra_fhsa_participating:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account/contributing-your-fhsa.html
+    title: "Participating in your FHSAs (modified 2026-09-17)"
+    retrieved: 2026-12-13
+
+tfsa:
+  annual_limit: {value: "7500.00", unit: cad, source: cra_limits}
+  annual_limit_history:
+    unit: cad_by_year
+    source: cra_limits
+    value:
+      2009: "5000.00"
+      2010: "5000.00"
+      2011: "5000.00"
+      2012: "5000.00"
+      2013: "5500.00"
+      2014: "5500.00"
+      2015: "10000.00"
+      2016: "5500.00"
+      2017: "5500.00"
+      2018: "5500.00"
+      2019: "6000.00"
+      2020: "6000.00"
+      2021: "6000.00"
+      2022: "6000.00"
+      2023: "6500.00"
+      2024: "7000.00"
+      2025: "7000.00"
+      2026: "7000.00"
+      2027: "7500.00"
+
+rrsp:
+  dollar_limit: {value: "35390.00", unit: cad, source: cra_limits}
+
+fhsa:
+  # FHSA dollar amounts are set in the Income Tax Act and are not indexed; the cited page states
+  # them without a year.
+  annual_limit: {value: "8000.00", unit: cad, source: cra_fhsa_participating}
+  lifetime_limit: {value: "40000.00", unit: cad, source: cra_fhsa_participating}
+  carryforward_max: {value: "8000.00", unit: cad, source: cra_fhsa_participating}
+
+pension:
+  dpsp_limit: {value: "18195.00", unit: cad, source: cra_limits}
+  money_purchase_limit: {value: "36390.00", unit: cad, source: cra_limits}
+  ympe: {value: "76700.00", unit: cad, source: cra_limits}
+  yampe: {value: "87400.00", unit: cad, source: cra_limits}

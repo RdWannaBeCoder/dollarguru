@@ -18,7 +18,7 @@ from dollarguru.db.schema import HEAD_REVISION
 from dollarguru.db.session import system_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import session_factory
-from dollarguru.entrypoints.http import auth, console, errors, households, redaction
+from dollarguru.entrypoints.http import auth, console, errors, households, redaction, reference
 from dollarguru.entrypoints.http.wiring import (
     IdentityResolver,
     IdentitySetup,
@@ -81,6 +81,8 @@ def create_app(
     app.include_router(households.router)
     app.include_router(console.api)
     app.include_router(console.router)
+
+    app.include_router(reference.router)
 
     @app.get("/healthz", tags=["ops"], operation_id="healthz")
     async def healthz() -> Health:

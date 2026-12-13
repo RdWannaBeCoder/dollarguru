@@ -1,0 +1,50 @@
+# Key deadlines for the 2026 tax year. Dates CRA has not yet published for 2026 returns come from
+# the statutory rule shown on the cited page for the previous year; each such entry says so.
+sources:
+  cra_rrsp_deduction:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/rrsps-related-plans/contributing-a-rrsp-prpp/contributions-affect-your-rrsp-prpp-deduction-limit.html
+    title: "How contributions affect your RRSP deduction limit (modified 2026-11-17)"
+    retrieved: 2026-12-13
+  cra_important_dates:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/important-dates-individuals.html
+    title: "Important dates for individuals (modified 2026-09-17)"
+    retrieved: 2026-12-13
+  cra_instalments:
+    url: https://www.canada.ca/en/revenue-agency/services/payments/payments-cra/individual-payments/income-tax-instalments/due-dates.html
+    title: "Payment due dates: instalments (modified 2026-01-20)"
+    retrieved: 2026-12-13
+  cra_fhsa_participating:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account/contributing-your-fhsa.html
+    title: "Participating in your FHSAs (modified 2026-09-17)"
+    retrieved: 2026-12-13
+
+rrsp_contribution_deadline:
+  value: 2027-03-01
+  unit: date
+  source: cra_rrsp_deduction
+  note: '"Contributions made … from February 3, 2025 to March 1, 2027 qualify" for 2026 deductions.'
+t1_filing_deadline:
+  value: 2027-04-30
+  unit: date
+  source: cra_important_dates
+  note: The page lists April 30 for 2025 returns; the same rule (April 30 of the following year) gives 2027-04-30.
+t1_balance_due:
+  value: 2027-04-30
+  unit: date
+  source: cra_important_dates
+  note: Same rule as the filing deadline; balance owing is due April 30 even for self-employed filers.
+t1_filing_deadline_self_employed:
+  value: 2027-06-15
+  unit: date
+  source: cra_important_dates
+  note: The page lists June 15 for 2025 returns; the same rule gives 2027-06-15.
+instalment_due_dates:
+  value: [2026-03-15, 2026-06-15, 2026-09-15, 2026-12-15]
+  unit: dates
+  source: cra_instalments
+  note: A payment due on a weekend or CRA holiday is on time if received the next business day.
+fhsa_contribution_deadline:
+  value: 2026-12-31
+  unit: date
+  source: cra_fhsa_participating
+  note: FHSA contributions count for the calendar year they are made in; there is no 60-day window.

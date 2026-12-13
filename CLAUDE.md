@@ -16,7 +16,7 @@ You are building **DollarGuru**, AI-powered personal finance intelligence for Ca
 5. **Provenance on every financial fact** (`source`, `source_ref`, `certainty`, timestamps). Never overwrite facts: append annotations or new raw records.
 6. **Tenancy:** every user-data table has `household_id` with RLS. Every DB session sets `app.household_id`. Write a two-household isolation test for every new table. The only exception is **user-scoped** sign-in tables (`auth_device`, `auth_session`, `webauthn_credential`, `idempotency_key`): they are keyed by `user_id`, use RLS on `app.user_id`, and get a two-user isolation test. Only process wiring (`entrypoints/`) may open the `dg_auth` connection.
 7. **Secrets** only through `SecretStore`. Never log tokens, account numbers or document contents.
-8. **Rulesets** (`rulesets/<jurisdiction>/<year>/`) hold every tax limit, rate and deadline, with a `source` citation. Do not hard-code statutory numbers in code.
+8. **Rulesets** (`backend/src/dollarguru/rulesets/<jurisdiction>/<year>/`) hold every tax limit, rate and deadline, with a `source` citation. Do not hard-code statutory numbers in code.
 9. **Context boundaries:** one context never imports another's `infrastructure`. Cross-context work goes through application services or outbox events.
 10. **The advice perimeter:** the agent does not recommend specific securities to buy or sell.
 
@@ -31,6 +31,7 @@ Follow `docs/08-reverse-engineering-playbook.md`. REA runs in a separate session
 - `make openapi`: regenerate and diff the contract (M0.3/M0.4)
 - `make migrate`: run Alembic migrations (M0.3)
 - `uv run python -m dollarguru.entrypoints.cli dev-token --user alex_user`: dev-only tokens for a Rivera user (M0.4)
+- `make refdata`: load system reference data and new ruleset versions, as the owner role (M0.5)
 - `infra/scripts/deploy.sh`: production deploy over Tailscale (only when asked)
 
 ## Style

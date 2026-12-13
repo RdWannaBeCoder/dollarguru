@@ -1,8 +1,9 @@
 """Database connection settings, read from the environment.
 
 DG_DATABASE_URL is the app role (dg_app), DG_DATABASE_URL_OWNER the migration role (dg_owner),
-DG_DATABASE_URL_DISPATCHER the outbox dispatcher (dg_dispatcher) and DG_DATABASE_URL_AUTH the
-sign-in lookups (dg_auth, M0.4). Plain `postgresql://`
+DG_DATABASE_URL_DISPATCHER the outbox dispatcher (dg_dispatcher), DG_DATABASE_URL_AUTH the
+sign-in lookups (dg_auth, M0.4), DG_DATABASE_URL_FX the FX writer (dg_fx, M0.5) and
+DG_DATABASE_URL_QUEUE the job-queue connection (dg_queue, M0.5). Plain `postgresql://`
 URLs are accepted and pointed at the psycopg 3 driver.
 """
 
@@ -35,6 +36,8 @@ class DatabaseSettings:
     owner_url: str | None = None
     dispatcher_url: str | None = None
     auth_url: str | None = None
+    fx_url: str | None = None
+    queue_url: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Self:
@@ -48,4 +51,6 @@ class DatabaseSettings:
             owner_url=env.get("DG_DATABASE_URL_OWNER"),
             dispatcher_url=env.get("DG_DATABASE_URL_DISPATCHER"),
             auth_url=env.get("DG_DATABASE_URL_AUTH"),
+            fx_url=env.get("DG_DATABASE_URL_FX"),
+            queue_url=env.get("DG_DATABASE_URL_QUEUE"),
         )

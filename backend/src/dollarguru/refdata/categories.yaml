@@ -1,0 +1,169 @@
+# System category taxonomy (docs/specs/M0.5.md §4.5, FR-020). household_id NULL rows that every
+# household sees; households add their own on top (FR-021).
+#
+# Keys are stable, flat and unique: code, rules, merchants and fixtures refer to categories by
+# key, never by uuid. A child inherits its parent's `grp` unless it sets one. `tax_hint` uses
+# the TaxItem code namespace of docs/01 §8: `CA.<item>` for T1 items, `CA.T776.<line>` for the
+# CRA T776 Statement of Real Estate Rentals lines.
+#
+# Spending in budgets and the Home screen = groups `essential` + `discretionary`.
+#
+# Retiring a key: move it to `retired:` (the loader archives it); never delete it, because user
+# splits and rules may point at it.
+t776_source:
+  url: https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/t4036/rental-income.html
+  title: "Guide T4036, Rental Income (Rev. 25): lines of Form T776"
+  retrieved: 2026-12-13
+categories:
+  - key: income
+    name: Income
+    grp: income
+    children:
+      - {key: salary, name: Salary}
+      - {key: business_income, name: Self-employment income}
+      - {key: rental_income, name: Rental income, tax_hint: CA.T776.8141}
+      - {key: rental_other_income, name: Other rental income, tax_hint: CA.T776.8230}
+      - {key: benefits, name: Government benefits}
+      - {key: interest_income, name: Interest}
+      - {key: dividend_income, name: Dividends}
+      - {key: refunds_rebates, name: Refunds & rebates}
+      - {key: other_income, name: Other income}
+
+  - key: housing
+    name: Housing
+    grp: essential
+    children:
+      - {key: rent, name: Rent}
+      - {key: mortgage_interest, name: Mortgage interest}
+      - {key: property_tax, name: Property tax}
+      - {key: condo_fees, name: Condo fees}
+      - {key: home_insurance, name: Home insurance}
+      - {key: home_maintenance, name: Home maintenance & repairs}
+
+  - key: bills
+    name: Bills & utilities
+    grp: essential
+    children:
+      - {key: utilities, name: Utilities}
+      - {key: phone_internet, name: Phone & internet}
+      - {key: insurance, name: Insurance}
+      - {key: bank_fees, name: Bank fees}
+
+  - key: food
+    name: Food
+    grp: essential
+    children:
+      - {key: groceries, name: Groceries}
+      - {key: dining, name: Dining out, grp: discretionary}
+      - {key: coffee, name: Coffee & snacks, grp: discretionary}
+      - {key: alcohol, name: Alcohol, grp: discretionary}
+
+  - key: transport
+    name: Transport
+    grp: essential
+    children:
+      - {key: fuel, name: Fuel}
+      - {key: transit, name: Public transit}
+      - {key: auto_insurance, name: Auto insurance}
+      - {key: auto_maintenance, name: Auto maintenance}
+      - {key: auto_licensing, name: Licence & registration}
+      - {key: parking_tolls, name: Parking & tolls}
+      - {key: ride_hailing, name: Taxi & ride-hailing, grp: discretionary}
+
+  - key: health
+    name: Health
+    grp: essential
+    children:
+      - {key: medical, name: Medical & dental, tax_hint: CA.medical_expenses}
+      - {key: personal_care, name: Personal care & pharmacy}
+      - {key: health_fitness, name: Health & Fitness, grp: discretionary}
+
+  - key: family
+    name: Family
+    grp: essential
+    children:
+      - {key: childcare, name: Childcare, tax_hint: CA.childcare}
+      - {key: kids_activities, name: Kids' activities, grp: discretionary}
+      - {key: education, name: Education & tuition, tax_hint: CA.tuition}
+      - {key: pets, name: Pets, grp: discretionary}
+
+  - key: shopping
+    name: Shopping
+    grp: discretionary
+    children:
+      - {key: clothing, name: Clothing}
+      - {key: home_goods, name: Home & garden}
+      - {key: electronics, name: Electronics}
+      - {key: general_merchandise, name: General merchandise}
+      - {key: books, name: Books & stationery}
+      - {key: gifts, name: Gifts}
+
+  - key: lifestyle
+    name: Lifestyle
+    grp: discretionary
+    children:
+      - {key: entertainment, name: Entertainment}
+      - {key: subscriptions, name: Subscriptions}
+      - {key: hobbies, name: Hobbies}
+      - {key: donations, name: Charitable donations, tax_hint: CA.charitable_donations}
+      - {key: travel, name: Travel}
+
+  - key: savings
+    name: Savings & investing
+    grp: savings
+    children:
+      - {key: savings_tfsa, name: TFSA contributions}
+      - {key: savings_rrsp, name: RRSP contributions, tax_hint: CA.rrsp_deduction}
+      - {key: savings_fhsa, name: FHSA contributions, tax_hint: CA.fhsa_deduction}
+      - {key: savings_resp, name: RESP contributions}
+      - {key: savings_non_registered, name: Non-registered investing}
+      - {key: savings_emergency, name: Emergency fund}
+
+  - key: debt
+    name: Debt
+    grp: debt
+    children:
+      - {key: mortgage_principal, name: Mortgage principal}
+      - {key: loan_principal, name: Loan principal}
+      - {key: loan_interest, name: Loan & card interest, grp: essential}
+
+  - key: transfers
+    name: Transfers
+    grp: transfer
+    children:
+      - {key: transfer, name: Transfer}
+      - {key: credit_card_payment, name: Credit card payment}
+      - {key: cash_withdrawal, name: Cash withdrawal}
+      - {key: tax_instalment, name: Tax instalments}
+      - {key: tax_payment, name: Tax payments}
+
+  - key: business
+    name: Business
+    grp: business
+    children:
+      - {key: business_expense, name: Business expense}
+
+  # One category per expense line of Form T776 (t776_source above). A test checks the set is
+  # complete. Rental income lines sit under `income` above.
+  - key: rental
+    name: Rental property expenses
+    grp: business
+    children:
+      - {key: rental_advertising,       name: Advertising,                          tax_hint: CA.T776.8521}
+      - {key: rental_insurance,         name: Insurance,                            tax_hint: CA.T776.8690}
+      - {key: rental_interest,          name: Interest & bank charges,              tax_hint: CA.T776.8710}
+      - {key: rental_office,            name: Office expenses,                      tax_hint: CA.T776.8810}
+      - {key: rental_professional_fees, name: Professional fees,                    tax_hint: CA.T776.8860}
+      - {key: rental_management_fees,   name: Management & administration fees,     tax_hint: CA.T776.8871}
+      - {key: rental_repairs,           name: Repairs & maintenance,                tax_hint: CA.T776.8960}
+      - {key: rental_salaries,          name: "Salaries, wages & benefits",           tax_hint: CA.T776.9060}
+      - {key: rental_property_taxes,    name: Property taxes,                       tax_hint: CA.T776.9180}
+      - {key: rental_travel,            name: Travel,                               tax_hint: CA.T776.9200}
+      - {key: rental_utilities,         name: Utilities,                            tax_hint: CA.T776.9220}
+      - {key: rental_motor_vehicle,     name: Motor vehicle expenses,               tax_hint: CA.T776.9281}
+      - {key: rental_other,             name: Other expenses (e.g. condo fees),     tax_hint: CA.T776.9270}
+
+  # Discretionary so an uncategorized purchase still counts as spending until it is sorted.
+  - {key: uncategorized, name: Uncategorized, grp: discretionary}
+
+retired: []

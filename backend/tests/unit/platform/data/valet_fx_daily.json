@@ -1,0 +1,19 @@
+{
+  "groupDetail": {
+    "name": "FX_RATES_DAILY",
+    "label": "Daily exchange rates",
+    "description": "Synthetic test document in the shape of the Valet FX_RATES_DAILY group. Values are invented."
+  },
+  "terms": {"url": "https://www.bankofcanada.ca/terms/"},
+  "seriesDetail": {
+    "FXUSDCAD": {"label": "USD/CAD", "description": "US dollar to Canadian dollar daily exchange rate", "dimension": {"key": "d", "name": "date"}},
+    "FXEURCAD": {"label": "EUR/CAD", "description": "European euro to Canadian dollar daily exchange rate", "dimension": {"key": "d", "name": "date"}},
+    "FXJPYCAD": {"label": "JPY/CAD", "description": "Japanese yen to Canadian dollar daily exchange rate", "dimension": {"key": "d", "name": "date"}},
+    "FXXAUCAD": {"label": "XAU/CAD", "description": "A series for a currency the system does not know", "dimension": {"key": "d", "name": "date"}}
+  },
+  "observations": [
+    {"d": "2026-12-09", "FXUSDCAD": {"v": "1.3705"}, "FXEURCAD": {"v": "1.4512"}, "FXJPYCAD": {"v": "0.009123"}, "FXXAUCAD": {"v": "3500.1"}},
+    {"d": "2026-12-10", "FXUSDCAD": {"v": "1.3698"}, "FXEURCAD": {"v": "1.4530"}, "FXJPYCAD": {"v": "0.009101"}, "FXXAUCAD": {"v": "3510.2"}},
+    {"d": "2026-12-11", "FXUSDCAD": {"v": "1.3712"}, "FXEURCAD": {"v": ""}, "FXJPYCAD": {"v": "0.009110"}}
+  ]
+}

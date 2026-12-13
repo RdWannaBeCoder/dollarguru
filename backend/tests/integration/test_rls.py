@@ -18,6 +18,12 @@ GLOBAL_TABLES = {
     "institution",
     "merchant",
     "rule_set_version",
+    # Procrastinate's job queue (M0.5): no household_id, no RLS. Job args carry ids only
+    # (contexts/platform/domain/jobs.py) and dg_app can insert jobs but not read them.
+    "procrastinate_events",
+    "procrastinate_jobs",
+    "procrastinate_periodic_defers",
+    "procrastinate_workers",
 }
 # Tables without household_id that still carry user data and therefore need RLS.
 USER_TABLES_WITHOUT_HOUSEHOLD_ID = {"app_user"}

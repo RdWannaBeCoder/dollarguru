@@ -84,7 +84,7 @@ flowchart TB
 | **agent** | Guru, the conversational agent: session handling, tool routing, streaming answers (SSE), approval requests, insight narration | Same codebase, separate process; Anthropic Python SDK / Claude Agent SDK |
 | **mcp** | Read-only MCP tools over the same application services (Module 27, pulled forward) | Official MCP Python SDK, streamable HTTP; stdio shim for Claude Desktop |
 | **worker** | Background jobs: connector syncs, raw-to-ledger projection, categorization, recurring detection, budget/forecast recompute, insight detectors, snapshots, price/FX fetch, email polling, document extraction, notification dispatch | Procrastinate (Postgres-backed queue), same codebase |
-| **scheduler** | Cron-like periodic tasks | Procrastinate periodic tasks |
+| **scheduler** | Cron-like periodic tasks | Procrastinate periodic tasks, run inside the worker (`worker run`); each periodic job computes what is missing from data, so a host that slept catches up (M0.5) |
 | **PostgreSQL** | System of record. RLS by `household_id`; JSONB for raw payloads; optional pgvector later for document search | PostgreSQL 17 |
 | **Document store** | Original documents and statements, encrypted per file | Local volume behind a `BlobStore` interface (S3 in AWS mode, ADR-023) |
 | **Secrets vault** | Provider tokens (Plaid access tokens), API keys | age-encrypted file + in-memory decryption; `SecretStore` interface (Secrets Manager + KMS in AWS mode, ADR-023) |
@@ -217,7 +217,7 @@ backend/src/dollarguru/          # Python package (uv workspace member; repo lay
     tax/                         # F  + jurisdictions/{ca,us,xborder}
     documents/                   # G
     intelligence/                # H  + detectors/, narration/, agent/
-    platform/                    # I  (audit, fx, calendar, rulesets)
+    platform/                    # I  (audit, outbox, fx + BoC Valet job, reference data, jobs)
   engines/                       # PURE functions, no I/O, no DB, 100% unit + property tested
     categorize.py recurring.py transfers.py dedupe.py
     budget.py forecast.py debt.py
@@ -227,7 +227,8 @@ backend/src/dollarguru/          # Python package (uv workspace member; repo lay
     tax_us/ (Phase 5)  xborder/ (Phase 6)
   entrypoints/ api.py agent.py mcp.py worker.py scheduler.py cli.py
     http/                        # FastAPI routers, schemas, problem errors, identity wiring (M0.4)
-  rulesets/ ca/2025/*.yaml ca/2026/*.yaml …   # versioned rule data with source citations
+  refdata/ *.yaml                               # system currencies, institutions, categories, merchants (M0.5)
+  rulesets/ ca/2026/*.yaml ca/2027/*.yaml …     # versioned rule data with source citations (M0.5)
 backend/tests/  unit/ property/ golden/ integration/ e2e/ evals/ architecture/ support/
 ios/    DollarGuru.xcodeproj (SwiftUI app, extensions, Packages/DGKit)
 infra/  compose.yaml, Caddyfile, tofu/ (VM, DNS, bucket), backup/, scripts/

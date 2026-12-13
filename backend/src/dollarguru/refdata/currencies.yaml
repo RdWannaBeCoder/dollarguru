@@ -1,0 +1,38 @@
+# System currencies (docs/specs/M0.5.md §4.5). Loaded by `refdata load` as dg_owner.
+# Minor units are ISO 4217 list one, "Minor unit" column — a published standard, not a statutory
+# number, so they live here and not in rulesets/.
+source:
+  url: https://www.iso.org/iso-4217-currency-codes.html
+  title: ISO 4217 Currency codes
+  retrieved: 2026-12-13
+# CAD (the home currency), every currency the Bank of Canada has published in its daily
+# FX_RATES_DAILY group since 2017, and KWD so three-decimal handling is exercised end to end.
+currencies:
+  - {code: CAD, name: Canadian dollar,     minor_units: 2}
+  - {code: USD, name: US dollar,           minor_units: 2}
+  - {code: EUR, name: Euro,                minor_units: 2}
+  - {code: GBP, name: Pound sterling,      minor_units: 2}
+  - {code: JPY, name: Japanese yen,        minor_units: 0}
+  - {code: CHF, name: Swiss franc,         minor_units: 2}
+  - {code: AUD, name: Australian dollar,   minor_units: 2}
+  - {code: NZD, name: New Zealand dollar,  minor_units: 2}
+  - {code: CNY, name: Chinese renminbi,    minor_units: 2}
+  - {code: HKD, name: Hong Kong dollar,    minor_units: 2}
+  - {code: INR, name: Indian rupee,        minor_units: 2}
+  - {code: IDR, name: Indonesian rupiah,   minor_units: 2}
+  - {code: KRW, name: South Korean won,    minor_units: 0}
+  - {code: MYR, name: Malaysian ringgit,   minor_units: 2}
+  - {code: MXN, name: Mexican peso,        minor_units: 2}
+  - {code: BRL, name: Brazilian real,      minor_units: 2}
+  - {code: PEN, name: Peruvian sol,        minor_units: 2}
+  - {code: NOK, name: Norwegian krone,     minor_units: 2}
+  - {code: SEK, name: Swedish krona,       minor_units: 2}
+  - {code: RUB, name: Russian ruble,       minor_units: 2}
+  - {code: SAR, name: Saudi riyal,         minor_units: 2}
+  - {code: SGD, name: Singapore dollar,    minor_units: 2}
+  - {code: ZAR, name: South African rand,  minor_units: 2}
+  - {code: TWD, name: New Taiwan dollar,   minor_units: 2}
+  - {code: THB, name: Thai baht,           minor_units: 2}
+  - {code: TRY, name: Turkish lira,        minor_units: 2}
+  - {code: VND, name: Vietnamese dong,     minor_units: 0}
+  - {code: KWD, name: Kuwaiti dinar,       minor_units: 3}

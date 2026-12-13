@@ -14,7 +14,7 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 | Web framework | FastAPI + Pydantic v2 | Typed contracts, OpenAPI generation, SSE for chat |
 | ORM / migrations | SQLAlchemy 2.0 (typed, async) + Alembic | Mature; works with RLS session variables |
 | DB driver | psycopg 3 (async) | Native Postgres features |
-| Job queue / scheduler | Procrastinate | Postgres-backed; transactional enqueue with the outbox; periodic tasks |
+| Job queue / scheduler | Procrastinate (pinned 3.12; schema vendored into migration `0004_procrastinate`) | Postgres-backed; transactional enqueue with the outbox; periodic tasks. Worker queue connection as `dg_queue`; the app role can only defer (M0.5) |
 | Money/decimal | stdlib `decimal` + own `Money` type | Exactness (ADR-004) |
 | Data/stats | NumPy (Monte Carlo, vectorized amortization), Polars for reports | Fast; Monte Carlo is seeded |
 | Files | `ofxtools` (OFX/QFX), stdlib `csv`, `pypdf` / `pdfplumber` (PDF statements) | Free; handles Canadian bank exports |

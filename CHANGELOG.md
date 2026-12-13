@@ -17,6 +17,19 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 ### Changed — M0.4
 - `current_principal` resolves real sessions (M0.3's stub always answered 401). `app_user` and `consent` can no longer be deleted by `dg_app`.
 - CLAUDE.md #6 (user-scoped tables), docs/01 §3, docs/02 §4, docs/06 §1a, docs/03 ADR-020 items 8–9, docs/07 (M0.5 schedules `purge-auth`; M1.16, M0.8 rows), `.env.example`.
+### Added — M0.5 Platform data (`docs/specs/M0.5.md`)
+- Migration `0003_platform_data`: stable `key` on `institution`, `merchant` and system `category` rows; institution kind, country and routing checks (known adapters only, no `wallet`); `currency.name`; `fx_rate.source_ref`. Migration `0004_procrastinate`: Procrastinate 3.12.0 schema (vendored, a test keeps it equal to the installed library) with its functions revoked from PUBLIC. Both reversible.
+- Database roles `dg_fx` (inserts and reads `fx_rate`, reads `currency`, nothing else) and `dg_queue` (Procrastinate tables only). `dg_app` can defer a job in its own transaction but cannot read or change jobs.
+- System reference data in `dollarguru/refdata/`: 28 currencies (ISO 4217 minor units), 29 Canadian institutions with routing (Scotiabank, Tangerine, RBC `[plaid, file, email]`; Sun Life `[file]` until M1.3), a 91-row category taxonomy including one category per CRA T776 expense line, 143 merchants. `make refdata` / `python -m dollarguru.entrypoints.refdata load`: owner-run, idempotent, never deletes (retired keys are archived), audited on the system chain.
+- Rulesets `dollarguru/rulesets/ca/2026/` (TFSA $7,000 and 2009–2026 history, RRSP $33,810 and 18%, excess allowance, FHSA $8,000/$40,000/carry-forward/15 years, DPSP, MP, YMPE, YAMPE; deadlines: RRSP 2027-03-01, T1 2027-04-30 and 2027-06-15, instalment dates) and a partial `ca/2027/` (TFSA $7,500, RRSP $35,390, pension limits). Every value cites a canada.ca page. Strict parser, content hash, `refdata rulesets` / `activate-ruleset`, typed `CaRuleSet`; golden tests for cumulative TFSA room ($109,000 / $116,500).
+- Procrastinate worker: `python -m dollarguru.entrypoints.worker run`, task blueprints per context, transactional `platform.application.jobs.defer`, job arguments limited to ids, dates and short tokens. M0.4's auth purge runs hourly as `identity:purge_auth` (so `run` also needs `DG_DATABASE_URL_AUTH`).
+- Bank of Canada FX: Valet client (fixed host, timeout, retries with backoff, 1 MiB cap, Decimal-only JSON), `platform:fx_refresh_boc` weekdays 17:15 Toronto and at worker start, catch-up from the last stored date, backfill from 2017-01-03, append-only with revised values audited; `worker fx-refresh [--since]`. `rate_on` lookup with 7-day fallback, inverse and cross through CAD.
+- API: `GET /v1/fx/rates`, `GET /v1/reference/currencies`, `/institutions`, `/categories` (signed-in principal required).
+
+### Changed — M0.5
+- Rivera fixture uses the system category taxonomy; its own currency and category rows are gone and its fictional institutions get `fixture_` keys. The checker loads after `refdata`.
+- `make dev` loads reference data and rulesets after migrating. **Existing dev volumes** were created without `dg_fx`/`dg_queue`: run `make dev-secrets` and re-run `infra/postgres/roles.sql` (or recreate the volume).
+- docs/01 (reference keys, `fx_rate.source_ref`, roles), docs/02 (layout, scheduler), docs/04 (Procrastinate pin), seed and rulesets READMEs.
 
 ### Added — M0.3 Database baseline (`docs/specs/M0.3.md`)
 - Alembic with hand-written SQL migrations (`backend/migrations/`); `0001_core` turns `docs/schema/001_core.sql` into the first migration with fixes F1-F13: shared system categories stay visible under RLS while only the seed writes them; RLS on `household`, `membership` and `app_user` (new `app.user_id` setting); policies use `app_household()`/`app_user_id()` so an unset setting on a pooled connection means "no rows", not an error; household-safe composite foreign keys (FK checks ignore RLS); provenance columns completed on `txn` and `balance_observation`; INV-01 deferred constraint trigger; append-only grants; database timezone UTC. Reversible.
@@ -31,7 +44,7 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - 80 integration tests on real Postgres 17 (testcontainers or `DG_TEST_DATABASE_URL`): a catalogue test that every table is global or RLS-protected, a two-household isolation test generated for every household table, the F1-F6 fixes, INV-01, privileges, email routes, audit chain under concurrency and tampering, outbox delivery and retries, migration round trip, API. New CI job `integration`; `make check` runs it.
 - Import-linter: `db` imports only `core`; `core`, `engines` and every `domain` layer may not import `db` (or SQLAlchemy/FastAPI in `domain`).
 
-### Changed
+### Changed — M0.5
 - docs/01 (Connection.person_id, EmailRoute.connection_id required, audit and outbox details, tenancy note), docs/02 §4 (`db/` package and its import rules).
 
 ### Added — M0.2 Core primitives (`docs/specs/M0.2.md`)
@@ -44,7 +57,7 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - Unit and Hypothesis property tests for core (allocation sums, FX rounding bound ≤ 0.5 minor unit, round-trip bounds, hash stability); `make test` now also requires 100% coverage of `core/`.
 - Ruff banned-API rules extended to `core/` (only `clock.py` and `ids.py` may read the clock or make ids); pydantic added as the first runtime dependency.
 
-### Changed
+### Changed — M0.5
 - `docs/02` §4 code layout now matches `docs/04` §5 (`backend/src/dollarguru/`); Money and FX live in `core/`, not `engines/`.
 
 ### Added — M0.1 Repo & tooling (`docs/specs/M0.1.md`)
@@ -61,7 +74,7 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - `seed/rivera_household.yaml`: synthetic Rivera household fixture that reproduces the PRD v2.1 mockup numbers, with an `expectations` list (arithmetic vs engine-derived) and notes where the mockups disagree with each other or with 2027 CRA limits.
 - `seed/tools/check_rivera.py`: checks the fixture's structure and arithmetic and, with `--dsn`, loads it into Postgres using `docs/schema/001_core.sql`.
 
-### Changed
+### Changed — M0.5
 - Backend runtime moved from Python 3.13 to 3.14 (docs 02, 03, 04 updated).
 - The AI agent and orchestrator are renamed **Guru** (formerly "AI CFO" / "CFO orchestrator") in the docs, README, CLAUDE.md and PRD v2.2 (v2.1 archived).
 - Fast spend signals (ADR-022): Apple Wallet taps via the Shortcuts *Transaction* automation are primary; bank-alert email is optional and configured per person (`EmailRoute`: forwarding address by default, own-mailbox IMAP optional). `data_source` gains `wallet_tap` in `docs/schema/001_core.sql`.

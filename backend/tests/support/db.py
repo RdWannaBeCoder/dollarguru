@@ -28,6 +28,8 @@ class Urls:
     app: str
     dispatcher: str
     auth: str
+    fx: str
+    queue: str
 
 
 @dataclass(frozen=True)

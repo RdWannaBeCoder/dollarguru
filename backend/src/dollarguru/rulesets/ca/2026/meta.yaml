@@ -1,0 +1,6 @@
+# Canada (federal) ruleset for tax year 2026. See ../../README.md for the file format.
+jurisdiction: CA
+tax_year: 2026
+version: "2026.1"
+effective_from: 2026-01-01
+status: complete     # complete for what M0.5 covers: registered-plan limits and key deadlines

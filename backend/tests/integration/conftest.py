@@ -7,6 +7,7 @@ session gets its own database, owned by dg_owner, so runs never share state.
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import os
 import secrets
@@ -22,6 +23,7 @@ import pytest
 import yaml
 from alembic import command
 
+from dollarguru.entrypoints.refdata import load_refdata, load_rulesets
 from support.db import Households, Urls, alembic_config, populate_extras
 
 REPO = Path(__file__).resolve().parents[3]
@@ -34,6 +36,8 @@ PASSWORDS = {
     "dg_app": "app-test-only-pw",
     "dg_dispatcher": "dispatcher-test-only-pw",
     "dg_auth": "auth-test-only-pw",
+    "dg_fx": "fx-test-only-pw",
+    "dg_queue": "queue-test-only-pw",
 }
 
 
@@ -77,7 +81,8 @@ def create_database(server: str) -> str:
     name = f"dg_test_{secrets.token_hex(4)}"
     with psycopg.connect(server, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" OWNER dg_owner')  # type: ignore[arg-type]
-        conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO dg_app, dg_dispatcher, dg_auth')  # type: ignore[arg-type]
+        roles = "dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue"
+        conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO {roles}')  # type: ignore[arg-type]
     admin = with_login(server, *_admin_login(server), dbname=name)
     with psycopg.connect(admin, autocommit=True) as conn:
         conn.execute("ALTER SCHEMA public OWNER TO dg_owner")
@@ -102,6 +107,8 @@ def urls_for(server: str, dbname: str) -> Urls:
         app=with_login(server, "dg_app", PASSWORDS["dg_app"], dbname),
         dispatcher=with_login(server, "dg_dispatcher", PASSWORDS["dg_dispatcher"], dbname),
         auth=with_login(server, "dg_auth", PASSWORDS["dg_auth"], dbname),
+        fx=with_login(server, "dg_fx", PASSWORDS["dg_fx"], dbname),
+        queue=with_login(server, "dg_queue", PASSWORDS["dg_queue"], dbname),
     )
 
 
@@ -145,6 +152,9 @@ def _rivera_module() -> ModuleType:
 @pytest.fixture(scope="session")
 def households(urls: Urls) -> Households:
     """Rivera (household A) and a Rivera clone under other ids (household B)."""
+    # System reference data first: the fixture's transactions use system category keys.
+    asyncio.run(load_refdata(urls.owner))
+    asyncio.run(load_rulesets(urls.owner))
     rivera = _rivera_module()
     data = yaml.safe_load((REPO / "seed" / "rivera_household.yaml").read_text())
     fx_a = rivera.Fixture(data)
