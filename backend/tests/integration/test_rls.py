@@ -29,7 +29,13 @@ GLOBAL_TABLES = {
 USER_TABLES_WITHOUT_HOUSEHOLD_ID = {"app_user"}
 # Tables that belong to a login, not a household (M0.4 §4.4): isolated by user_id. The catalogue
 # test fails when a new user_id table is missing here, so it cannot skip the two-user test.
-USER_SCOPED_TABLES = ["auth_device", "auth_session", "idempotency_key", "webauthn_credential"]
+USER_SCOPED_TABLES = [
+    "auth_device",
+    "auth_session",
+    "idempotency_key",
+    "operator_grant",
+    "webauthn_credential",
+]
 # Sign-in internals: no household or user owns the rows, and dg_app has no rights at all.
 AUTH_INTERNAL_TABLES = {"auth_challenge"}
 # Every table with household_id. The catalogue test fails when a new one is missing here, so a

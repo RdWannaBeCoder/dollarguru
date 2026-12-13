@@ -30,6 +30,8 @@ class Urls:
     auth: str
     fx: str
     queue: str
+    ops: str
+    jobctl: str
 
 
 @dataclass(frozen=True)

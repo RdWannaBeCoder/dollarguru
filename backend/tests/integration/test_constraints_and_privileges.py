@@ -117,6 +117,8 @@ class TestRoles:
             "dg_auth",
             "dg_fx",
             "dg_queue",
+            "dg_ops",
+            "dg_jobctl",
         }
         assert not any(bypass or superuser for _, bypass, superuser in rows)
 

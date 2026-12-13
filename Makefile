@@ -69,7 +69,7 @@ dev_url = postgresql://$(1):$$(cat $(SECRETS)/$(1)_password)@127.0.0.1:$(DG_DEV_
 dev-secrets: ## Generate random dev database passwords (once) into infra/.secrets/
 	@mkdir -p $(SECRETS)
 	@chmod 700 $(SECRETS)
-	@for s in postgres dg_owner dg_app dg_dispatcher dg_auth dg_fx dg_queue; do \
+	@for s in postgres dg_owner dg_app dg_dispatcher dg_auth dg_fx dg_queue dg_ops dg_jobctl; do \
 		test -s $(SECRETS)/$${s}_password || openssl rand -hex 24 > $(SECRETS)/$${s}_password; \
 	done
 
@@ -87,6 +87,8 @@ dev-env: ## Print the dev database URLs (export them for the API and worker)
 	@echo "DG_DATABASE_URL_AUTH=$(call dev_url,dg_auth)"
 	@echo "DG_DATABASE_URL_FX=$(call dev_url,dg_fx)"
 	@echo "DG_DATABASE_URL_QUEUE=$(call dev_url,dg_queue)"
+	@echo "DG_DATABASE_URL_OPS=$(call dev_url,dg_ops)"
+	@echo "DG_DATABASE_URL_JOBCTL=$(call dev_url,dg_jobctl)"
 
 dev-down: ## Stop the dev database (keeps the volume)
 	$(COMPOSE) down

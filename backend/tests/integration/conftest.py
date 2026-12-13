@@ -38,6 +38,8 @@ PASSWORDS = {
     "dg_auth": "auth-test-only-pw",
     "dg_fx": "fx-test-only-pw",
     "dg_queue": "queue-test-only-pw",
+    "dg_ops": "ops-test-only-pw",
+    "dg_jobctl": "jobctl-test-only-pw",
 }
 
 
@@ -81,7 +83,7 @@ def create_database(server: str) -> str:
     name = f"dg_test_{secrets.token_hex(4)}"
     with psycopg.connect(server, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" OWNER dg_owner')  # type: ignore[arg-type]
-        roles = "dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue"
+        roles = "dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue, dg_ops, dg_jobctl"
         conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO {roles}')  # type: ignore[arg-type]
     admin = with_login(server, *_admin_login(server), dbname=name)
     with psycopg.connect(admin, autocommit=True) as conn:
@@ -109,6 +111,8 @@ def urls_for(server: str, dbname: str) -> Urls:
         auth=with_login(server, "dg_auth", PASSWORDS["dg_auth"], dbname),
         fx=with_login(server, "dg_fx", PASSWORDS["dg_fx"], dbname),
         queue=with_login(server, "dg_queue", PASSWORDS["dg_queue"], dbname),
+        ops=with_login(server, "dg_ops", PASSWORDS["dg_ops"], dbname),
+        jobctl=with_login(server, "dg_jobctl", PASSWORDS["dg_jobctl"], dbname),
     )
 
 
