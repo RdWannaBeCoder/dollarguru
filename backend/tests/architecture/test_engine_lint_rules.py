@@ -61,3 +61,34 @@ def test_clock_is_allowed_outside_engines() -> None:
 def test_float_money_ban_applies_everywhere() -> None:
     source = "from decimal import Decimal\nx = Decimal.from_float(0.1)\n"
     assert "TID251" in banned_api_hits(source, INFRA_FILE)
+
+
+CORE_FILE = "backend/src/dollarguru/core/planted.py"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from datetime import datetime\nx = datetime.now()\n",
+        "import time\nx = time.time()\n",
+        "import random\nx = random.random()\n",
+        "import uuid\nx = uuid.uuid7()\n",
+        "from decimal import Decimal\nx = Decimal.from_float(0.1)\n",
+    ],
+)
+def test_impure_call_is_banned_in_core(source: str) -> None:
+    assert "TID251" in banned_api_hits(source, CORE_FILE)
+
+
+@pytest.mark.parametrize(
+    ("filename", "source"),
+    [
+        (
+            "backend/src/dollarguru/core/clock.py",
+            "from datetime import UTC, datetime\nx = datetime.now(UTC)\n",
+        ),
+        ("backend/src/dollarguru/core/ids.py", "import uuid\nx = uuid.uuid7()\n"),
+    ],
+)
+def test_clock_and_ids_modules_are_exempt_in_core(filename: str, source: str) -> None:
+    assert banned_api_hits(source, filename) == ""

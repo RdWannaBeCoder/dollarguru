@@ -1,0 +1,29 @@
+# Core primitives are shared by engines, so they follow the same purity rules (docs/specs/M0.2.md
+# §3.10). Only clock.py may read the wall clock, and only ids.py may make ids from real time.
+extend = "../../../../pyproject.toml"
+
+[lint.per-file-ignores]
+"clock.py" = ["TID251"]
+"ids.py" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"decimal.Decimal.from_float".msg = "Money and rates never pass through float; build Decimal from str or int."
+"datetime.datetime.now".msg = "Take a Clock (dollarguru.core.clock); only clock.py reads the wall clock."
+"datetime.datetime.utcnow".msg = "Take a Clock (dollarguru.core.clock); only clock.py reads the wall clock."
+"datetime.datetime.today".msg = "Take a Clock (dollarguru.core.clock); only clock.py reads the wall clock."
+"datetime.date.today".msg = "Take a Clock (dollarguru.core.clock); only clock.py reads the wall clock."
+"time.time".msg = "Take a Clock (dollarguru.core.clock); only clock.py reads the wall clock."
+"time.time_ns".msg = "Take a Clock (dollarguru.core.clock); only clock.py reads the wall clock."
+"time.monotonic".msg = "Take a Clock (dollarguru.core.clock); only clock.py reads the wall clock."
+"random.random".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.randint".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.randrange".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.choice".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.choices".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.sample".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.shuffle".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.uniform".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.seed".msg = "Global seeding leaks state across callers. Use a random.Random(seed) instance."
+"uuid.uuid4".msg = "Take an IdGenerator (dollarguru.core.ids)."
+"uuid.uuid7".msg = "Take an IdGenerator (dollarguru.core.ids)."
+"os.urandom".msg = "Core is deterministic outside clock.py and ids.py."

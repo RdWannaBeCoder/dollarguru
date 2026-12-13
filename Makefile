@@ -31,9 +31,9 @@ arch: ## Layering contracts and INV-10 (no money movement)
 	$(UV) lint-imports
 	$(UV) python tools/check_money_movement.py
 
-test: ## Unit, property and architecture tests; engines/ must stay at 100% coverage
+test: ## Unit, property and architecture tests; core/ and engines/ must stay at 100% coverage
 	$(UV) pytest --ignore=backend/tests/golden --ignore=backend/tests/evals -m "not integration" \
-		--cov=backend/src/dollarguru/engines --cov-report=term-missing --cov-fail-under=100
+		--cov=backend/src/dollarguru/engines --cov=backend/src/dollarguru/core --cov-report=term-missing --cov-fail-under=100
 
 # pytest exits 5 when it collects nothing; an empty suite is fine until engines and the agent exist.
 test-golden: ## Golden-vector accuracy tests
