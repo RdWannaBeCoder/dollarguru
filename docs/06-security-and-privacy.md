@@ -17,6 +17,16 @@ Maps to PRD NFR-001…NFR-018 and the risk register. The scope is personal use (
 | Unofficial clients | Account lock or ToS breach | Read-only use, a polite schedule (≤ a few syncs/day), stop on any challenge, never automate MFA bypass; a CSV fallback always exists |
 | Supply chain | Malicious package (including REA copies) | Pinned lockfiles, `pip-audit`, Dependabot; install REA only from the official `morluto/rea` repo or the npm package `rea-agents`, and run it in a separate folder (ideally a separate macOS user account) on your Mac, never inside the production stack or its data directory |
 
+## 1a. Sign-in and tokens (M0.4, `docs/specs/M0.4.md`)
+
+- **Opaque tokens, not JWTs.** 256 random bits, base64url, prefixed `dga_` (access, 15 min), `dgr_` (refresh, 30 days idle, 180 days absolute) and `dgc_` (console cookie, 12 h absolute, 1 h idle). Only SHA-256 hashes are stored, and every request checks the database, so revocation is immediate.
+- **Refresh rotation.** Each refresh issues a new pair in the same family. Reusing a spent refresh token revokes the whole family; a retry within 10 s revokes the just-issued child and issues a new pair.
+- **Device binding (App Attest).** Sign-in carries an attestation verified against the pinned Apple App Attestation root (checked into `identity/infrastructure/certs/`), nonce, rpIdHash, counter 0 and AAGUID. Every refresh carries an assertion over `dg-refresh-v1|device|sha256(token)|timestamp` with a strictly increasing counter. Development-environment keys and simulator software keys are accepted only when `DG_ENV=dev`.
+- **Sign in with Apple.** RS256 only, Apple JWKS by `kid` (cached, refetched at most once a minute), `iss`/`aud`/`exp`/`iat` checked, nonce = SHA-256 of a single-use server challenge.
+- **Console.** Web SIWA (`form_post`, `__Host-` state cookie) then a `__Host-dg_console` cookie (Secure, HttpOnly, SameSite=Strict); passkeys with user verification; adding a passkey needs a sign-in in the last 5 minutes; strict CSP; Origin check on every cookie-authenticated unsafe request.
+- **Abuse limits.** Per-IP rate limits on challenge, sign-in and refresh; `DG_SIGNUP=paused` stops new users; generic error messages never say whether a user exists.
+- **Logging.** A log-record redaction filter masks bearer tokens, `dg?_` tokens and cookies.
+
 ## 2. Controls checklist by NFR
 
 | NFR | Control | Phase |

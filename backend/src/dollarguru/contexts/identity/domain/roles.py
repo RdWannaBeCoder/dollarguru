@@ -1,0 +1,43 @@
+"""Household roles and what each may do (FR-088 groundwork).
+
+The `member_role` enum is owner, adult, viewer, advisor (docs/01 §3). M0.4 only creates owners;
+M1.12 adds invites and the other roles. Every write route asks `require(role, permission)`.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+from dollarguru.contexts.identity.domain.errors import PermissionDeniedError
+
+
+class Role(StrEnum):
+    OWNER = "owner"
+    ADULT = "adult"
+    VIEWER = "viewer"
+    ADVISOR = "advisor"
+
+
+class Permission(StrEnum):
+    HOUSEHOLD_READ = "household.read"
+    HOUSEHOLD_MANAGE = "household.manage"
+    PERSONS_MANAGE = "persons.manage"
+    CONSENTS_MANAGE_ANY = "consents.manage_any"  # grant or revoke for any person in the household
+
+
+_GRANTS: dict[Role, frozenset[Permission]] = {
+    Role.OWNER: frozenset(Permission),
+    Role.ADULT: frozenset({Permission.HOUSEHOLD_READ}),
+    Role.VIEWER: frozenset({Permission.HOUSEHOLD_READ}),
+    # Advisors use scoped AccessGrants (Phase 4), not membership permissions.
+    Role.ADVISOR: frozenset(),
+}
+
+
+def allows(role: Role, permission: Permission) -> bool:
+    return permission in _GRANTS[role]
+
+
+def require(role: Role | None, permission: Permission) -> None:
+    if role is None or not allows(role, permission):
+        raise PermissionDeniedError(f"role {role} may not {permission}")

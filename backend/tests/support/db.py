@@ -27,6 +27,7 @@ class Urls:
     owner: str
     app: str
     dispatcher: str
+    auth: str
 
 
 @dataclass(frozen=True)

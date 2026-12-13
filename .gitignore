@@ -11,6 +11,8 @@
 *.key
 *.p8
 *.pem
+# Public CA certificates pinned in code (not secrets) are tracked.
+!backend/src/dollarguru/contexts/*/infrastructure/certs/*.pem
 age-identity*.txt
 secrets/*.plain
 secrets.dec.*

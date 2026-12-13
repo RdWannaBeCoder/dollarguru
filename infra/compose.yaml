@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password, dg_owner_password, dg_app_password, dg_dispatcher_password]
+    secrets: [postgres_password, dg_owner_password, dg_app_password, dg_dispatcher_password, dg_auth_password]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init/10-dollarguru.sh:/docker-entrypoint-initdb.d/10-dollarguru.sh:ro
@@ -35,3 +35,5 @@ secrets:
     file: ./.secrets/dg_app_password
   dg_dispatcher_password:
     file: ./.secrets/dg_dispatcher_password
+  dg_auth_password:
+    file: ./.secrets/dg_auth_password

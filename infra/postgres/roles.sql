@@ -1,6 +1,6 @@
 -- DollarGuru database roles (docs/specs/M0.3.md §4.1). Run once per cluster by an admin.
--- Passwords come from the session settings dg.owner_password, dg.app_password and
--- dg.dispatcher_password (set them with SET before running this file); they are never stored
+-- Passwords come from the session settings dg.owner_password, dg.app_password,
+-- dg.dispatcher_password and dg.auth_password (set them with SET before running this file); they are never stored
 -- in the repo. Re-running is safe: existing roles get their password and attributes reset.
 -- No role has BYPASSRLS; cross-household readers get narrow policies instead.
 DO $$
@@ -10,7 +10,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('dg_owner',      current_setting('dg.owner_password')),
       ('dg_app',        current_setting('dg.app_password')),
-      ('dg_dispatcher', current_setting('dg.dispatcher_password'))) AS v(name, pw)
+      ('dg_dispatcher', current_setting('dg.dispatcher_password')),
+      ('dg_auth',       current_setting('dg.auth_password'))) AS v(name, pw)
   LOOP
     IF r.pw IS NULL OR length(r.pw) < 12 THEN
       RAISE EXCEPTION 'password for % must be at least 12 characters', r.name;
@@ -27,3 +28,6 @@ END $$;
 ALTER ROLE dg_app SET statement_timeout = '30s';
 ALTER ROLE dg_app SET idle_in_transaction_session_timeout = '60s';
 ALTER ROLE dg_dispatcher SET statement_timeout = '30s';
+-- dg_auth (M0.4) only runs single-row lookups on the sign-in path.
+ALTER ROLE dg_auth SET statement_timeout = '5s';
+ALTER ROLE dg_auth SET idle_in_transaction_session_timeout = '10s';

@@ -1,0 +1,109 @@
+"""Developer commands.
+
+python -m dollarguru.entrypoints.cli dev-token --user alex_user [--key-out path.pem]
+
+`dev-token` signs a seeded Rivera user in without Apple, on a fresh software device key, and prints
+the token pair as JSON. It refuses unless DG_ENV=dev and the Rivera household is loaded, and the
+API refuses software keys outside dev (docs/specs/M0.4.md §3.1).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from dollarguru.contexts.identity.application.sign_in import dev_sign_in
+from dollarguru.contexts.identity.domain.errors import IdentityError
+from dollarguru.db.engine import make_engine, make_session_factory
+from dollarguru.db.settings import DatabaseSettings
+from dollarguru.entrypoints.http.wiring import (
+    IdentitySetup,
+    build_identity,
+    identity_config_from_env,
+)
+
+SEED = Path(__file__).resolve().parents[4] / "seed" / "rivera_household.yaml"
+
+
+def seeded_apple_sub(user_key: str, seed: Path = SEED) -> str:
+    import yaml  # noqa: PLC0415 - dev-only dependency (the seed tooling), not in the runtime image
+
+    data: dict[str, Any] = yaml.safe_load(seed.read_text(encoding="utf-8"))
+    for user in data["users"]:
+        if user["key"] == user_key:
+            return str(user["apple_sub"])
+    known = ", ".join(u["key"] for u in data["users"])
+    raise SystemExit(f"unknown seed user {user_key!r}; choose one of: {known}")
+
+
+async def _dev_token(user_key: str, key_out: Path | None) -> dict[str, str]:
+    if os.environ.get("DG_ENV") != "dev":
+        raise SystemExit("dev-token runs only with DG_ENV=dev")
+    config = identity_config_from_env()
+    if config is None:
+        raise SystemExit(
+            "sign-in is not configured: set DG_APPLE_TEAM_ID, DG_APPLE_BUNDLE_ID, DG_WEB_ORIGIN"
+        )
+    db = DatabaseSettings.from_env()
+    if db.auth_url is None:
+        raise SystemExit("DG_DATABASE_URL_AUTH is not set")
+    key = ec.generate_private_key(ec.SECP256R1())
+    public = key.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    app_engine = make_engine(db.app_url, pool_size=1)
+    auth_engine = make_engine(db.auth_url, pool_size=1)
+    try:
+        deps = build_identity(
+            IdentitySetup(config),
+            app_sessions=make_session_factory(app_engine),
+            auth_sessions=make_session_factory(auth_engine),
+        )
+        signed = await dev_sign_in(deps, apple_sub=seeded_apple_sub(user_key), public_key=public)
+    except IdentityError as exc:
+        raise SystemExit(f"dev-token refused: {exc}") from None
+    finally:
+        await app_engine.dispose()
+        await auth_engine.dispose()
+    if key_out is not None:
+        pem = key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        fd = os.open(key_out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(pem)
+    t = signed.tokens
+    return {
+        "user_id": str(signed.user_id),
+        "device_id": str(signed.device_id),
+        "access_token": t.access_token,
+        "access_expires_at": t.access_expires_at.isoformat(),
+        "refresh_token": t.refresh_token,
+        "refresh_expires_at": t.refresh_expires_at.isoformat(),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="dollarguru")
+    sub = parser.add_subparsers(dest="command", required=True)
+    dev = sub.add_parser("dev-token", help="dev only: tokens for a seeded Rivera user")
+    dev.add_argument("--user", default="alex_user", help="a users[].key in the Rivera seed")
+    dev.add_argument("--key-out", type=Path, help="write the device private key here (to refresh)")
+    args = parser.parse_args(argv)
+    result = asyncio.run(_dev_token(args.user, args.key_out))
+    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

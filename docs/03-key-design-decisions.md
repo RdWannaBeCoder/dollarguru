@@ -299,6 +299,8 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 5. Advice perimeter reviewed by counsel (CSA/CIRO, provincial planner title rules).
 6. Tax filing path chosen (certification vs partner) and Quebec plan.
 7. Business model decided (subscription; no data selling, per NFR-014).
+8. Sign in with Apple server-to-server notifications endpoint live (email relay changes, consent revoked, account deleted), now that public ingress exists (deferred from M0.4).
+9. Shared rate limiter for sign-in, refresh and challenge routes (Postgres or Redis) once more than one API process serves traffic; M0.4 limits per process in memory (deferred from M0.4).
 
 ---
 

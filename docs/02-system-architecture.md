@@ -226,6 +226,7 @@ backend/src/dollarguru/          # Python package (uv workspace member; repo lay
     tax_ca/ (federal.py, provinces/on.py …, credits/, slips/)
     tax_us/ (Phase 5)  xborder/ (Phase 6)
   entrypoints/ api.py agent.py mcp.py worker.py scheduler.py cli.py
+    http/                        # FastAPI routers, schemas, problem errors, identity wiring (M0.4)
   rulesets/ ca/2025/*.yaml ca/2026/*.yaml …   # versioned rule data with source citations
 backend/tests/  unit/ property/ golden/ integration/ e2e/ evals/ architecture/ support/
 ios/    DollarGuru.xcodeproj (SwiftUI app, extensions, Packages/DGKit)
@@ -239,6 +240,7 @@ docs/   (this pack)
 - `db/` imports only `core`; `core` and `engines` never import `db`.
 - One context never imports another context's `infrastructure`. Cross-context calls go through `application` services or outbox events.
 - No module may import a payment, transfer or trading SDK (INV-10).
+- Only `entrypoints/` (process wiring) opens the `dg_auth` connection or builds `SqlAuthLookup` (architecture test). `dg_auth` is the narrow pre-authentication role: it can look up a user by `apple_sub`, a session or refresh token by hash, a passkey by credential id, and consume challenges, all before `app.user_id` is known. Every other read and write runs as `dg_app` under RLS.
 
 ---
 
