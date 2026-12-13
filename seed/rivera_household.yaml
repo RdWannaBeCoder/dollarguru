@@ -1,0 +1,721 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# DollarGuru · synthetic "Rivera household" fixture
+#
+# The dev and test household used everywhere (CLAUDE.md, docs/07 §5, docs/09).
+# It reproduces the numbers on the 27 iPhone mockups in DollarGuru PRD v2.1,
+# so mockups, engines and API can be tested against one set of facts.
+#
+# EVERYTHING HERE IS FICTIONAL. People, institutions, merchants, securities,
+# addresses and amounts are invented. No real credentials, account numbers or
+# financial data. Institutions are fixture-only and are NOT the real-bank list
+# that seed/institutions.yaml will hold (M0.5).
+#
+# Conventions
+#   • Money is a decimal string in CAD ("8420.00"). Negative = money out of the
+#     account (ledger sign convention, docs/01 §5.2). Loaders convert to
+#     Money(amount_minor:int, "CAD"). Never parse these as floats.
+#   • Rates are decimal strings in percent ("4.10" = 4.10 %).
+#   • Every row has a stable `key`. Loaders derive ids as
+#     uuid5(NS_RIVERA, "<section>:<key>") with
+#     NS_RIVERA = 6f1c1a52-9a3e-5d0b-8f2e-2d1a7e0b5c11, so ids are stable across
+#     runs (production ids stay uuid v7).
+#   • Table names follow docs/schema/001_core.sql. Sections under `later_phase:`
+#     model entities from docs/01-domain-model.md that are not in 001 yet; the
+#     milestone that adds each table is noted.
+#   • Provenance: `src` maps to the data_source enum; certainty defaults to
+#     `reported` for provider data and `user_asserted` for manual data.
+#   • `expectations:` lists every screen number, the value the seed produces,
+#     and how it is checked. `seed/tools/check_rivera.py` checks the arithmetic
+#     ones and loads Phase 0–1 rows into Postgres with 001_core.sql.
+# ─────────────────────────────────────────────────────────────────────────────
+
+meta:
+  fixture: rivera_household
+  version: 1
+  prd: "DollarGuru PRD v2.1 (Dec 12, 2026), screens 1–27"
+  schema: docs/schema/001_core.sql
+  as_of: "2026-12-12T09:41:00-05:00"      # Saturday, Dec 12 · 9:41 on the mockups
+  timezone: America/Toronto
+  base_currency: CAD
+  id_namespace: 6f1c1a52-9a3e-5d0b-8f2e-2d1a7e0b5c11
+  history: >
+    Transactions are complete from 2026-11-01 to the as-of time, plus selected
+    earlier items (travel, condo fees, instalments, registered-plan moves) that
+    screens depend on. Balances before Dec 6 are observations only and are not
+    reconciled to the ledger. From Dec 6 the cash and card ledgers reconcile to
+    the balance observations.
+
+# ───────────── platform (system rows, household_id NULL) ─────────────
+platform:
+  currencies:
+    - {code: CAD, minor_units: 2}
+    - {code: USD, minor_units: 2}
+
+  institutions:   # fixture-only; fictional
+    - {key: northbank,      name: Northbank,               country: CA, kind: bank,          routing: [flinks, file]}
+    - {key: lakeshore_cu,   name: Lakeshore Credit Union,  country: CA, kind: credit_union,  routing: [plaid, file]}
+    - {key: maplecard,      name: Maplecard,               country: CA, kind: bank,          routing: [plaid, email, file]}
+    - {key: summit_invest,  name: Summit Invest,           country: CA, kind: brokerage,     routing: [plaid, file]}
+    - {key: harbour_trust,  name: Harbour Trust,           country: CA, kind: bank,          routing: [file]}
+    - {key: cedar_mortgage, name: Cedar Mortgage,          country: CA, kind: lender,        routing: [plaid, file]}
+    - {key: rideau_auto,    name: Rideau Auto Finance,     country: CA, kind: lender,        routing: [file]}
+    - {key: cra,            name: Canada Revenue Agency,   country: CA, kind: government,    routing: []}
+
+  # Minimal category set this fixture uses. Maps onto the system taxonomy in
+  # seed/categories.yaml once M0.5 lands. `grp` is the category_group enum.
+  # Spending = splits in groups essential + discretionary (see expectations).
+  categories:
+    - {key: salary,              name: Salary,                    grp: income}
+    - {key: business_income,     name: Self-employment income,    grp: income}
+    - {key: rental_income,       name: Rental income,             grp: income,        tax_hint: T776.8141}
+    - {key: benefits,            name: Government benefits,       grp: income}
+    - {key: groceries,           name: Groceries,                 grp: essential}
+    - {key: dining,              name: Dining out,                grp: discretionary}
+    - {key: utilities,           name: Utilities,                 grp: essential}
+    - {key: phone_internet,      name: Phone & internet,          grp: essential}
+    - {key: insurance,           name: Insurance,                 grp: essential}
+    - {key: childcare,           name: Childcare,                 grp: essential,     tax_hint: CA.childcare}
+    - {key: kids_activities,     name: Kids' activities,          grp: discretionary}
+    - {key: medical,             name: Medical & dental,          grp: essential,     tax_hint: CA.medical_expenses}
+    - {key: personal_care,       name: Personal care & pharmacy,  grp: essential}
+    - {key: health_fitness,      name: Health & Fitness,          grp: discretionary}
+    - {key: fuel,                name: Fuel,                      grp: essential}
+    - {key: auto_maintenance,    name: Auto maintenance,          grp: essential}
+    - {key: clothing,            name: Clothing,                  grp: discretionary}
+    - {key: home_goods,          name: Home & garden,             grp: discretionary}
+    - {key: gifts,               name: Gifts,                     grp: discretionary}
+    - {key: donations,           name: Charitable donations,      grp: discretionary, tax_hint: CA.charitable_donations}
+    - {key: entertainment,       name: Entertainment,             grp: discretionary}
+    - {key: subscriptions,       name: Subscriptions,             grp: discretionary}
+    - {key: travel,              name: Travel,                    grp: discretionary}
+    - {key: property_tax,        name: Property tax,              grp: essential,     tax_hint: T776.9180}
+    - {key: condo_fees,          name: Condo fees,                grp: essential,     tax_hint: T776.9281}
+    - {key: mortgage_interest,   name: Mortgage interest,         grp: essential,     tax_hint: T776.8710}
+    - {key: loan_interest,       name: Loan & card interest,      grp: essential}
+    - {key: mortgage_principal,  name: Mortgage principal,        grp: debt}
+    - {key: loan_principal,      name: Loan principal,            grp: debt}
+    - {key: tax_instalment,      name: Tax instalments,           grp: transfer}
+    - {key: transfer,            name: Transfer,                  grp: transfer}
+    - {key: uncategorized,       name: Uncategorized,             grp: discretionary}
+
+  merchants:      # fictional; aliases are the raw descriptors used below
+    - {key: northbank_payroll, canonical_name: Northbank Payroll,      aliases: ["NORTHBANK PAYROLL DEP"],                default_category: salary}
+    - {key: lakeview_grocer,   canonical_name: Lakeview Grocer,        aliases: ["LAKEVIEW GROCER #112 OTTAWA"],          default_category: groceries}
+    - {key: riverside_market,  canonical_name: Riverside Market,       aliases: ["RIVERSIDE MKT OTTAWA ON"],              default_category: groceries}
+    - {key: fithub,            canonical_name: FitHub Gym,             aliases: ["FITHUB*MEMBERSHIP"],                    default_category: null, subscription_capable: true}
+    - {key: cedar_bistro,      canonical_name: Cedar Bistro,           aliases: ["CEDAR BISTRO OTTAWA"],                  default_category: dining}
+    - {key: bytown_noodle,     canonical_name: Bytown Noodle,          aliases: ["BYTOWN NOODLE BAR"],                    default_category: dining}
+    - {key: glebe_pizza,       canonical_name: Glebe Pizza Co,         aliases: ["GLEBE PIZZA CO"],                       default_category: dining}
+    - {key: rideau_cafe,       canonical_name: Rideau Café,            aliases: ["RIDEAU CAFE"],                          default_category: dining}
+    - {key: cedar_mortgage,    canonical_name: Cedar Mortgage,         aliases: ["CEDAR MTG PMT"],                        default_category: null}
+    - {key: harbour_condo,     canonical_name: Harbour St Condo Corp,  aliases: ["HSCC 1204 FEES"],                       default_category: condo_fees}
+    - {key: ottawa_city,       canonical_name: City of Ottawa,         aliases: ["CITY OF OTTAWA TAX", "CITY OF OTTAWA WATER", "CITY OTTAWA RECREATION"], default_category: null}
+    - {key: lakeview_mutual,   canonical_name: Lakeview Mutual,        aliases: ["LAKEVIEW MUTUAL INS"],                  default_category: insurance}
+    - {key: hydro_ottawa,      canonical_name: Hydro Ottawa,           aliases: ["HYDRO OTTAWA PAP"],                     default_category: utilities}
+    - {key: enbridge,          canonical_name: Enbridge Gas,           aliases: ["ENBRIDGE GAS PAP"],                     default_category: utilities}
+    - {key: rogers,            canonical_name: Rogers,                 aliases: ["ROGERS PAP"],                           default_category: phone_internet}
+    - {key: after_school,      canonical_name: Glebe After-School Program, aliases: ["GLEBE AFTER SCHOOL"],               default_category: childcare}
+    - {key: northgate_petro,   canonical_name: Northgate Petro,        aliases: ["NORTHGATE PETRO 0441"],                 default_category: fuel}
+    - {key: northgate_auto,    canonical_name: Northgate Auto Service, aliases: ["NORTHGATE AUTO SVC"],                   default_category: auto_maintenance}
+    - {key: ottawa_dental,     canonical_name: Ottawa Family Dental,   aliases: ["OTTAWA FAMILY DENTAL"],                 default_category: medical}
+    - {key: rideau_optometry,  canonical_name: Rideau Optometry,       aliases: ["RIDEAU OPTOMETRY"],                     default_category: medical}
+    - {key: rideau_pharmacy,   canonical_name: Rideau Pharmacy,        aliases: ["RIDEAU PHARMACY"],                      default_category: personal_care}
+    - {key: maple_outfitters,  canonical_name: Maple Outfitters,       aliases: ["MAPLE OUTFITTERS"],                     default_category: clothing}
+    - {key: bigbox_home,       canonical_name: BigBox Home,            aliases: ["BIGBOX HOME #22"],                      default_category: home_goods}
+    - {key: hearth_home,       canonical_name: Hearth & Home,          aliases: ["HEARTH AND HOME"],                      default_category: home_goods}
+    - {key: ottawa_hardware,   canonical_name: Ottawa Hardware,        aliases: ["OTTAWA HARDWARE"],                      default_category: home_goods}
+    - {key: paperleaf,         canonical_name: Paperleaf Books & Gifts, aliases: ["PAPERLEAF BOOKS"],                     default_category: gifts}
+    - {key: sparks_toys,       canonical_name: Sparks St Toys,         aliases: ["SPARKS ST TOYS"],                       default_category: gifts}
+    - {key: byward_florist,    canonical_name: Byward Florist,         aliases: ["BYWARD FLORIST"],                       default_category: gifts}
+    - {key: glebe_yoga,        canonical_name: Glebe Yoga,             aliases: ["GLEBE YOGA STUDIO"],                    default_category: health_fitness}
+    - {key: glebe_hair,        canonical_name: Glebe Hair Studio,      aliases: ["GLEBE HAIR STUDIO"],                    default_category: personal_care}
+    - {key: food_bank,         canonical_name: Ottawa Food Bank,       aliases: ["OTTAWA FOOD BANK DON"],                 default_category: donations}
+    - {key: skymaple_air,      canonical_name: SkyMaple Air,           aliases: ["SKYMAPLE AIR"],                         default_category: travel}
+    - {key: lakeside_lodge,    canonical_name: Lakeside Lodge,         aliases: ["LAKESIDE LODGE"],                       default_category: travel}
+    - {key: harbourview_hotel, canonical_name: Harbourview Hotel,      aliases: ["HARBOURVIEW HOTEL"],                    default_category: travel}
+    - {key: coastal_car,       canonical_name: Coastal Car Rental,     aliases: ["COASTAL CAR RENTAL"],                   default_category: travel}
+    - {key: streamplus,        canonical_name: StreamPlus,             aliases: ["STREAMPLUS.COM"],                       default_category: subscriptions, subscription_capable: true}
+    - {key: tunely,            canonical_name: Tunely,                 aliases: ["TUNELY FAMILY", "TUNELY INDIVIDUAL"],   default_category: subscriptions, subscription_capable: true}
+    - {key: cloudbox,          canonical_name: CloudBox,               aliases: ["CLOUDBOX 2TB ANNUAL"],                  default_category: subscriptions, subscription_capable: true}
+    - {key: newsdaily,         canonical_name: NewsDaily,              aliases: ["NEWSDAILY DIGITAL"],                    default_category: subscriptions, subscription_capable: true}
+    - {key: kidslearn,         canonical_name: KidsLearn,              aliases: ["KIDSLEARN APP"],                        default_category: subscriptions, subscription_capable: true}
+    - {key: gamebox,           canonical_name: GameBox,                aliases: ["GAMEBOX ONLINE"],                       default_category: subscriptions, subscription_capable: true}
+    - {key: chapterly,         canonical_name: Chapterly Audio,        aliases: ["CHAPTERLY AUDIO"],                      default_category: subscriptions, subscription_capable: true}
+    - {key: photovault,        canonical_name: PhotoVault,             aliases: ["PHOTOVAULT 50GB"],                      default_category: subscriptions, subscription_capable: true}
+    - {key: vpnly,             canonical_name: VPNly,                  aliases: ["VPNLY ANNUAL"],                         default_category: subscriptions, subscription_capable: true}
+    - {key: safehome_av,       canonical_name: SafeHome Antivirus,     aliases: ["SAFEHOME AV"],                          default_category: subscriptions, subscription_capable: true}
+    - {key: mapguide,          canonical_name: MapGuide Premium,       aliases: ["MAPGUIDE PREMIUM"],                     default_category: subscriptions, subscription_capable: true}
+    - {key: payqx,             canonical_name: null,                   aliases: ["PAYQX*7781 ONLINE"],                    default_category: null}
+
+# ───────────── identity & household (001: household, app_user, person, membership, consent) ─────────────
+household:
+  key: rivera
+  name: Rivera household
+  city: Ottawa                       # display only; not a column in 001
+  base_currency: CAD
+  home_jurisdiction: CA-ON
+  settings:                          # Module 5 screen; stored by M1.12
+    shared_split_bps: {alex: 6000, sam: 4000}
+    private_account_disclosure: {lc_savings: balance_only}
+
+users:   # app_user. Emails use the reserved .example TLD; apple_sub values are fake.
+  - {key: alex_user, apple_sub: "000000.rivera-alex.0001", email: alex@rivera.example, locale: en-CA}
+  - {key: sam_user,  apple_sub: "000000.rivera-sam.0002",  email: sam@rivera.example,  locale: en-CA}
+  - {key: accountant_user, apple_sub: "000000.rivera-acct.0003", email: books@accountant.example, locale: en-CA}
+
+persons:
+  - {key: alex, display_name: Alex Rivera, birth_date: 1983-04-18, user: alex_user, relationship: self,    is_tax_filer: true}
+  - {key: sam,  display_name: Sam Rivera,  birth_date: 1985-09-02, user: sam_user,  relationship: partner, is_tax_filer: true}
+  - {key: maya, display_name: Maya Rivera, birth_date: 2017-05-21, user: null,      relationship: child,   is_tax_filer: false}   # age 9 on as_of; RESP beneficiary
+
+memberships:
+  - {user: alex_user, role: owner}
+  - {user: sam_user,  role: adult}         # mockup label "Admin"; the role enum has no admin
+  # accountant_user has no membership: read-only access is an AccessGrant (later_phase.access_grants)
+
+consents:
+  - {key: c_alex_accounts, person: alex, kind: account_access, granted_at: "2026-01-04T15:00:00Z"}
+  - {key: c_sam_accounts,  person: sam,  kind: account_access, granted_at: "2026-01-04T15:05:00Z"}
+  - {key: c_alex_ai,       person: alex, kind: ai_access,      granted_at: "2026-01-04T15:00:00Z"}
+  - {key: c_sam_ai,        person: sam,  kind: ai_access,      granted_at: "2026-01-04T15:05:00Z"}
+
+# ───────────── connectivity (001: connection, provider_account_link) ─────────────
+# Mockup 19 (Connection Health). credential_ref is an opaque SecretStore key; no secret exists.
+connections:
+  - {key: conn_northbank, institution: northbank,      adapter: flinks, status: healthy,      consent: c_alex_accounts, last_success_at: "2026-12-12T14:33:00Z", credential_ref: "secretstore://dev/rivera/conn_northbank"}
+  - {key: conn_summit,    institution: summit_invest,  adapter: plaid,  status: healthy,      consent: c_alex_accounts, last_success_at: "2026-12-12T12:41:00Z", credential_ref: "secretstore://dev/rivera/conn_summit"}   # mockup says "via Wealthica"; see expectations.connections.summit_adapter
+  - {key: conn_cedar,     institution: cedar_mortgage, adapter: plaid,  status: healthy,      consent: c_alex_accounts, last_success_at: "2026-12-11T14:41:00Z", credential_ref: "secretstore://dev/rivera/conn_cedar"}
+  - {key: conn_lakeshore, institution: lakeshore_cu,   adapter: plaid,  status: needs_reauth, consent: c_sam_accounts,  last_success_at: "2026-12-10T14:05:00Z", last_error_code: ITEM_LOGIN_REQUIRED, credential_ref: "secretstore://dev/rivera/conn_lakeshore"}
+  - {key: conn_maplecard, institution: maplecard,      adapter: plaid,  status: degraded,     consent: c_alex_accounts, last_success_at: "2026-12-09T13:10:00Z", last_error_code: INSTITUTION_DOWN, credential_ref: "secretstore://dev/rivera/conn_maplecard"}
+  - {key: conn_alerts,    institution: maplecard,      adapter: email,  status: healthy,      consent: c_alex_accounts, last_success_at: "2026-12-12T08:17:00Z", credential_ref: "secretstore://dev/rivera/conn_alerts"}   # bank alert e-mails (M1.7) fill the Maplecard gap
+
+# ───────────── ledger: accounts (001: account, account_ownership, provider_account_link, balance_observation) ─────────────
+# balances: as_of date → current balance (liabilities negative). Dates:
+#   2025-12-12 (12 months back), 2026-11-12 (30 days back), 2026-12-06 (digest week start), latest.
+# Latest observation timestamps follow each connection's last success.
+accounts:
+  # Cash & credit
+  - key: nb_chequing
+    name: Northbank Chequing
+    kind: depository
+    subtype: chequing
+    institution: northbank
+    owners: {alex: 5000, sam: 5000}
+    link: {connection: conn_northbank, external_id: "fx-nb-0001", mask: "2290"}
+    opened_on: 2012-05-01
+    balances: {2025-12-12: "7420.00", 2026-11-12: "7310.38", 2026-12-06: "9840.80", 2026-12-12T14:33:00Z: "8420.00"}
+    balance_src: flinks
+  - key: nb_hisa
+    name: Northbank HISA
+    nickname: Emergency fund
+    kind: depository
+    subtype: hisa
+    institution: northbank
+    owners: {alex: 5000, sam: 5000}
+    link: {connection: conn_northbank, external_id: "fx-nb-0002", mask: "7781"}
+    opened_on: 2018-02-10
+    balances: {2025-12-12: "16150.00", 2026-11-12: "21150.00", 2026-12-06: "22150.00", 2026-12-12T14:33:00Z: "22150.00"}
+    balance_src: flinks
+  - key: lc_savings
+    name: Lakeshore CU Savings
+    kind: depository
+    subtype: savings
+    institution: lakeshore_cu
+    owners: {sam: 10000}
+    visibility: private
+    link: {connection: conn_lakeshore, external_id: "pl-lc-0917", mask: "0917"}
+    opened_on: 2009-09-15
+    balances: {2025-12-12: "7400.00", 2026-11-12: "9050.00", 2026-12-06: "9310.70", 2026-12-10T14:05:00Z: "8400.00"}
+    balance_src: plaid
+  - key: maplecard_visa
+    name: Maplecard Visa
+    kind: credit_card
+    institution: maplecard
+    owners: {alex: 10000}
+    link: {connection: conn_maplecard, external_id: "pl-mc-4412", mask: "4412"}
+    opened_on: 2015-03-01
+    credit_limit: "8000.00"
+    balances: {2025-12-12: "-3120.00", 2026-11-12: "-3120.00", 2026-12-06: "-4443.50", 2026-12-09T13:10:00Z: "-3120.00"}
+    balance_src: plaid
+  - key: nb_loc
+    name: Northbank Line of Credit
+    kind: line_of_credit
+    subtype: unsecured_loc
+    institution: northbank
+    owners: {alex: 5000, sam: 5000}
+    link: {connection: conn_northbank, external_id: "fx-nb-0003", mask: "5530"}
+    opened_on: 2020-06-01
+    credit_limit: "15000.00"
+    balances: {2025-12-12: "-4200.00", 2026-11-12: "-4200.00", 2026-12-06: "-4200.00", 2026-12-12T14:33:00Z: "-4200.00"}
+    balance_src: flinks
+
+  # Investments (Summit Invest, 6 accounts). Balances equal the sum of holdings (later_phase.holdings).
+  - {key: summit_alex_rrsp,  name: Alex RRSP,             kind: investment, subtype: brokerage, registered_plan: RRSP, institution: summit_invest, owners: {alex: 10000}, link: {connection: conn_summit, external_id: "pl-si-1001", mask: "1001"}, opened_on: 2010-02-20, balance_src: plaid,
+     balances: {2025-12-12: "140300.00", 2026-11-12: "166900.00", 2026-12-06: "166400.00", 2026-12-12T12:41:00Z: "168400.00"}}
+  - {key: summit_alex_tfsa,  name: Alex TFSA,             kind: investment, subtype: brokerage, registered_plan: TFSA, institution: summit_invest, owners: {alex: 10000}, link: {connection: conn_summit, external_id: "pl-si-1002", mask: "1002"}, opened_on: 2011-01-10, balance_src: plaid,
+     balances: {2025-12-12: "53000.00", 2026-11-12: "63500.00", 2026-12-06: "63250.00", 2026-12-12T12:41:00Z: "64100.00"}}
+  - {key: summit_joint_nonreg, name: Joint non-registered, kind: investment, subtype: brokerage, institution: summit_invest, owners: {alex: 5000, sam: 5000}, link: {connection: conn_summit, external_id: "pl-si-1003", mask: "1003"}, opened_on: 2016-07-04, balance_src: plaid,
+     balances: {2025-12-12: "34700.00", 2026-11-12: "38300.00", 2026-12-06: "38120.00", 2026-12-12T12:41:00Z: "38600.00"}}
+  - {key: summit_sam_rrsp,   name: Sam RRSP,              kind: investment, subtype: brokerage, registered_plan: RRSP, institution: summit_invest, owners: {sam: 10000}, link: {connection: conn_summit, external_id: "pl-si-1004", mask: "1004"}, opened_on: 2011-03-01, balance_src: plaid,
+     balances: {2025-12-12: "88100.00", 2026-11-12: "95500.00", 2026-12-06: "95250.00", 2026-12-12T12:41:00Z: "96300.00"}}
+  - {key: summit_sam_tfsa,   name: Sam TFSA,              kind: investment, subtype: brokerage, registered_plan: TFSA, institution: summit_invest, owners: {sam: 10000}, link: {connection: conn_summit, external_id: "pl-si-1005", mask: "1005"}, opened_on: 2012-01-15, balance_src: plaid,
+     balances: {2025-12-12: "23700.00", 2026-11-12: "26950.00", 2026-12-06: "26900.00", 2026-12-12T12:41:00Z: "27200.00"}}
+  - {key: summit_resp,       name: Maya RESP,             kind: investment, subtype: brokerage, registered_plan: RESP, institution: summit_invest, owners: {alex: 5000, sam: 5000}, beneficiary: maya, link: {connection: conn_summit, external_id: "pl-si-1006", mask: "1006"}, opened_on: 2017-08-01, balance_src: plaid,
+     balances: {2025-12-12: "14700.00", 2026-11-12: "18050.00", 2026-12-06: "17952.00", 2026-12-12T12:41:00Z: "18200.00"}}
+
+  # Fixed income wrappers (manual). Net worth carries GICs at principal; accrued interest is shown separately.
+  - {key: nb_gic,   name: Northbank 1-yr GIC,     kind: fixed_income_holder, subtype: gic, institution: northbank,     owners: {alex: 5000, sam: 5000}, opened_on: 2025-01-15, balance_src: manual,
+     balances: {2025-12-12: "25000.00", 2026-11-12: "25000.00", 2026-12-06: "25000.00", 2026-11-30T17:00:00Z: "25000.00"}}
+  - {key: ht_gic,   name: Harbour Trust 2-yr GIC, kind: fixed_income_holder, subtype: gic, institution: harbour_trust, owners: {alex: 5000, sam: 5000}, opened_on: 2025-06-03, balance_src: manual,
+     balances: {2025-12-12: "20000.00", 2026-11-12: "20000.00", 2026-12-06: "20000.00", 2026-11-30T17:00:00Z: "20000.00"}}
+  - {key: lc_tfsa,  name: Lakeshore CU TFSA,      kind: fixed_income_holder, subtype: gic, registered_plan: TFSA, institution: lakeshore_cu, owners: {sam: 10000}, visibility: private, opened_on: 2025-10-29, balance_src: manual,
+     balances: {2025-12-12: "15000.00", 2026-11-12: "15000.00", 2026-12-06: "15000.00", 2026-11-30T17:00:00Z: "15000.00"}}
+
+  # Debts
+  - {key: cedar_home_mtg,   name: Cedar Mortgage · Home,         kind: mortgage, subtype: fixed_mortgage, institution: cedar_mortgage, owners: {alex: 5000, sam: 5000}, link: {connection: conn_cedar, external_id: "pl-cm-3001", mask: "3001"}, opened_on: 2018-11-22, balance_src: plaid,
+     balances: {2025-12-12: "-412484.00", 2026-11-12: "-408003.18", 2026-12-06: "-407600.00", 2026-12-11T14:41:00Z: "-407600.00"}}
+  - {key: cedar_rental_mtg, name: Cedar Mortgage · 1204 Harbour, kind: mortgage, subtype: fixed_mortgage, institution: cedar_mortgage, owners: {alex: 5000, sam: 5000}, link: {connection: conn_cedar, external_id: "pl-cm-3002", mask: "3002"}, opened_on: 2021-08-20, balance_src: plaid,
+     balances: {2025-12-12: "-326280.00", 2026-11-12: "-319518.00", 2026-12-06: "-318900.00", 2026-12-11T14:41:00Z: "-318900.00"}}
+  - {key: car_loan,         name: Car loan,                      kind: loan,     subtype: auto_loan,      institution: rideau_auto,    owners: {alex: 10000}, opened_on: 2023-09-22, balance_src: manual,
+     balances: {2025-12-12: "-18636.00", 2026-11-12: "-14939.20", 2026-12-06: "-14600.00", 2026-11-22T17:00:00Z: "-14600.00"}}
+
+  # Property (virtual accounts, docs/01 §5.1). Values are user estimates (later_phase.properties).
+  - {key: home_property,    name: Home · Ottawa,       kind: property, subtype: principal_residence, owners: {alex: 5000, sam: 5000}, opened_on: 2018-11-22, balance_src: manual,
+     balances: {2025-12-12: "860000.00", 2026-11-12: "860000.00", 2026-12-06: "860000.00", 2026-10-15T16:00:00Z: "860000.00"}}
+  - {key: harbour_property, name: 1204 Harbour St,     kind: property, subtype: rental_condo,        owners: {alex: 5000, sam: 5000}, opened_on: 2021-08-20, balance_src: manual,
+     balances: {2025-12-12: "538400.00", 2026-11-12: "540000.00", 2026-12-06: "540000.00", 2026-10-15T16:00:00Z: "540000.00"}}
+
+# ───────────── ledger: transactions (001: txn + txn_annotation v1 + txn_split) ─────────────
+# Fields: key, acct, date (posted_on; null = pending), at (authorized_at), amt, desc (description_raw),
+#   merchant, kind (txn_kind), cat (single split of the full amount) or splits [{cat, amt, person}],
+#   tags, property (txn_annotation.property_id), src (data_source; default = account's balance_src),
+#   author (annotation author; default "rule:seed"), review (shown in the "To review" queue).
+# Tag `shared` marks shared household spending paid from a personal account (Module 5 settle-up).
+transactions:
+  # ── 2026 history the screens depend on (not exhaustive) ──
+  - {key: t0105_alex_tfsa,   acct: nb_chequing,      date: 2026-01-05, amt: "-4500.00", desc: "SUMMIT INVEST TFSA CONTRIB",  kind: investment_contribution, cat: transfer}
+  - {key: t0105_alex_tfsa_in, acct: summit_alex_tfsa, date: 2026-01-05, amt: "4500.00", desc: "CONTRIBUTION",                kind: investment_contribution, cat: transfer}
+  - {key: t0214_air,         acct: maplecard_visa,   date: 2026-02-14, amt: "-2480.00", desc: "SKYMAPLE AIR",                merchant: skymaple_air,      kind: spend, cat: travel}
+  - {key: t0302_lodge,       acct: maplecard_visa,   date: 2026-03-02, amt: "-1260.00", desc: "LAKESIDE LODGE",              merchant: lakeside_lodge,    kind: spend, cat: travel}
+  - {key: t0313_instal_q1,   acct: nb_chequing,      date: 2026-03-13, amt: "-1150.00", desc: "CRA INSTALMENT SAM",          kind: tax_payment, cat: tax_instalment}
+  - {key: t0602_sam_tfsa_wd, acct: summit_sam_tfsa,  date: 2026-06-02, amt: "-5000.00", desc: "WITHDRAWAL",                  kind: transfer, cat: transfer}
+  - {key: t0602_sam_tfsa_in, acct: lc_savings,       date: 2026-06-02, amt: "5000.00",  desc: "SUMMIT INVEST TFSA WD",       kind: transfer, cat: transfer}
+  - {key: t0615_instal_q2,   acct: nb_chequing,      date: 2026-06-15, amt: "-1150.00", desc: "CRA INSTALMENT SAM",          kind: tax_payment, cat: tax_instalment}
+  - {key: t0708_air,         acct: maplecard_visa,   date: 2026-07-08, amt: "-3150.00", desc: "SKYMAPLE AIR",                merchant: skymaple_air,      kind: spend, cat: travel}
+  - {key: t0720_hotel,       acct: maplecard_visa,   date: 2026-07-20, amt: "-1575.00", desc: "HARBOURVIEW HOTEL",           merchant: harbourview_hotel, kind: spend, cat: travel}
+  - {key: t0803_car,         acct: maplecard_visa,   date: 2026-08-03, amt: "-475.00",  desc: "COASTAL CAR RENTAL",          merchant: coastal_car,       kind: spend, cat: travel}
+  - {key: t0901_condo,       acct: nb_chequing,      date: 2026-09-01, amt: "-561.50",  desc: "HSCC 1204 FEES",              merchant: harbour_condo,     kind: spend, cat: condo_fees, property: harbour_1204}
+  - {key: t0914_sam_tfsa,    acct: lc_savings,       date: 2026-09-14, amt: "-6000.00", desc: "TRANSFER TO SUMMIT TFSA",     kind: investment_contribution, cat: transfer}
+  - {key: t0914_sam_tfsa_in, acct: summit_sam_tfsa,  date: 2026-09-14, amt: "6000.00",  desc: "CONTRIBUTION",                kind: investment_contribution, cat: transfer}
+  - {key: t0915_instal_q3,   acct: nb_chequing,      date: 2026-09-15, amt: "-1150.00", desc: "CRA INSTALMENT SAM",          kind: tax_payment, cat: tax_instalment}
+  - {key: t1001_condo,       acct: nb_chequing,      date: 2026-10-01, amt: "-561.50",  desc: "HSCC 1204 FEES",              merchant: harbour_condo,     kind: spend, cat: condo_fees, property: harbour_1204}
+
+  # ── November 2026 (complete) ──
+  # Northbank Chequing
+  - {key: t1101_payroll,     acct: nb_chequing, date: 2026-11-01, amt: "4560.00",  desc: "NORTHBANK PAYROLL DEP", merchant: northbank_payroll, kind: income, splits: [{cat: salary, amt: "4560.00", person: alex}]}
+  - {key: t1101_rent,        acct: nb_chequing, date: 2026-11-01, amt: "2650.00",  desc: "E-TRANSFER RENT 1204",  kind: income, cat: rental_income, property: harbour_1204}
+  - {key: t1101_rental_mtg,  acct: nb_chequing, date: 2026-11-01, amt: "-1890.00", desc: "CEDAR MTG PMT 3002",    merchant: cedar_mortgage, kind: debt_principal, property: harbour_1204,
+     splits: [{cat: mortgage_interest, amt: "-1274.45"}, {cat: mortgage_principal, amt: "-615.55"}]}
+  - {key: t1101_condo,       acct: nb_chequing, date: 2026-11-01, amt: "-612.00",  desc: "HSCC 1204 FEES",        merchant: harbour_condo,  kind: spend, cat: condo_fees,   property: harbour_1204}
+  - {key: t1101_rental_ptax, acct: nb_chequing, date: 2026-11-01, amt: "-325.00",  desc: "CITY OF OTTAWA TAX",    merchant: ottawa_city,    kind: spend, cat: property_tax, property: harbour_1204}
+  - {key: t1101_rental_ins,  acct: nb_chequing, date: 2026-11-01, amt: "-128.00",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance,   property: harbour_1204}   # insurance + condo reserve top-up
+  - {key: t1101_afterschool, acct: nb_chequing, date: 2026-11-01, amt: "-420.00",  desc: "GLEBE AFTER SCHOOL",    merchant: after_school,   kind: spend, splits: [{cat: childcare, amt: "-420.00", person: maya}]}
+  - {key: t1101_home_ins,    acct: nb_chequing, date: 2026-11-01, amt: "-245.25",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance}
+  - {key: t1101_resp,        acct: nb_chequing, date: 2026-11-01, amt: "-150.00",  desc: "SUMMIT INVEST RESP",    kind: investment_contribution, cat: transfer}
+  - {key: t1101_resp_in,     acct: summit_resp, date: 2026-11-01, amt: "150.00",   desc: "CONTRIBUTION",          kind: investment_contribution, cat: transfer}
+  - {key: t1102_hydro,       acct: nb_chequing, date: 2026-11-02, amt: "-128.90",  desc: "HYDRO OTTAWA PAP",      merchant: hydro_ottawa,   kind: spend, cat: utilities}
+  - {key: t1103_gas,         acct: nb_chequing, date: 2026-11-03, amt: "-141.20",  desc: "ENBRIDGE GAS PAP",      merchant: enbridge,       kind: spend, cat: utilities}
+  - {key: t1105_rogers,      acct: nb_chequing, date: 2026-11-05, amt: "-165.00",  desc: "ROGERS PAP",            merchant: rogers,         kind: spend, cat: phone_internet}
+  - {key: t1105_rrsp,        acct: nb_chequing, date: 2026-11-05, amt: "-1210.00", desc: "SUMMIT INVEST RRSP",    kind: investment_contribution, cat: transfer}
+  - {key: t1105_rrsp_in,     acct: summit_alex_rrsp, date: 2026-11-05, amt: "1210.00", desc: "CONTRIBUTION",      kind: investment_contribution, cat: transfer}
+  - {key: t1108_water,       acct: nb_chequing, date: 2026-11-08, amt: "-89.00",   desc: "CITY OF OTTAWA WATER",  merchant: ottawa_city,    kind: spend, cat: utilities}
+  - {key: t1115_payroll,     acct: nb_chequing, date: 2026-11-15, amt: "4560.00",  desc: "NORTHBANK PAYROLL DEP", merchant: northbank_payroll, kind: income, splits: [{cat: salary, amt: "4560.00", person: alex}]}
+  - {key: t1115_home_ptax,   acct: nb_chequing, date: 2026-11-15, amt: "-498.00",  desc: "CITY OF OTTAWA TAX",    merchant: ottawa_city,    kind: spend, cat: property_tax}
+  - {key: t1116_to_hisa,     acct: nb_chequing, date: 2026-11-16, amt: "-1000.00", desc: "TRANSFER TO HISA",      kind: transfer, cat: transfer}
+  - {key: t1116_to_hisa_in,  acct: nb_hisa,     date: 2026-11-16, amt: "1000.00",  desc: "TRANSFER FROM CHQ",     kind: transfer, cat: transfer}
+  - {key: t1118_mc_pay,      acct: nb_chequing, date: 2026-11-18, amt: "-1900.00", desc: "MAPLECARD PAYMENT",     kind: transfer, cat: transfer}
+  - {key: t1118_mc_pay_in,   acct: maplecard_visa, date: 2026-11-18, amt: "1900.00", desc: "PAYMENT THANK YOU",   kind: transfer, cat: transfer}
+  - {key: t1120_ccb,         acct: nb_chequing, date: 2026-11-20, amt: "186.50",   desc: "CANADA CHILD BENEFIT",  kind: income, splits: [{cat: benefits, amt: "186.50", person: maya}]}
+  - {key: t1122_home_mtg,    acct: nb_chequing, date: 2026-11-22, amt: "-2448.00", desc: "CEDAR MTG PMT 3001",    merchant: cedar_mortgage, kind: debt_principal,
+     splits: [{cat: mortgage_interest, amt: "-2044.82"}, {cat: mortgage_principal, amt: "-403.18"}]}
+  - {key: t1122_car,         acct: nb_chequing, date: 2026-11-22, amt: "-420.00",  desc: "RIDEAU AUTO FIN PMT",   kind: debt_principal,
+     splits: [{cat: loan_interest, amt: "-80.80"}, {cat: loan_principal, amt: "-339.20"}]}
+  - {key: t1130_loc_int,     acct: nb_chequing, date: 2026-11-30, amt: "-29.58",   desc: "LOC INTEREST",          kind: debt_interest, cat: loan_interest}
+  # Maplecard Visa (Alex)
+  - {key: t1102_lakeview,    acct: maplecard_visa, date: 2026-11-02, amt: "-201.37", desc: "LAKEVIEW GROCER #112 OTTAWA", merchant: lakeview_grocer, kind: spend, cat: groceries,       tags: [shared]}
+  - {key: t1106_fuel,        acct: maplecard_visa, date: 2026-11-06, amt: "-70.15",  desc: "NORTHGATE PETRO 0441",        merchant: northgate_petro, kind: spend, cat: fuel,            tags: [shared]}
+  - {key: t1107_cedar,       acct: maplecard_visa, date: 2026-11-07, amt: "-104.20", desc: "CEDAR BISTRO OTTAWA",         merchant: cedar_bistro,    kind: spend, cat: dining,          tags: [shared]}
+  - {key: t1110_fithub,      acct: maplecard_visa, date: 2026-11-10, amt: "-54.00",  desc: "FITHUB*MEMBERSHIP",           merchant: fithub,          kind: spend, cat: uncategorized}
+  - {key: t1110_hair,        acct: maplecard_visa, date: 2026-11-10, amt: "-85.00",  desc: "GLEBE HAIR STUDIO",           merchant: glebe_hair,      kind: spend, cat: personal_care}
+  - {key: t1114_news,        acct: maplecard_visa, date: 2026-11-14, amt: "-18.99",  desc: "NEWSDAILY DIGITAL",           merchant: newsdaily,       kind: spend, cat: subscriptions}
+  - {key: t1115_audio,       acct: maplecard_visa, date: 2026-11-15, amt: "-14.99",  desc: "CHAPTERLY AUDIO",             merchant: chapterly,       kind: spend, cat: subscriptions}
+  - {key: t1115_lakeview,    acct: maplecard_visa, date: 2026-11-15, amt: "-188.90", desc: "LAKEVIEW GROCER #112 OTTAWA", merchant: lakeview_grocer, kind: spend, cat: groceries,       tags: [shared]}
+  - {key: t1116_kids,        acct: maplecard_visa, date: 2026-11-16, amt: "-12.99",  desc: "KIDSLEARN APP",               merchant: kidslearn,       kind: spend, cat: subscriptions}
+  - {key: t1118_auto,        acct: maplecard_visa, date: 2026-11-18, amt: "-497.51", desc: "NORTHGATE AUTO SVC",          merchant: northgate_auto,  kind: spend, cat: auto_maintenance, tags: [shared]}
+  - {key: t1120_optometry,   acct: maplecard_visa, date: 2026-11-20, amt: "-715.00", desc: "RIDEAU OPTOMETRY",            merchant: rideau_optometry, kind: spend, splits: [{cat: medical, amt: "-715.00", person: sam}], tags: [shared]}
+  - {key: t1120_photo,       acct: maplecard_visa, date: 2026-11-20, amt: "-3.99",   desc: "PHOTOVAULT 50GB",             merchant: photovault,      kind: spend, cat: subscriptions}
+  - {key: t1120_pizza,       acct: maplecard_visa, date: 2026-11-20, amt: "-71.30",  desc: "GLEBE PIZZA CO",              merchant: glebe_pizza,     kind: spend, cat: dining,          tags: [shared]}
+  - {key: t1122_stream,      acct: maplecard_visa, date: 2026-11-22, amt: "-20.99",  desc: "STREAMPLUS.COM",              merchant: streamplus,      kind: spend, cat: subscriptions}
+  - {key: t1124_tunely_ind,  acct: maplecard_visa, date: 2026-11-24, amt: "-11.99",  desc: "TUNELY INDIVIDUAL",           merchant: tunely,          kind: spend, cat: subscriptions}
+  - {key: t1127_bigbox,      acct: maplecard_visa, date: 2026-11-27, amt: "-899.99", desc: "BIGBOX HOME #22",             merchant: bigbox_home,     kind: spend, cat: home_goods,      tags: [shared]}
+  - {key: t1127_gamebox,     acct: maplecard_visa, date: 2026-11-27, amt: "-17.99",  desc: "GAMEBOX ONLINE",              merchant: gamebox,         kind: spend, cat: subscriptions}
+  - {key: t1127_mc_int,      acct: maplecard_visa, date: 2026-11-27, amt: "-52.36",  desc: "PURCHASE INTEREST",           kind: debt_interest, cat: loan_interest}
+  - {key: t1129_lakeview,    acct: maplecard_visa, date: 2026-11-29, amt: "-212.45", desc: "LAKEVIEW GROCER #112 OTTAWA", merchant: lakeview_grocer, kind: spend, cat: groceries,       tags: [shared]}
+  # Lakeshore CU Savings (Sam)
+  - {key: t1103_foodbank,    acct: lc_savings, date: 2026-11-03, amt: "-400.00",  desc: "OTTAWA FOOD BANK DON",    merchant: food_bank,        kind: spend, cat: donations}   # receipt missing (screen 15)
+  - {key: t1108_riverside,   acct: lc_savings, date: 2026-11-08, amt: "-143.22",  desc: "RIVERSIDE MKT OTTAWA ON", merchant: riverside_market, kind: spend, cat: groceries,     tags: [shared]}
+  - {key: t1109_outfitters,  acct: lc_savings, date: 2026-11-09, amt: "-156.80",  desc: "MAPLE OUTFITTERS",        merchant: maple_outfitters, kind: spend, splits: [{cat: clothing, amt: "-156.80", person: maya}], tags: [shared]}
+  - {key: t1112_pharmacy,    acct: lc_savings, date: 2026-11-12, amt: "-46.30",   desc: "RIDEAU PHARMACY",         merchant: rideau_pharmacy,  kind: spend, cat: personal_care, tags: [shared]}
+  - {key: t1113_bytown,      acct: lc_savings, date: 2026-11-13, amt: "-58.60",   desc: "BYTOWN NOODLE BAR",       merchant: bytown_noodle,    kind: spend, cat: dining,        tags: [shared]}
+  - {key: t1114_client,      acct: lc_savings, date: 2026-11-14, amt: "1450.00",  desc: "E-TRANSFER CLIENT INV-0412", kind: income, splits: [{cat: business_income, amt: "1450.00", person: sam}]}
+  - {key: t1116_toys,        acct: lc_savings, date: 2026-11-16, amt: "-189.59",  desc: "SPARKS ST TOYS",          merchant: sparks_toys,      kind: spend, cat: gifts,         tags: [shared]}
+  - {key: t1119_fuel,        acct: lc_savings, date: 2026-11-19, amt: "-66.80",   desc: "NORTHGATE PETRO 0441",    merchant: northgate_petro,  kind: spend, cat: fuel,          tags: [shared]}
+  - {key: t1121_tunely_fam,  acct: lc_savings, date: 2026-11-21, amt: "-22.99",   desc: "TUNELY FAMILY",           merchant: tunely,           kind: spend, cat: subscriptions}
+  - {key: t1121_cafe,        acct: lc_savings, date: 2026-11-21, amt: "-28.90",   desc: "RIDEAU CAFE",             merchant: rideau_cafe,      kind: spend, cat: dining,        tags: [shared]}
+  - {key: t1122_riverside,   acct: lc_savings, date: 2026-11-22, amt: "-151.06",  desc: "RIVERSIDE MKT OTTAWA ON", merchant: riverside_market, kind: spend, cat: groceries,     tags: [shared]}
+  - {key: t1125_hearth,      acct: lc_savings, date: 2026-11-25, amt: "-254.18",  desc: "HEARTH AND HOME",         merchant: hearth_home,      kind: spend, cat: home_goods,    tags: [shared]}
+  - {key: t1127_cedar,       acct: lc_savings, date: 2026-11-27, amt: "-135.40",  desc: "CEDAR BISTRO OTTAWA",     merchant: cedar_bistro,     kind: spend, cat: dining,        tags: [shared]}
+  - {key: t1128_client,      acct: lc_savings, date: 2026-11-28, amt: "1453.50",  desc: "E-TRANSFER CLIENT INV-0419", kind: income, splits: [{cat: business_income, amt: "1453.50", person: sam}]}
+  - {key: t1128_bytown,      acct: lc_savings, date: 2026-11-28, amt: "-100.00",  desc: "BYTOWN NOODLE BAR",       merchant: bytown_noodle,    kind: spend, cat: dining,        tags: [shared]}
+  - {key: t1129_paperleaf,   acct: lc_savings, date: 2026-11-29, amt: "-60.00",   desc: "PAPERLEAF BOOKS",         merchant: paperleaf,        kind: spend, cat: gifts,         tags: [shared]}
+
+  # ── December 1–12, 2026 (complete) ──
+  # Northbank Chequing
+  - {key: t1201_payroll,     acct: nb_chequing, date: 2026-12-01, amt: "4560.00",  desc: "NORTHBANK PAYROLL DEP", merchant: northbank_payroll, kind: income, splits: [{cat: salary, amt: "4560.00", person: alex}]}
+  - {key: t1201_rent,        acct: nb_chequing, date: 2026-12-01, amt: "2650.00",  desc: "E-TRANSFER RENT 1204",  kind: income, cat: rental_income, property: harbour_1204}
+  - {key: t1201_rental_mtg,  acct: nb_chequing, date: 2026-12-01, amt: "-1890.00", desc: "CEDAR MTG PMT 3002",    merchant: cedar_mortgage, kind: debt_principal, property: harbour_1204,
+     splits: [{cat: mortgage_interest, amt: "-1272.00"}, {cat: mortgage_principal, amt: "-618.00"}]}
+  - {key: t1201_condo,       acct: nb_chequing, date: 2026-12-01, amt: "-612.00",  desc: "HSCC 1204 FEES",        merchant: harbour_condo,  kind: spend, cat: condo_fees,   property: harbour_1204}
+  - {key: t1201_rental_ptax, acct: nb_chequing, date: 2026-12-01, amt: "-325.00",  desc: "CITY OF OTTAWA TAX",    merchant: ottawa_city,    kind: spend, cat: property_tax, property: harbour_1204}
+  - {key: t1201_rental_ins,  acct: nb_chequing, date: 2026-12-01, amt: "-128.00",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance,   property: harbour_1204}
+  - {key: t1201_afterschool, acct: nb_chequing, date: 2026-12-01, amt: "-420.00",  desc: "GLEBE AFTER SCHOOL",    merchant: after_school,   kind: spend, splits: [{cat: childcare, amt: "-420.00", person: maya}]}
+  - {key: t1201_home_ins,    acct: nb_chequing, date: 2026-12-01, amt: "-245.25",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance}
+  - {key: t1201_resp,        acct: nb_chequing, date: 2026-12-01, amt: "-150.00",  desc: "SUMMIT INVEST RESP",    kind: investment_contribution, cat: transfer}
+  - {key: t1201_resp_in,     acct: summit_resp, date: 2026-12-01, amt: "150.00",   desc: "CONTRIBUTION",          kind: investment_contribution, cat: transfer}
+  - {key: t1202_hydro,       acct: nb_chequing, date: 2026-12-02, amt: "-142.30",  desc: "HYDRO OTTAWA PAP",      merchant: hydro_ottawa,   kind: spend, cat: utilities}
+  - {key: t1203_gas,         acct: nb_chequing, date: 2026-12-03, amt: "-168.45",  desc: "ENBRIDGE GAS PAP",      merchant: enbridge,       kind: spend, cat: utilities}
+  - {key: t1205_rogers,      acct: nb_chequing, date: 2026-12-05, amt: "-165.00",  desc: "ROGERS PAP",            merchant: rogers,         kind: spend, cat: phone_internet}
+  - {key: t1205_rrsp,        acct: nb_chequing, date: 2026-12-05, amt: "-1210.00", desc: "SUMMIT INVEST RRSP",    kind: investment_contribution, cat: transfer}
+  - {key: t1205_rrsp_in,     acct: summit_alex_rrsp, date: 2026-12-05, amt: "1210.00", desc: "CONTRIBUTION",      kind: investment_contribution, cat: transfer}
+  - {key: t1207_swim,        acct: nb_chequing, date: 2026-12-07, amt: "-130.00",  desc: "CITY OTTAWA RECREATION", merchant: ottawa_city,   kind: spend, splits: [{cat: kids_activities, amt: "-130.00", person: maya}]}
+  - {key: t1208_water,       acct: nb_chequing, date: 2026-12-08, amt: "-89.00",   desc: "CITY OF OTTAWA WATER",  merchant: ottawa_city,    kind: spend, cat: utilities}
+  - {key: t1209_mc_pay,      acct: nb_chequing, date: 2026-12-09, amt: "-1701.80", desc: "MAPLECARD PAYMENT",     kind: transfer, cat: transfer}   # Alex pays new purchases; the statement balance keeps revolving
+  - {key: t1209_mc_pay_in,   acct: maplecard_visa, date: 2026-12-09, amt: "1701.80", desc: "PAYMENT THANK YOU",   kind: transfer, cat: transfer}
+  - {key: t1210_etransfer_in, acct: nb_chequing, date: 2026-12-10, amt: "600.00",  desc: "E-TRANSFER FROM S. RIVERA", kind: transfer, cat: transfer, review: {reason: transfer_between_members}}
+  - {key: t1211_pharmacy,    acct: nb_chequing, date: 2026-12-11, amt: "-100.00",  desc: "RIDEAU PHARMACY",       merchant: rideau_pharmacy, kind: spend, cat: personal_care}
+  # Maplecard Visa (Alex). Dec 10–12 items arrive by alert e-mail because the card connection is degraded.
+  - {key: t1201_riverside,   acct: maplecard_visa, date: 2026-12-01, amt: "-132.15", desc: "RIVERSIDE MKT OTTAWA ON", merchant: riverside_market, kind: spend, cat: groceries,  tags: [shared]}
+  - {key: t1203_fuel,        acct: maplecard_visa, date: 2026-12-03, amt: "-72.40",  desc: "NORTHGATE PETRO 0441",    merchant: northgate_petro,  kind: spend, cat: fuel,       tags: [shared]}
+  - {key: t1204_hardware,    acct: maplecard_visa, date: 2026-12-04, amt: "-63.24",  desc: "OTTAWA HARDWARE",         merchant: ottawa_hardware,  kind: spend, cat: home_goods, tags: [shared]}
+  - {key: t1205_outfitters,  acct: maplecard_visa, date: 2026-12-05, amt: "-189.99", desc: "MAPLE OUTFITTERS",        merchant: maple_outfitters, kind: spend, splits: [{cat: clothing, amt: "-189.99", person: maya}], tags: [shared]}
+  - {key: t1205_pizza,       acct: maplecard_visa, date: 2026-12-05, amt: "-77.72",  desc: "GLEBE PIZZA CO",          merchant: glebe_pizza,      kind: spend, cat: dining,     tags: [shared]}
+  - {key: t1205_paperleaf,   acct: maplecard_visa, date: 2026-12-05, amt: "-307.85", desc: "PAPERLEAF BOOKS",         merchant: paperleaf,        kind: spend, cat: gifts,      tags: [shared]}
+  - {key: t1206_bigbox,      acct: maplecard_visa, date: 2026-12-06, amt: "-412.00", desc: "BIGBOX HOME #22",         merchant: bigbox_home,      kind: spend, cat: gifts,      tags: [shared]}
+  - {key: t1206_fuel,        acct: maplecard_visa, date: 2026-12-06, amt: "-68.15",  desc: "NORTHGATE PETRO 0441",    merchant: northgate_petro,  kind: spend, cat: fuel,       tags: [shared]}
+  - {key: t1208_dental,      acct: maplecard_visa, date: 2026-12-08, amt: "-286.00", desc: "OTTAWA FAMILY DENTAL",    merchant: ottawa_dental,    kind: spend, splits: [{cat: medical, amt: "-286.00", person: maya}], tags: [shared], evidence: doc_dental_receipt}
+  - {key: t1209_cedar,       acct: maplecard_visa, date: 2026-12-09, amt: "-92.30",  desc: "CEDAR BISTRO OTTAWA",     merchant: cedar_bistro,     kind: spend, tags: [shared],
+     splits: [{cat: dining, amt: "-46.15", person: alex}, {cat: dining, amt: "-46.15", person: sam}], review: {reason: split_50_50}}
+  - {key: t1210_fithub,      acct: maplecard_visa, date: 2026-12-10, amt: "-54.00",  desc: "FITHUB*MEMBERSHIP",       merchant: fithub,           kind: spend, cat: uncategorized, tags: [shared], src: email, review: {reason: uncategorized, suggested: health_fitness}}
+  - {key: t1210_cafe,        acct: maplecard_visa, date: 2026-12-10, amt: "-35.58",  desc: "RIDEAU CAFE",             merchant: rideau_cafe,      kind: spend, cat: dining,     tags: [shared], src: email, review: {reason: low_confidence, suggested: dining, confidence: "0.810"}}
+  - {key: t1211_lakeview,    acct: maplecard_visa, date: 2026-12-11, amt: "-186.42", desc: "LAKEVIEW GROCER #112 OTTAWA", merchant: lakeview_grocer, kind: spend, cat: groceries, tags: [shared], src: email, author: "model:categorizer", review: {reason: ai_suggestion, suggested: groceries, confidence: "0.960"}}
+  # Possible card testing (screen 26): three pending $1.00 charges from alert e-mails, 3:12–3:16 am local.
+  - {key: t1212_payqx_1,     acct: maplecard_visa, date: null, at: "2026-12-12T08:12:00Z", amt: "-1.00", desc: "PAYQX*7781 ONLINE", merchant: payqx, kind: spend, cat: uncategorized, src: email}
+  - {key: t1212_payqx_2,     acct: maplecard_visa, date: null, at: "2026-12-12T08:14:00Z", amt: "-1.00", desc: "PAYQX*7781 ONLINE", merchant: payqx, kind: spend, cat: uncategorized, src: email}
+  - {key: t1212_payqx_3,     acct: maplecard_visa, date: null, at: "2026-12-12T08:16:00Z", amt: "-1.00", desc: "PAYQX*7781 ONLINE", merchant: payqx, kind: spend, cat: uncategorized, src: email}
+  # Lakeshore CU Savings (Sam)
+  - {key: t1201_yoga,        acct: lc_savings, date: 2026-12-01, amt: "-120.00", desc: "GLEBE YOGA STUDIO",       merchant: glebe_yoga,       kind: spend, cat: health_fitness, tags: [shared]}
+  - {key: t1202_bytown,      acct: lc_savings, date: 2026-12-02, amt: "-64.80",  desc: "BYTOWN NOODLE BAR",       merchant: bytown_noodle,    kind: spend, cat: dining,         tags: [shared]}
+  - {key: t1202_pharmacy,    acct: lc_savings, date: 2026-12-02, amt: "-38.47",  desc: "RIDEAU PHARMACY",         merchant: rideau_pharmacy,  kind: spend, cat: personal_care,  tags: [shared]}
+  - {key: t1203_hearth,      acct: lc_savings, date: 2026-12-03, amt: "-300.00", desc: "HEARTH AND HOME",         merchant: hearth_home,      kind: spend, cat: home_goods,     tags: [shared], review: {reason: low_confidence, suggested: home_goods, confidence: "0.740"}}
+  - {key: t1204_lakeview,    acct: lc_savings, date: 2026-12-04, amt: "-168.73", desc: "LAKEVIEW GROCER #112 OTTAWA", merchant: lakeview_grocer, kind: spend, cat: groceries,  tags: [shared]}
+  - {key: t1204_fuel,        acct: lc_savings, date: 2026-12-04, amt: "-65.90",  desc: "NORTHGATE PETRO 0441",    merchant: northgate_petro,  kind: spend, cat: fuel,           tags: [shared]}
+  - {key: t1206_cedar,       acct: lc_savings, date: 2026-12-06, amt: "-118.60", desc: "CEDAR BISTRO OTTAWA",     merchant: cedar_bistro,     kind: spend, cat: dining,         tags: [shared]}
+  - {key: t1206_toys,        acct: lc_savings, date: 2026-12-06, amt: "-245.00", desc: "SPARKS ST TOYS",          merchant: sparks_toys,      kind: spend, cat: gifts,          tags: [shared]}
+  - {key: t1207_riverside,   acct: lc_savings, date: 2026-12-07, amt: "-124.70", desc: "RIVERSIDE MKT OTTAWA ON", merchant: riverside_market, kind: spend, cat: groceries,      tags: [shared]}
+  - {key: t1209_bytown,      acct: lc_savings, date: 2026-12-09, amt: "-66.00",  desc: "BYTOWN NOODLE BAR",       merchant: bytown_noodle,    kind: spend, cat: dining,         tags: [shared]}
+  - {key: t1209_florist,     acct: lc_savings, date: 2026-12-09, amt: "-120.00", desc: "BYWARD FLORIST",          merchant: byward_florist,   kind: spend, cat: gifts,          tags: [shared]}
+  - {key: t1210_etransfer_out, acct: lc_savings, date: 2026-12-10, amt: "-600.00", desc: "E-TRANSFER TO NORTHBANK", kind: transfer, cat: transfer}
+
+transfer_links:   # 001: transfer_link. Both legs are kind transfer/contribution and excluded from income and spending.
+  - {out: t0105_alex_tfsa,    in: t0105_alex_tfsa_in, method: rule,      confidence: "1.000"}
+  - {out: t0602_sam_tfsa_wd,  in: t0602_sam_tfsa_in,  method: rule,      confidence: "1.000"}
+  - {out: t0914_sam_tfsa,     in: t0914_sam_tfsa_in,  method: rule,      confidence: "1.000"}
+  - {out: t1101_resp,         in: t1101_resp_in,      method: rule,      confidence: "1.000"}
+  - {out: t1105_rrsp,         in: t1105_rrsp_in,      method: rule,      confidence: "1.000"}
+  - {out: t1116_to_hisa,      in: t1116_to_hisa_in,   method: rule,      confidence: "1.000"}
+  - {out: t1118_mc_pay,       in: t1118_mc_pay_in,    method: rule,      confidence: "1.000"}
+  - {out: t1201_resp,         in: t1201_resp_in,      method: rule,      confidence: "1.000"}
+  - {out: t1205_rrsp,         in: t1205_rrsp_in,      method: rule,      confidence: "1.000"}
+  - {out: t1209_mc_pay,       in: t1209_mc_pay_in,    method: rule,      confidence: "1.000"}
+  - {out: t1210_etransfer_out, in: t1210_etransfer_in, method: heuristic, confidence: "0.930"}
+
+rules:   # 001: rule. The digest's "Create rule · Approve to apply" card (screens 2, 23).
+  - {key: r_fithub, priority: 100, origin: agent_suggested, status: proposed,
+     conditions: {merchant: fithub}, actions: {set_category: health_fitness, apply_to_past: true}}
+
+# ───────────── later phases (entities from docs/01 not in 001 yet) ─────────────
+later_phase:
+
+  card_statements:   # FR-346, M2.8
+    - {account: maplecard_visa, closing_on: 2026-11-27, statement_balance: "3120.00", minimum_payment: "94.00", due_on: 2026-12-18, purchase_apr: "20.99"}
+
+  securities:   # M2.1. Fictional issuers on a fictional exchange code.
+    - {key: MBK, name: Maple Bank Corp,              kind: equity, exchange: SYNTH, currency: CAD, asset_class: canadian_equity}
+    - {key: CEQ, name: Synthetic Canada Equity ETF,  kind: etf,    exchange: SYNTH, currency: CAD, asset_class: canadian_equity}
+    - {key: TRL, name: Trillium Rail,                kind: equity, exchange: SYNTH, currency: CAD, asset_class: canadian_equity}
+    - {key: LKP, name: Lakeport Energy,              kind: equity, exchange: SYNTH, currency: CAD, asset_class: canadian_equity}
+    - {key: USQ, name: Synthetic US Equity ETF,      kind: etf,    exchange: SYNTH, currency: CAD, asset_class: us_equity}
+    - {key: HLX, name: Helix Software,               kind: equity, exchange: SYNTH, currency: CAD, asset_class: us_equity}
+    - {key: ORC, name: Orchard Health,               kind: equity, exchange: SYNTH, currency: CAD, asset_class: us_equity}
+    - {key: INQ, name: Synthetic International ETF,  kind: etf,    exchange: SYNTH, currency: CAD, asset_class: international_equity}
+    - {key: BDQ, name: Synthetic Canada Bond ETF,    kind: etf,    exchange: SYNTH, currency: CAD, asset_class: bonds}
+
+  prices:   # Dec 11, 2026 close (screen 9: "Dec 11 close")
+    as_of: 2026-12-11
+    source: manual
+    close: {MBK: "68.80", CEQ: "34.50", TRL: "142.30", LKP: "38.90", USQ: "52.20", HLX: "210.40", ORC: "95.60", INQ: "28.75", BDQ: "24.10"}
+
+  holdings:   # quantity per security; `cash` is the CAD cash balance. Sum per account = account balance.
+    summit_alex_rrsp:    {MBK: 300, CEQ: 423, TRL: 49, LKP: 129, USQ: 728, HLX: 59, ORC: 84, INQ: 939, BDQ: 996, cash: "11730.25"}
+    summit_alex_tfsa:    {CEQ: 420, USQ: 460, INQ: 417, BDQ: 373, cash: "4619.95"}
+    summit_joint_nonreg: {MBK: 120, USQ: 354, CEQ: 238, cash: "3654.20"}
+    summit_sam_rrsp:     {MBK: 240, CEQ: 319, USQ: 546, INQ: 557, BDQ: 622, cash: "9277.35"}
+    summit_sam_tfsa:     {CEQ: 197, USQ: 153, INQ: 209, BDQ: 166, cash: "2407.55"}
+    summit_resp:         {CEQ: 87, USQ: 61, INQ: 174, BDQ: 241, cash: "1203.70"}
+
+  acb:   # M2.2. Joint non-registered pool (3 lots), per person 50/50.
+    summit_joint_nonreg:
+      - {security: MBK, quantity: 120, total_cost: "7140.00",  acquired: 2019-03-11}
+      - {security: USQ, quantity: 354, total_cost: "16210.80", acquired: 2020-11-02}
+      - {security: CEQ, quantity: 238, total_cost: "7385.00",  acquired: 2022-05-16}
+
+  concentration_limits:   # user preference behind the MBK insight (screen 9)
+    - {scope: single_issuer, limit_pct: "10.0"}
+
+  fixed_income:   # M2.3. day_count act_365 throughout.
+    - {key: gic_nb_1yr,   account: nb_gic,  institution: northbank,     product_kind: gic, principal: "25000.00", annual_rate: "4.10", compounding: at_maturity, payout: at_maturity, start_on: 2026-01-15, maturity_on: 2027-01-15, redeemable: non_redeemable, auto_renew: false, status: active, decision: undecided}
+    - {key: gic_ht_2yr,   account: ht_gic,  institution: harbour_trust, product_kind: gic, principal: "20000.00", annual_rate: "3.75", compounding: annual,      payout: at_maturity, start_on: 2025-06-03, maturity_on: 2027-06-03, redeemable: non_redeemable, auto_renew: false, status: active, decision: undecided}
+    - {key: gic_lc_3yr,   account: lc_tfsa, institution: lakeshore_cu,  product_kind: gic, principal: "15000.00", annual_rate: "3.60", compounding: simple,      payout: at_maturity, start_on: 2025-10-29, maturity_on: 2028-10-29, redeemable: non_redeemable, auto_renew: false, status: active, decision: undecided}
+
+  properties:   # M2.5
+    - {key: home,         account: home_property,    kind: principal_residence, address: {street: "41 Larchmere Way", city: Ottawa, province: ON}, acquired_on: 2018-11-22, purchase_price: "640000.00",
+       valuations: [{as_of: 2025-10-15, value: "860000.00", method: user}, {as_of: 2026-10-15, value: "860000.00", method: user}]}
+    - {key: harbour_1204, account: harbour_property, kind: rental, address: {street: "1204 Harbour St", unit: "1204", city: Ottawa, province: ON}, acquired_on: 2021-08-20, purchase_price: "470000.00",
+       valuations: [{as_of: 2025-10-15, value: "538400.00", method: user}, {as_of: 2026-10-15, value: "540000.00", method: user, source_note: "Estimate · Oct 2026"}],
+       units: [{name: "Unit 1204", lease: {tenant_label: Tenant A, rent: "2650.00", frequency: monthly, start_on: 2025-09-01, end_on: null, deposit: "2650.00"}}]}
+
+  liabilities:   # M2.4. Canadian fixed mortgages compound semi-annually.
+    - {account: cedar_home_mtg,   secured_by: home,         rate: "6.09",  rate_type: fixed, compounding: semiannual, payment: "2448.00", payment_frequency: monthly, payment_day: 22, term_end_on: 2028-11-22, amortization_months_remaining: 360}
+    - {account: cedar_rental_mtg, secured_by: harbour_1204, rate: "4.825", rate_type: fixed, compounding: semiannual, payment: "1890.00", payment_frequency: monthly, payment_day: 1,  term_end_on: 2028-08-01, amortization_months_remaining: 264}
+    - {account: car_loan,         rate: "6.49",  rate_type: fixed, compounding: monthly, payment: "420.00", payment_frequency: monthly, payment_day: 22, term_end_on: 2029-09-22}
+    - {account: nb_loc,           rate: "8.45",  rate_type: variable, rate_index: prime, compounding: monthly, payment: "interest_only", payment_frequency: monthly}
+    - {account: maplecard_visa,   rate: "20.99", rate_type: fixed, compounding: daily, minimum_payment: "94.00"}
+
+  budgets:   # M1.9
+    - key: b_household
+      name: Household budget
+      scope: household
+      cadence: monthly
+      method: category_limit
+      start_on: 2026-01-01
+      planned_total: "10000.00"
+      filter: {exclude_tagged_property: true, exclude_groups: [income, transfer, debt]}
+      lines:
+        - {categories: [groceries], planned: "1100.00"}
+        - {categories: [dining],    planned: "500.00"}
+    - key: b_travel_2026
+      name: Travel 2026
+      scope: household
+      cadence: annual
+      method: category_limit
+      start_on: 2026-01-01
+      end_on: 2026-12-31
+      planned_total: "12000.00"
+      lines:
+        - {categories: [travel], planned: "12000.00"}
+
+  recurring_series:   # M1.11. Subscriptions are complete (13); bills listed are those the screens use.
+    subscriptions:
+      - {merchant: streamplus, account: maplecard_visa, owner: alex, cadence: monthly, expected: "20.99", next_expected_on: 2026-12-22, price_change: {to: "23.99", effective_on: 2026-12-22, announced_on: 2026-11-25, via: email}}
+      - {merchant: tunely,     account: lc_savings,     owner: sam,  cadence: monthly, expected: "22.99", next_expected_on: 2026-12-21, plan: family}
+      - {merchant: tunely,     account: maplecard_visa, owner: alex, cadence: monthly, expected: "11.99", next_expected_on: 2026-12-24, plan: individual}
+      - {merchant: fithub,     account: maplecard_visa, owner: alex, cadence: monthly, expected: "54.00", next_expected_on: 2027-01-10, note: "no visits logged"}
+      - {merchant: cloudbox,   account: maplecard_visa, owner: alex, cadence: annual,  expected: "139.99", next_expected_on: 2026-12-19}
+      - {merchant: newsdaily,  account: maplecard_visa, owner: alex, cadence: monthly, expected: "18.99", next_expected_on: 2026-12-14}
+      - {merchant: chapterly,  account: maplecard_visa, owner: alex, cadence: monthly, expected: "14.99", next_expected_on: 2026-12-15}
+      - {merchant: kidslearn,  account: maplecard_visa, owner: alex, cadence: monthly, expected: "12.99", next_expected_on: 2026-12-16}
+      - {merchant: photovault, account: maplecard_visa, owner: alex, cadence: monthly, expected: "3.99",  next_expected_on: 2026-12-20}
+      - {merchant: gamebox,    account: maplecard_visa, owner: alex, cadence: monthly, expected: "17.99", next_expected_on: 2026-12-27}
+      - {merchant: vpnly,      account: maplecard_visa, owner: alex, cadence: annual,  expected: "89.99", next_expected_on: 2027-03-03}
+      - {merchant: safehome_av, account: maplecard_visa, owner: alex, cadence: annual, expected: "79.99", next_expected_on: 2027-08-14}
+      - {merchant: mapguide,   account: maplecard_visa, owner: alex, cadence: annual,  expected: "74.99", next_expected_on: 2027-06-09}
+    bills_and_income:
+      - {name: Payroll (Alex),      account: nb_chequing,    kind: income,       cadence: semimonthly, expected: "4560.00",  days: [1, 15]}
+      - {name: Rent 1204 Harbour,   account: nb_chequing,    kind: income,       cadence: monthly,     expected: "2650.00",  day: 1}
+      - {name: Canada Child Benefit, account: nb_chequing,   kind: income,       cadence: monthly,     expected: "186.50",   next_expected_on: 2026-12-19}
+      - {name: Home mortgage,       account: nb_chequing,    kind: loan_payment, cadence: monthly,     expected: "-2448.00", day: 22}
+      - {name: Rental mortgage,     account: nb_chequing,    kind: loan_payment, cadence: monthly,     expected: "-1890.00", day: 1}
+      - {name: Car loan,            account: nb_chequing,    kind: loan_payment, cadence: monthly,     expected: "-420.00",  day: 22}
+      - {name: Condo fees 1204,     account: nb_chequing,    kind: bill,         cadence: monthly,     expected: "-612.00",  day: 1, price_history: [{from: 2026-09-01, amount: "-561.50"}, {from: 2026-11-01, amount: "-612.00"}]}
+      - {name: Home property tax,   account: nb_chequing,    kind: bill,         cadence: monthly,     expected: "-498.00",  day: 15}
+      - {name: Maplecard statement, account: nb_chequing,    kind: bill,         cadence: monthly,     expected: "-3120.00", next_expected_on: 2026-12-18}
+      - {name: Sam tax instalment,  account: nb_chequing,    kind: bill,         cadence: quarterly,   expected: "-1150.00", next_expected_on: 2026-12-15}
+      - {name: RESP contribution,   account: nb_chequing,    kind: transfer,     cadence: monthly,     expected: "-150.00",  day: 1}
+      - {name: RRSP contribution (Alex), account: nb_chequing, kind: transfer,   cadence: monthly,     expected: "-1210.00", day: 5}
+
+  goals:   # M2.7. funded_by → GoalLink(account, share_bps).
+    - {key: g_emergency, kind: emergency,  name: Emergency fund,           target: "30000.00", target_on: 2027-06-30, planned_monthly: "500.00", funded_by: [{account: nb_hisa, share_bps: 10000}]}
+    - {key: g_japan,     kind: vacation,   name: Japan trip,               target: "8000.00",  target_on: 2027-04-15, planned_monthly: "700.00", funded_by: [{account: nb_gic, share_bps: 2080}]}
+    - {key: g_kitchen,   kind: renovation, name: Kitchen renovation,       target: "20000.00", target_on: 2027-09-30, planned_monthly: "600.00", funded_by: [{account: ht_gic, share_bps: 4700}]}
+    - {key: g_resp,      kind: education,  name: Maya's education (RESP),  target: "60000.00", target_on: 2035-09-01, planned_monthly: "150.00", funded_by: [{account: summit_resp, share_bps: 10000}]}
+
+  debt_plan:   # M2.9
+    {strategy: avalanche, extra_payment: "500.00", accounts: [maplecard_visa, nb_loc, car_loan]}
+
+  contribution_room:   # M2.6. Opening room comes from CRA (NOA / My Account); annual limits come from rulesets/ca/<year>/.
+    - {person: alex, plan: RRSP, year: 2026, opening_room: "33580.00", source: noa, certainty: verified}
+    - {person: alex, plan: TFSA, year: 2026, opening_room: "7000.00",  source: cra_myaccount, certainty: verified}
+    - {person: sam,  plan: TFSA, year: 2026, opening_room: "1000.00",  source: cra_myaccount, certainty: verified}
+    - {person: maya, plan: RESP_beneficiary, year: 2026, opening_room: "2500.00", source: computed, certainty: estimated, note: "CESG-eligible contribution for the year; no carry-forward assumed"}
+  contribution_events:
+    # Alex RRSP: 10 × $1,210 on the 5th, Mar–Dec 2026 (all count toward the 2026 tax year)
+    - {person: alex, plan: RRSP, kind: contribution, amount: "1210.00", dates: [2026-03-05, 2026-04-05, 2026-05-05, 2026-06-05, 2026-07-05, 2026-08-05, 2026-09-05, 2026-10-05, 2026-11-05, 2026-12-05], txns: {2026-11-05: t1105_rrsp_in, 2026-12-05: t1205_rrsp_in}}
+    - {person: alex, plan: TFSA, kind: contribution, amount: "4500.00", dates: [2026-01-05], txns: {2026-01-05: t0105_alex_tfsa_in}}
+    - {person: sam,  plan: TFSA, kind: withdrawal,   amount: "5000.00", dates: [2026-06-02], txns: {2026-06-02: t0602_sam_tfsa_wd}}
+    - {person: sam,  plan: TFSA, kind: contribution, amount: "6000.00", dates: [2026-09-14], txns: {2026-09-14: t0914_sam_tfsa_in}}
+    # Maya RESP: 12 × $150 on the 1st, Jan–Dec 2026; CESG received at 20 %
+    - {person: maya, plan: RESP_beneficiary, kind: contribution, amount: "150.00", dates: [2026-01-01, 2026-02-01, 2026-03-01, 2026-04-01, 2026-05-01, 2026-06-01, 2026-07-01, 2026-08-01, 2026-09-01, 2026-10-01, 2026-11-01, 2026-12-01], txns: {2026-11-01: t1101_resp_in, 2026-12-01: t1201_resp_in}}
+  resp_grants:
+    - {beneficiary: maya, year: 2026, program: CESG, received: "360.00"}
+
+  retirement_plan:   # M2.11 (screen 14)
+    persons: [alex, sam]
+    retire_age: 60
+    spending_target_today: "85000.00"
+    nominal_return_pct: "5.0"
+    inflation_pct: "2.1"
+    cpp_start_age: 65
+    oas_start_age: 65
+    longevity_age: 95
+    monte_carlo_seed: 20261212
+
+  tax_2026:   # Phase 4 (M4.1–M4.9), screen 15 and 25
+    expected_documents:   # "7 of 11 slips in"
+      - {person: alex, type: T4,           issuer: Northbank Payroll, status: missing,  expected_by: 2027-02-28}
+      - {person: alex, type: T5,           issuer: Northbank,         status: missing,  expected_by: 2027-02-28, note: "interest from the GIC that matured Jan 15, 2026"}
+      - {person: alex, type: RRSP_RECEIPT, issuer: Summit Invest,     status: missing,  note: "first-60-days 2027 contribution; mockup date Feb 12, 2027"}
+      - {person: sam,  type: DONATION_RECEIPT, issuer: Ottawa Food Bank, status: missing, txn: t1103_foodbank}
+      - {person: alex, type: RRSP_RECEIPT, issuer: Summit Invest,     status: received, note: "Mar–Dec 2026 contributions"}
+      - {person: sam,  type: T4A,          issuer: Bytown Design Co,  status: received}
+      - {person: sam,  type: CHILDCARE_RECEIPT, issuer: Glebe After-School Program, status: received}
+      - {person: alex, type: DONATION_RECEIPT, issuer: United Way Ottawa, status: received}
+      - {person: sam,  type: MEDICAL_RECEIPTS, issuer: various,       status: received}
+      - {person: alex, type: T5,           issuer: Summit Invest,     status: received, note: "joint non-registered, Alex 50 %"}
+      - {person: sam,  type: T5,           issuer: Summit Invest,     status: received, note: "joint non-registered, Sam 50 %"}
+    tax_items:
+      - {person: sam, code: CA.medical_expenses, amount: "2380.00", eligibility: eligible, receipts: 14, note: "claimed on the lower-income spouse's return"}
+      - {person: sam, code: CA.home_office,      amount: "1920.00", eligibility: potentially_eligible, form: T2125}
+    instalments:
+      - {person: sam, year: 2026, reminder_total: "4600.00", per_quarter: "1150.00", paid: [t0313_instal_q1, t0615_instal_q2, t0915_instal_q3], next_due_on: 2026-12-15}
+    notices:
+      - {person: sam,  kind: NOA, tax_year: 2025, received_on: 2026-04-28, extracted: {refund: "1240.00"}}
+      - {person: alex, kind: NOA, tax_year: 2025, received_on: 2026-05-02, extracted: {rrsp_deduction_limit_2026: "33580.00"}}
+    benefits:
+      - {program: CCB, person: maya, monthly: "186.50", next_payment_on: 2026-12-19}
+      - {program: GST_HST_credit, eligible: false, basis: "2025 family net income"}
+
+  documents:   # M4.2. Metadata only; no document content in the repo.
+    - key: doc_dental_receipt
+      person: maya
+      kind: receipt
+      tax_year: 2026
+      captured_via: camera
+      extraction: {extractor: apple_vision_ondevice, confidence: "0.98", fields: {vendor: Ottawa Family Dental, date: 2026-12-08, subtotal: "286.00", tax: "0.00", total: "286.00", patient: Maya R., card_mask: "4412"}}
+      evidence_for: [{target: t1208_dental, role: receipt}, {target: tax_item:CA.medical_expenses, role: receipt}]
+
+  access_grants:   # M4.11 (screen 8)
+    - {grantee: accountant_user, scope: read_tax, expires_at: "2027-04-30T23:59:59-04:00"}
+
+  purchase_scenario:   # M3.7 (screen 18), an input not a decision
+    {item: Electric SUV, price: "42000.00", financing_apr: "5.99", term_months: 60, trade_in: "9000.00", replaces: car_loan, fuel_maintenance_saving_monthly: "160.00"}
+
+# ───────────── expectations: every number on the mockups ─────────────
+# check:
+#   arithmetic  computed from this file by seed/tools/check_rivera.py (must match `value`)
+#   engine      produced by an engine that does not exist yet; `milestone` must make it match
+#   input       a stored fact that the screen shows as-is
+# `prd_shows` is present only where the mockup differs from the consistent value; see `note`.
+expectations:
+  - {id: net_worth,               screens: [1, 4, 13, 27], value: "1163350.00", check: arithmetic, rule: "sum of latest balances, all accounts; GICs at principal"}
+  - {id: net_worth_change_30d,    screens: [1, 27],        value: "6420.00",    check: arithmetic, rule: "net worth at as_of minus net worth on 2026-11-12"}
+  - {id: net_worth_change_week,   screens: [2, 23],        value: "3920.00",    check: arithmetic, rule: "net worth at as_of minus net worth on 2026-12-06"}
+  - {id: net_worth_change_12m,    screens: [13],           value: "84200.00",   check: arithmetic, rule: "net worth at as_of minus net worth on 2025-12-12"}
+  - {id: nw_attribution,          screens: [13],           value: {market: "38900.00", contributions_savings: "27400.00", debt_principal: "16300.00", revaluation: "1600.00"}, check: engine, milestone: M2.10,
+     note: "revaluation and debt principal follow from the balances; market vs contributions needs the M2.1 activity history"}
+  - {id: available_cash,          screens: [1, 27],        value: "38970.00",   check: arithmetic, rule: "depository accounts"}
+  - {id: liquid_assets,           screens: [13],           value: "511770.00",  check: arithmetic, rule: "depository + investment + fixed_income_holder; screen rounds to $512k"}
+  - {id: debt_to_assets_pct,      screens: [13],           value: "39",         check: arithmetic, rule: "liabilities / assets, whole percent"}
+  - {id: account_count,           screens: [4, 8],         value: 17,           check: arithmetic, rule: "accounts excluding kind=property", prd_shows: 14,
+     note: "Every account the screens mention (3 GIC issuers, car loan, LOC, 2 mortgages, 6 Summit, Lakeshore TFSA) adds up to 17 plus 2 properties. 14 is not reachable without dropping accounts that other screens need."}
+  - {id: december_budget_spent,   screens: [1, 6, 27],     value: "4870.00",    check: arithmetic, rule: "posted Dec 1–12 splits in groups essential+discretionary, excluding property-tagged"}
+  - {id: groceries_dec,           screens: [6],            value: "612.00",     check: arithmetic}
+  - {id: dining_dec,              screens: [6],            value: "455.00",     check: arithmetic}
+  - {id: dining_dec_pct,          screens: [6],            value: "91",         check: arithmetic, rule: "455 / 500"}
+  - {id: groceries_dec_pct,       screens: [6],            value: "56",         check: arithmetic, rule: "612 / 1100"}
+  - {id: budget_projections,      screens: [6],            value: {groceries: "1050.00", dining: "640.00"}, check: engine, milestone: M1.9}
+  - {id: travel_2026,             screens: [6],            value: "8940.00",    check: arithmetic}
+  - {id: travel_2026_pct,         screens: [6],            value: "75",         check: arithmetic}
+  - {id: week_spent,              screens: [2, 23],        value: "1284.00",    check: arithmetic, rule: "posted Dec 7–12 spending, excluding property-tagged"}
+  - {id: week_vs_usual_pct,       screens: [2, 23],        value: "-8",         check: engine, milestone: M3.5}
+  - {id: shared_spending_dec,     screens: [8],            value: "3410.00",    check: arithmetic, rule: "Dec spending tagged shared"}
+  - {id: shared_paid_alex_pct,    screens: [8],            value: "58",         check: arithmetic}
+  - {id: settle_up,               screens: [8],            value: {debtor: alex, creditor: sam, amount: "68.20"}, check: arithmetic, rule: "Alex owes 60 % of 3410 = 2046.00 and paid 1977.80",
+     prd_shows: "Sam owes Alex $68.20", note: "With Alex paying 58 % and a 60/40 split, Alex is the one who owes. The amount matches; the direction on the mockup is reversed."}
+  - {id: accounts_list,           screens: [4],            value: {nb_chequing: "8420.00", nb_hisa: "22150.00", lc_savings: "8400.00", maplecard_visa: "-3120.00", summit_total: "412800.00", gic_total: "60000.00"}, check: arithmetic}
+  - {id: stale_balances,          screens: [19],           value: "11520.00",   check: arithmetic, rule: "absolute balances of accounts on connections not healthy"}
+  - {id: connections,             screens: [19],           value: {needs_attention: 2}, check: arithmetic,
+     note: "Mockup labels Summit 'via Wealthica'. data_source has no wealthica value and commercial aggregators are deferred (ADR-020), so the fixture uses plaid."}
+  - {id: transactions_list,       screens: [5],            value: {lakeview: "-186.42", fithub: "-54.00", etransfer: "600.00", cedar_bistro: "-92.30", payroll: "4560.00", rent: "2650.00", cedar_mortgage: "-1890.00", principal: "618.00", interest: "1272.00"}, check: arithmetic}
+  - {id: review_queue,            screens: [5],            value: 6,            check: arithmetic, rule: "transactions with review"}
+  - {id: subscriptions_monthly,   screens: [7],            value: "214.00",     check: arithmetic, rule: "sum of monthly-equivalent subscription amounts after known price changes"}
+  - {id: subscriptions_annual,    screens: [7],            value: "2568.00",    check: arithmetic}
+  - {id: subscription_count,      screens: [7],            value: 13,           check: arithmetic}
+  - {id: streamplus_increase,     screens: [7, 2, 23],     value: {pct: "14", annual: "36.00"}, check: arithmetic}
+  - {id: tunely_duplicate_saving, screens: [7, 2, 23],     value: "143.88",     check: arithmetic}
+  - {id: savings_found,           screens: [2, 23],        value: "180",        check: arithmetic, rule: "143.88 + 36.00 rounded to dollars"}
+  - {id: recurring_total,         screens: [7],            value: {monthly: "5912.00", items: 38}, check: engine, milestone: M1.11, note: "needs 12+ months of history to detect; the fixture lists only the series screens use"}
+  - {id: fithub_next,             screens: [7],            value: 2027-01-10,   check: input, prd_shows: "Dec 28",
+     note: "Screen 5 shows a FitHub charge on Dec 10, so a monthly series renews on Jan 10, not Dec 28."}
+  - {id: portfolio_value,         screens: [4, 9],         value: "412800.00",  check: arithmetic, rule: "holdings × Dec 11 close + cash"}
+  - {id: allocation_pct,          screens: [9],            value: {canadian_equity: "28", us_equity: "34", international_equity: "16", bonds: "14", cash: "8"}, check: arithmetic}
+  - {id: mbk_concentration_pct,   screens: [9],            value: "11",         check: arithmetic, rule: "MBK value across 3 accounts / portfolio"}
+  - {id: account_values,          screens: [9],            value: {summit_alex_rrsp: "168400.00", summit_alex_tfsa: "64100.00", summit_joint_nonreg: "38600.00"}, check: arithmetic}
+  - {id: joint_unrealized,        screens: [9],            value: "4210.00",    check: arithmetic}
+  - {id: ytd_returns,             screens: [9],            value: {portfolio: "31940.00", portfolio_pct: "8.4", alex_rrsp_pct: "9.1", alex_tfsa_pct: "11.2"}, check: engine, milestone: M2.1}
+  - {id: gic_principal,           screens: [10],           value: "60000.00",   check: arithmetic}
+  - {id: gic_accrued,             screens: [10],           value: "2694",       check: arithmetic, rule: "fixed_income engine rules: NB simple 331 days, HT annual compounding, LC simple; act/365, rounded to dollars"}
+  - {id: gic_nb_maturity_value,   screens: [1, 2, 10, 17, 27], value: "26025.00", check: arithmetic}
+  - {id: gic_nb_days_to_maturity, screens: [10],           value: 34,           check: arithmetic}
+  - {id: rental_cash_flow,        screens: [11],           value: {monthly: "-305.00", operating_before_principal: "313.00", gross_yield_pct: "5.9", equity: "221100.00", condo_increase_pct: "9"}, check: arithmetic}
+  - {id: goals,                   screens: [12],           value: {planned_monthly: "1950.00", emergency: "22150.00", japan: "5200.00", kitchen: "9400.00", resp: "18200.00"}, check: arithmetic}
+  - {id: goals_required,          screens: [12, 17],       value: {required_monthly: "2240.00", kitchen_needs: "1180.00", extra_needed: "480.00"}, check: engine, milestone: M2.7,
+     note: "Straight-line needs are about $1,121 (emergency) + $700 + $1,178 + RESP, which is more than $2,240. M2.7 decides the method; then reconcile with the mockup."}
+  - {id: health,                  screens: [13],           value: {savings_rate_pct: "24", emergency_months: "4.1"}, check: engine, milestone: M2.10}
+  - {id: november_report,         screens: [24],           value: {income: "14860.00", savings_rate_pct: "24.3"}, check: arithmetic, rule: "(income − spending) / income for November"}
+  - {id: retirement,              screens: [14],           value: {success_pct: 78, retire_62: 91, add_500_tfsa: 86, stress: 61}, check: engine, milestone: M2.11}
+  - {id: cash_flow_low_point,     screens: [1, 21, 27],    value: {date: 2026-12-24, balance: "1180.00", dec22_23_outflow: "-5130.00"}, check: engine, milestone: M2.8}
+  - {id: debt_total,              screens: [22],           value: "21920.00",   check: arithmetic, rule: "non-mortgage debts"}
+  - {id: debt_payoff,             screens: [22],           value: {debt_free: 2028-09, minimums_only: 2030-02, interest_saved: "1940.00"}, check: engine, milestone: M2.9}
+  - {id: rrsp_room_alex,          screens: [3, 20],        value: {left: "21480.00", contributed: "12100.00", deadline: 2027-03-01}, check: arithmetic, rule: "deadline from rulesets/ca/2026 (60 days after Dec 31)"}
+  - {id: tfsa_room_alex_now,      screens: [3, 20],        value: "2500.00",    check: arithmetic}
+  - {id: tfsa_room_alex_2027,     screens: [2, 3, 20, 23], value: "10000.00",   check: arithmetic, rule: "2500.00 + 2027 TFSA dollar limit from rulesets/ca/2027",
+     prd_shows: "$9,500 incl. $7,000 new", note: "CRA set the 2027 TFSA limit at $7,500 (announced Nov 2026), so Alex has $10,000 on Jan 1, 2027."}
+  - {id: tfsa_overcontribution_sam, screens: [3, 20],      value: {excess: "5000.00", penalty_pct_per_month: "1"}, check: arithmetic, rule: "opening 1000 − 6000 re-contribution; the June withdrawal restores room only on Jan 1, 2027"}
+  - {id: resp_cesg,               screens: [2, 3, 20, 23], value: {contributed: "1800.00", add: "700.00", cesg_left: "140.00"}, check: arithmetic, rule: "CESG 20 % on the first $2,500 a year (rulesets)"}
+  - {id: tax_estimate,            screens: [15],           value: {refund: "1870.00", low: "1400.00", high: "2300.00"}, check: engine, milestone: M4.5}
+  - {id: tax_documents,           screens: [15],           value: {received: 7, expected: 11, missing: 4, medical: "2380.00", home_office: "1920.00"}, check: arithmetic}
+  - {id: instalments_sam,         screens: [1, 25, 27],    value: {due: 2026-12-15, amount: "1150.00", paid: "3450.00", total: "4600.00"}, check: arithmetic}
+  - {id: ccb,                     screens: [25],           value: {amount: "186.50", date: 2026-12-19}, check: input}
+  - {id: maplecard_due,           screens: [1, 22, 27],    value: {due: 2026-12-18, statement: "3120.00", min: "94.00"}, check: arithmetic}
+  - {id: card_testing,            screens: [26],           value: {count: 3, amount_each: "-1.00", card_mask: "4412"}, check: arithmetic}
+  - {id: purchase_check,          screens: [18],           value: {payment: "638.00", vs_current: "218.00", surplus_after: "1732.00", interest: "5270.00", net_after_fuel: "58.00"}, check: engine, milestone: M3.7}
