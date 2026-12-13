@@ -32,6 +32,7 @@ class Principal:
     kind: str = "app"  # "app" (bearer token) or "console" (cookie)
     device_id: UUID | None = None
     step_up_at: datetime | None = None
+    passkey_at: datetime | None = None  # console: last passkey assertion (ops step-up, M0.8)
 
 
 class PrincipalResolver(Protocol):

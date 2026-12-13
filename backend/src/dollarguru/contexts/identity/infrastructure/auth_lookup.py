@@ -37,7 +37,7 @@ _CONSUME = text(
 _USER_BY_SUB = text("SELECT id, disabled_at FROM app_user WHERE apple_sub = :sub")
 _RESOLVE = text(
     "SELECT s.id, s.user_id, s.household_id, s.kind::text AS kind, s.device_id, s.step_up_at, "
-    "s.last_seen_at, m.role::text AS role "
+    "s.passkey_at, s.last_seen_at, m.role::text AS role "
     "FROM auth_session s "
     "JOIN app_user u ON u.id = s.user_id "
     "LEFT JOIN auth_device d ON d.id = s.device_id "
@@ -130,6 +130,7 @@ class SqlAuthLookup:
             device_id=row.device_id,
             step_up_at=row.step_up_at,
             last_seen_at=row.last_seen_at,
+            passkey_at=row.passkey_at,
         )
 
     async def touch(self, session_id: UUID, now: datetime) -> None:

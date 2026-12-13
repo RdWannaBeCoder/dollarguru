@@ -111,3 +111,23 @@ def check_chain(rows: list[ChainRow]) -> ChainCheck:
             return ChainCheck(False, n, row.id, "row_hash does not match the row's content")
         prev = row.row_hash
     return ChainCheck(True, len(rows))
+
+
+REDACTED = "[redacted]"
+
+
+def display_meta(meta: Mapping[str, object]) -> dict[str, object]:
+    """A copy of stored `meta` safe to show: sensitive-looking keys are masked (M0.8 viewer).
+
+    Writers already refuse such keys (`AuditEntry`); this is defence in depth for rows written
+    by SQL functions or before a rule existed.
+    """
+    out: dict[str, object] = {}
+    for key, value in meta.items():
+        if _is_sensitive(key):
+            out[key] = REDACTED
+        elif isinstance(value, Mapping):
+            out[key] = display_meta(value)  # pyright: ignore[reportUnknownArgumentType]
+        else:
+            out[key] = value
+    return out

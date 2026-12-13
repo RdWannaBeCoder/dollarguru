@@ -61,6 +61,7 @@ class SessionPolicy:
     console_absolute_ttl: timedelta = timedelta(hours=12)
     console_idle_ttl: timedelta = timedelta(hours=1)
     step_up_ttl: timedelta = timedelta(minutes=5)
+    ops_step_up_ttl: timedelta = timedelta(minutes=15)  # operator pages need a recent passkey
     retry_grace: timedelta = timedelta(seconds=10)
     clock_skew: timedelta = timedelta(seconds=120)
     challenge_ttl: timedelta = timedelta(minutes=5)

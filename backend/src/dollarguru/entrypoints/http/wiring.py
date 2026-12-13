@@ -153,6 +153,7 @@ def to_principal(found: ResolvedSession) -> Principal:
         kind=found.kind,
         device_id=found.device_id,
         step_up_at=found.step_up_at,
+        passkey_at=found.passkey_at,
     )
 
 
@@ -168,6 +169,7 @@ def to_resolved(principal: Principal, now: datetime) -> ResolvedSession:
         device_id=principal.device_id,
         step_up_at=principal.step_up_at,
         last_seen_at=now,
+        passkey_at=principal.passkey_at,
     )
 
 
