@@ -11,3 +11,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: docker          # Dockerfile base images (pinned by digest)
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose  # postgres and tailscale images in infra/compose*.yaml
+    directory: /infra
+    schedule:
+      interval: weekly

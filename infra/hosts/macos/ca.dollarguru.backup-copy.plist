@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Optional: copies the backup repository to an external drive when one is mounted. Installed only if DG_BACKUP_DRIVE is set.
+     Installed by infra/hosts/macos/host-setup.sh into ~/Library/LaunchAgents with @REPO@ and @HOST@
+     filled in. A LaunchAgent runs in your login session, where Docker Desktop and the Keychain are.
+     launchd runs a StartCalendarInterval job that was missed during sleep once the Mac wakes. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ca.dollarguru.backup-copy</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@REPO@/infra/hosts/macos/copy-to-drive.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOST</key><string>@HOST@</string>
+    <key>PATH</key><string>/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartOnMount</key><true/>
+  <key>StandardOutPath</key><string>@LOGS@/ca.dollarguru.backup-copy.log</string>
+  <key>StandardErrorPath</key><string>@LOGS@/ca.dollarguru.backup-copy.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>

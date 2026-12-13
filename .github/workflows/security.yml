@@ -1,5 +1,5 @@
 # Dependency and code security scans (docs/09-testing-and-quality.md, Security row).
-# Trivy container scanning joins when images exist (M0.6).
+# Container images are scanned (Grype) in images.yml (M0.6).
 name: security
 
 on:

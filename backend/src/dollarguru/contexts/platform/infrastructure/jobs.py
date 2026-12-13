@@ -14,7 +14,7 @@ The SQL function name is Procrastinate's (`procrastinate_defer_jobs_v2`, vendore
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 
 import procrastinate
@@ -65,6 +65,8 @@ class WorkerResources:
     app_sessions: SessionFactory  # dg_app: household scopes, system audit rows
     fx_sessions: SessionFactory  # dg_fx: fx_rate inserts only
     clock: Clock
+    # M0.6: pings the outside "stack is up" check when the API and database are healthy.
+    heartbeat: Callable[[], Awaitable[None]] | None = None
 
 
 _resources: WorkerResources | None = None

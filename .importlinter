@@ -13,6 +13,7 @@ forbidden_modules =
     dollarguru.contexts
     dollarguru.db
     dollarguru.entrypoints
+    dollarguru.secretstore
     sqlalchemy
     alembic
     asyncpg
@@ -35,6 +36,18 @@ name = Core imports no engines, contexts, db or entrypoints
 type = forbidden
 source_modules =
     dollarguru.core
+forbidden_modules =
+    dollarguru.engines
+    dollarguru.contexts
+    dollarguru.db
+    dollarguru.entrypoints
+    dollarguru.secretstore
+
+[importlinter:contract:secretstore-is-plumbing]
+name = secretstore imports only core (no engines, contexts, db or entrypoints)
+type = forbidden
+source_modules =
+    dollarguru.secretstore
 forbidden_modules =
     dollarguru.engines
     dollarguru.contexts

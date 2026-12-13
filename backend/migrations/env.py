@@ -1,7 +1,8 @@
 """Alembic environment. Migrations are hand-written SQL (docs/specs/M0.3.md §4.2), so there is
 no target metadata and autogenerate is not used.
 
-The URL is taken from `config.attributes["url"]` (tests) or DG_DATABASE_URL_OWNER.
+The URL is taken from `config.attributes["url"]` (tests), the SecretStore (prod) or
+DG_DATABASE_URL_OWNER (dev).
 """
 
 from __future__ import annotations
@@ -11,15 +12,16 @@ import os
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from dollarguru.db.settings import sqlalchemy_url
+from dollarguru.db.settings import DatabaseSettings, sqlalchemy_url
 
 config = context.config
 
 
 def _url() -> str:
-    url = config.attributes.get("url") or os.environ.get("DG_DATABASE_URL_OWNER")
+    url = config.attributes.get("url")
     if not url:
-        raise RuntimeError("set DG_DATABASE_URL_OWNER (the dg_owner role) to run migrations")
+        # Prod: the dg_owner password from the SecretStore (M0.6); dev: DG_DATABASE_URL_OWNER.
+        url = DatabaseSettings.owner_url_from_env(os.environ)
     return sqlalchemy_url(url)
 
 

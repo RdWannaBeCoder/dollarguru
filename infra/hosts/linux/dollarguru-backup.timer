@@ -1,0 +1,11 @@
+# Persistent=true runs a missed backup after the machine was off or asleep.
+[Unit]
+Description=DollarGuru nightly backup and offsite copy
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 America/Toronto
+Persistent=true
+RandomizedDelaySec=2m
+
+[Install]
+WantedBy=timers.target

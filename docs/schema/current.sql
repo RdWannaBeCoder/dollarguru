@@ -1130,6 +1130,27 @@ ALTER TABLE notification ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE notification FORCE ROW LEVEL SECURITY;
 
+CREATE TABLE ops_run (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  kind text NOT NULL,
+  status text NOT NULL,
+  started_at timestamp with time zone NOT NULL DEFAULT now(),
+  finished_at timestamp with time zone,
+  host text NOT NULL,
+  detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+  CONSTRAINT ops_run_check CHECK (((status = 'running'::text) = (finished_at IS NULL))),
+  CONSTRAINT ops_run_check1 CHECK (((finished_at IS NULL) OR (finished_at >= started_at))),
+  CONSTRAINT ops_run_detail_check CHECK (((jsonb_typeof(detail) = 'object'::text) AND (octet_length((detail)::text) <= 16384))),
+  CONSTRAINT ops_run_host_check CHECK (((length(host) >= 1) AND (length(host) <= 128))),
+  CONSTRAINT ops_run_kind_check CHECK ((kind = ANY (ARRAY['backup'::text, 'backup_copy'::text, 'drill'::text, 'deploy'::text, 'catch_up'::text]))),
+  CONSTRAINT ops_run_pkey PRIMARY KEY (id),
+  CONSTRAINT ops_run_status_check CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text])))
+);
+
+ALTER TABLE ops_run ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ops_run FORCE ROW LEVEL SECURITY;
+
 CREATE TABLE outbox_delivery (
   event_id bigint NOT NULL,
   consumer text NOT NULL,
@@ -1477,6 +1498,8 @@ CREATE INDEX email_route_person ON public.email_route USING btree (household_id,
 
 CREATE INDEX idempotency_key_expiry ON public.idempotency_key USING btree (expires_at);
 
+CREATE INDEX ops_run_kind_started ON public.ops_run USING btree (kind, started_at DESC);
+
 CREATE INDEX outbox_unprocessed ON public.outbox_event USING btree (id) WHERE (processed_at IS NULL);
 
 CREATE INDEX procrastinate_events_job_id_fkey_v1 ON public.procrastinate_events USING btree (job_id);
@@ -1619,6 +1642,19 @@ CREATE POLICY hh_isolation ON notification AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY ops_run_catch_up ON ops_run AS PERMISSIVE FOR INSERT TO dg_app
+  WITH CHECK (((kind = 'catch_up'::text) AND (status <> 'running'::text)));
+
+CREATE POLICY ops_run_ops_finish ON ops_run AS PERMISSIVE FOR UPDATE TO dg_backup
+  USING (true)
+  WITH CHECK (true);
+
+CREATE POLICY ops_run_ops_insert ON ops_run AS PERMISSIVE FOR INSERT TO dg_backup
+  WITH CHECK (true);
+
+CREATE POLICY ops_run_read ON ops_run AS PERMISSIVE FOR SELECT TO dg_app, dg_backup
+  USING (true);
+
 CREATE POLICY dispatcher_all ON outbox_delivery AS PERMISSIVE FOR ALL TO dg_dispatcher
   USING (true)
   WITH CHECK (true);
@@ -1757,6 +1793,8 @@ GRANT SELECT ON merchant TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON notification TO dg_app;
 
+GRANT INSERT, SELECT ON ops_run TO dg_app;
+
 GRANT INSERT, SELECT ON outbox_delivery TO dg_app;
 
 GRANT INSERT, SELECT ON outbox_event TO dg_app;
@@ -1792,6 +1830,8 @@ GRANT DELETE, INSERT, SELECT ON auth_challenge TO dg_auth;
 GRANT SELECT ON auth_session TO dg_auth;
 
 GRANT DELETE ON idempotency_key TO dg_auth;
+
+GRANT INSERT, SELECT ON ops_run TO dg_backup;
 
 GRANT INSERT, SELECT, UPDATE ON outbox_delivery TO dg_dispatcher;
 
@@ -1832,5 +1872,7 @@ GRANT SELECT (expires_at) ON idempotency_key TO dg_auth;
 GRANT SELECT (household_id, role, user_id) ON membership TO dg_auth;
 
 GRANT SELECT (credential_id, id, public_key, revoked_at, sign_count, user_id) ON webauthn_credential TO dg_auth;
+
+GRANT UPDATE (detail, finished_at, status) ON ops_run TO dg_backup;
 
 GRANT UPDATE (processed_at) ON outbox_event TO dg_dispatcher;

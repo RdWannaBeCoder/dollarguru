@@ -4,7 +4,8 @@ python -m dollarguru.entrypoints.refdata load                    # currencies, i
 python -m dollarguru.entrypoints.refdata rulesets                # store new ruleset versions
 python -m dollarguru.entrypoints.refdata activate-ruleset CA 2026 2026.1
 
-Needs DG_DATABASE_URL_OWNER. Run after `make migrate` on every deploy; both loads are idempotent.
+Needs DG_DATABASE_URL_OWNER (in prod: the dg_owner password from the SecretStore).
+Run after `make migrate` on every deploy; both loads are idempotent.
 Activate a ruleset version only after its golden tests pass (ADR-011).
 """
 
@@ -12,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
 import sys
 
 from dollarguru.contexts.platform.application import refdata
@@ -23,13 +23,14 @@ from dollarguru.contexts.tax.application import rulesets
 from dollarguru.contexts.tax.infrastructure.ruleset_store import SqlRulesetStore
 from dollarguru.db.engine import make_engine, make_session_factory
 from dollarguru.db.session import system_scope
+from dollarguru.db.settings import DatabaseSettings
 
 
 def _owner_url() -> str:
-    url = os.environ.get("DG_DATABASE_URL_OWNER")
-    if not url:
-        raise SystemExit("DG_DATABASE_URL_OWNER is not set")
-    return url
+    try:
+        return DatabaseSettings.owner_url_from_env()
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from None
 
 
 async def load_refdata(owner_url: str) -> LoadReport:

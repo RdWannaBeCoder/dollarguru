@@ -11,10 +11,11 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   -c "SET dg.auth_password = '$(secret dg_auth_password)'" \
   -c "SET dg.fx_password = '$(secret dg_fx_password)'" \
   -c "SET dg.queue_password = '$(secret dg_queue_password)'" \
+  -c "SET dg.backup_password = '$(secret dg_backup_password)'" \
   -f /docker-entrypoint-initdb.d/roles.sql.in \
   -c "CREATE DATABASE dollarguru OWNER dg_owner" \
   -c "REVOKE ALL ON DATABASE dollarguru FROM PUBLIC" \
-  -c "GRANT CONNECT ON DATABASE dollarguru TO dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue"
+  -c "GRANT CONNECT ON DATABASE dollarguru TO dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue, dg_backup"
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname dollarguru \
   -c "REVOKE CREATE ON SCHEMA public FROM PUBLIC" \
   -c "ALTER SCHEMA public OWNER TO dg_owner"

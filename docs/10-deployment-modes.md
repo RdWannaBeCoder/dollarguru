@@ -8,8 +8,8 @@ DollarGuru runs in one of two deployment modes. Both use the **same container im
 | Compute | Docker Compose on your Mac (or a Mac mini), started by launchd | **Personal profile:** one EC2 `t4g.small` running the same Compose file. **Distribution profile:** ECS Fargate (arm64) |
 | Database | PostgreSQL 17 container, `pgdata` volume | Amazon RDS for PostgreSQL 17 (Single-AZ personal, Multi-AZ distribution) |
 | Documents and raw payloads | `blobs` volume, per-file envelope encryption | S3 bucket (SSE-KMS, versioning, Block Public Access) **plus** the same per-file envelope encryption |
-| Envelope key wrapping | Vault master key held in the macOS Keychain | AWS KMS customer-managed key (`GenerateDataKey` / `Decrypt`) |
-| Secrets (Plaid, Anthropic, APNs, IMAP logins) | age-encrypted vault (`SecretStore=keychain`) | AWS Secrets Manager, encrypted with the KMS key (`SecretStore=aws`) |
+| Envelope key wrapping | `kek_v1` from the age-encrypted vault (identity in the macOS Keychain) | AWS KMS customer-managed key (`GenerateDataKey` / `Decrypt`) |
+| Secrets (Plaid, Anthropic, APNs, IMAP logins) | age-encrypted vault, decrypted into a RAM-only volume (`SecretStore=files`) | AWS Secrets Manager, encrypted with the KMS key (`SecretStore=aws`) |
 | Inbound email (ADR-022) | Forwarding addresses as plus-addresses on one household mailbox, polled over IMAP | SES email receiving on `in.<your-domain>` → S3 (KMS) → job; optional per-person IMAP routes polled the same way as local |
 | Access from the iPhone | Tailscale only, `dollarguru.<tailnet>.ts.net` | **Personal:** Tailscale on the EC2 host, same name, no inbound security-group rules. **Distribution:** ALB + AWS WAF, public HTTPS |
 | Admin access | Your Mac | AWS Systems Manager Session Manager (no SSH port) |
@@ -26,7 +26,7 @@ DollarGuru runs in one of two deployment modes. Both use the **same container im
 
 | Port | `local` | `aws` |
 |---|---|---|
-| `SecretStore` | `keychain` (macOS) / `age-tmpfs` (Linux VM) | `aws` (Secrets Manager) |
+| `SecretStore` | `files` on every local host (the identity sits in the Keychain on macOS, a TPM2 systemd credential on Linux) | `aws` (Secrets Manager) |
 | `KeyProvider` (wraps per-file data keys) | vault master key | KMS CMK |
 | `BlobStore` | filesystem volume | S3 |
 | `InboundMail` | `imap_poll` | `ses_s3` (plus `imap_poll` for per-person IMAP routes) |
@@ -38,7 +38,7 @@ DollarGuru runs in one of two deployment modes. Both use the **same container im
 
 ## 2. Local Mac mode
 
-Unchanged from ADR-021 and `02-system-architecture.md` §6: Compose project `dollarguru-prod` on your Mac, Tailscale-only, Keychain-held vault key, restic to encrypted external drives, monthly restore drill. A Mac mini at home is the same mode on different hardware.
+Unchanged from ADR-021 and `02-system-architecture.md` §6: Compose project `dollarguru-prod` on your Mac, Tailscale-only through a sidecar node, Keychain-held vault identity, restic to the internal disk plus an S3 `ca-central-1` copy (M0.6), monthly restore drill. A Mac mini at home is the same mode on different hardware.
 
 **Monthly cost (estimate):**
 
@@ -59,7 +59,7 @@ flowchart LR
     end
     subgraph AWS["AWS ca-central-1 (personal profile)"]
         subgraph VPC["VPC · public subnet, no inbound rules"]
-            EC2["EC2 t4g.small (arm64)<br/>Compose: api · agent (Guru) · mcp · worker · scheduler · caddy<br/>+ tailscaled"]
+            EC2["EC2 t4g.small (arm64)<br/>Compose: api · agent (Guru) · mcp · worker · dispatcher<br/>+ tailscale sidecar"]
         end
         subgraph Private["private subnets"]
             RDS["RDS PostgreSQL 17<br/>db.t4g.micro, encrypted (KMS)"]

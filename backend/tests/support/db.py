@@ -30,6 +30,7 @@ class Urls:
     auth: str
     fx: str
     queue: str
+    backup: str  # dg_backup: reads everything (BYPASSRLS), writes only ops_run (M0.6)
 
 
 @dataclass(frozen=True)

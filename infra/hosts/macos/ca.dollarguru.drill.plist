@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Monthly restore drill, the 1st at 04:30. Idempotent per month.
+     Installed by infra/hosts/macos/host-setup.sh into ~/Library/LaunchAgents with @REPO@ and @HOST@
+     filled in. A LaunchAgent runs in your login session, where Docker Desktop and the Keychain are.
+     launchd runs a StartCalendarInterval job that was missed during sleep once the Mac wakes. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ca.dollarguru.drill</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@REPO@/infra/scripts/drill.sh</string>
+    <string>--if-due</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOST</key><string>@HOST@</string>
+    <key>PATH</key><string>/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Day</key><integer>1</integer><key>Hour</key><integer>4</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>@LOGS@/ca.dollarguru.drill.log</string>
+  <key>StandardErrorPath</key><string>@LOGS@/ca.dollarguru.drill.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>
