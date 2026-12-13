@@ -1,0 +1,233 @@
+# INV-10: no code path can move money or place trades (docs/01-domain-model.md).
+#
+# Rule data for tools/check_money_movement.py. There is no inline suppression: the only way
+# to allow something listed here is to change this file in a reviewed PR (see CODEOWNERS).
+# Every entry carries a reason so a reviewer can tell why it is banned.
+
+# 1. Distributions that must never appear in uv.lock, directly or transitively.
+#    `name` is matched (fnmatch, case-insensitive, PEP 503 normalised) against lock entries.
+#    `imports` are the top-level import names, also fed to import-linter's INV-10 contract.
+[[distributions]]
+name = "stripe"
+imports = ["stripe"]
+reason = "Payment processor SDK."
+
+[[distributions]]
+name = "braintree"
+imports = ["braintree"]
+reason = "Payment processor SDK."
+
+[[distributions]]
+name = "adyen"
+imports = ["Adyen"]
+reason = "Payment processor SDK."
+
+[[distributions]]
+name = "squareup"
+imports = ["square"]
+reason = "Payment processor SDK."
+
+[[distributions]]
+name = "paypal*"
+imports = ["paypalrestsdk", "paypalcheckoutsdk", "paypalserversdk"]
+reason = "Payment processor SDKs."
+
+[[distributions]]
+name = "dwollav2"
+imports = ["dwollav2"]
+reason = "ACH money-movement SDK."
+
+[[distributions]]
+name = "moov*"
+imports = ["moov"]
+reason = "Money-movement platform SDK."
+
+[[distributions]]
+name = "modern-treasury*"
+imports = ["modern_treasury"]
+reason = "Payment operations SDK."
+
+[[distributions]]
+name = "increase"
+imports = ["increase"]
+reason = "Banking and payments API SDK."
+
+[[distributions]]
+name = "alpaca*"
+imports = ["alpaca", "alpaca_trade_api"]
+reason = "Brokerage trading SDK."
+
+[[distributions]]
+name = "ib-insync"
+imports = ["ib_insync"]
+reason = "Interactive Brokers trading SDK."
+
+[[distributions]]
+name = "ib-async"
+imports = ["ib_async"]
+reason = "Interactive Brokers trading SDK."
+
+[[distributions]]
+name = "ibapi"
+imports = ["ibapi"]
+reason = "Interactive Brokers trading SDK."
+
+[[distributions]]
+name = "robin-stocks"
+imports = ["robin_stocks"]
+reason = "Brokerage trading SDK."
+
+[[distributions]]
+name = "wealthsimple*"
+imports = ["wsimple", "wealthsimple"]
+reason = "Unofficial Wealthsimple Trade wrappers that can place orders."
+
+[[distributions]]
+name = "questrade*"
+imports = ["questrade", "questrade_api", "qtrade"]
+reason = "Questrade wrappers expose order placement. Read access is built in-house with read-only scopes."
+
+[[distributions]]
+name = "ccxt"
+imports = ["ccxt"]
+reason = "Crypto exchange trading SDK."
+
+[[distributions]]
+name = "python-binance"
+imports = ["binance"]
+reason = "Crypto exchange trading SDK."
+
+[[distributions]]
+name = "coinbase*"
+imports = ["coinbase"]
+reason = "Crypto exchange trading SDK."
+
+[[distributions]]
+name = "*interac*"
+imports = ["interac"]
+reason = "Interac e-Transfer wrappers."
+
+# 2. Module paths that must never be imported, even from allowed packages. Plaid's SDK is
+#    needed for read-only data but also ships money-movement endpoints, which import-linter
+#    cannot forbid because it only bans root-level external packages. fnmatch patterns.
+[[modules]]
+pattern = "plaid.model.transfer*"
+reason = "Plaid Transfer moves money."
+
+[[modules]]
+pattern = "plaid.model.bank_transfer*"
+reason = "Plaid Bank Transfers move money."
+
+[[modules]]
+pattern = "plaid.model.payment_initiation*"
+reason = "Plaid Payment Initiation moves money."
+
+[[modules]]
+pattern = "plaid.model.wallet*"
+reason = "Plaid Wallet holds and pays out funds."
+
+[[modules]]
+pattern = "plaid.model.signal*"
+reason = "Plaid Signal scores ACH payment risk; only useful when moving money."
+
+[[modules]]
+pattern = "plaid.model.processor_*"
+reason = "Processor tokens hand account access to payment processors."
+
+[[modules]]
+pattern = "plaid.model.auth_*"
+reason = "Plaid Auth returns account and transit numbers for setting up payments (decided 2026-12-12)."
+
+# 3. Attribute or function names that must never be referenced. Plaid's PlaidApi exposes
+#    every endpoint as a method on one class, so the method names are the reliable signal.
+# Our own ledger legitimately talks about "transfers" between the household's own accounts
+# (engines/transfers.py nets them out), so these patterns target Plaid's money-movement
+# endpoint names precisely instead of banning the word "transfer".
+[[names]]
+pattern = "transfer_create"
+reason = "Plaid Transfer: creates a transfer."
+
+[[names]]
+pattern = "transfer_*_create"
+reason = "Plaid Transfer: authorization, recurring, intent, refund, originator creation."
+
+[[names]]
+pattern = "transfer_ledger_*"
+reason = "Plaid Transfer ledger deposits, withdrawals and distributions."
+
+[[names]]
+pattern = "bank_transfer_*"
+reason = "Plaid Bank Transfer endpoints."
+
+[[names]]
+pattern = "payment_initiation_*"
+reason = "Plaid Payment Initiation endpoints."
+
+[[names]]
+pattern = "wallet_*"
+reason = "Plaid Wallet endpoints."
+
+[[names]]
+pattern = "signal_evaluate"
+reason = "Plaid Signal endpoint."
+
+[[names]]
+pattern = "signal_*_report"
+reason = "Plaid Signal reporting endpoints."
+
+[[names]]
+pattern = "processor_*token*"
+reason = "Plaid processor token endpoints."
+
+[[names]]
+pattern = "auth_get"
+reason = "Plaid Auth (account and transit numbers)."
+
+[[names]]
+pattern = "place_order"
+reason = "Order placement."
+
+[[names]]
+pattern = "submit_order"
+reason = "Order placement."
+
+[[names]]
+pattern = "create_order"
+reason = "Order placement."
+
+[[names]]
+pattern = "execute_trade"
+reason = "Trade execution."
+
+[[names]]
+pattern = "create_payment"
+reason = "Payment creation."
+
+[[names]]
+pattern = "send_payment"
+reason = "Payment creation."
+
+[[names]]
+pattern = "initiate_transfer"
+reason = "Money movement."
+
+[[names]]
+pattern = "pay_bill"
+reason = "Bill payment."
+
+# 4. Plaid products that must never be requested at Link or as consented products.
+[[plaid_products]]
+name = "transfer"
+reason = "Moves money."
+
+[[plaid_products]]
+name = "payment_initiation"
+reason = "Moves money."
+
+[[plaid_products]]
+name = "signal"
+reason = "Payment risk scoring; only useful when moving money."
+
+[[plaid_products]]
+name = "auth"
+reason = "Account and transit numbers for setting up payments (decided 2026-12-12)."

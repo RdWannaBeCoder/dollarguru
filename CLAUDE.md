@@ -23,11 +23,13 @@ You are building **DollarGuru**, an AI-powered personal CFO for Canadian househo
 ## Reverse engineering
 Follow `docs/08-reverse-engineering-playbook.md`. REA runs in a separate session outside this repo. Only the resulting `docs/re/<target>.md` behaviour spec comes into the repo. Never copy third-party code or text.
 
-## Commands (to be created in M0.1)
-- `make dev`: compose up (dev profile) + seed Rivera
+## Commands
+- `make setup` / `make check` (lint + type + arch + test, same as CI) / `make fmt`
+- `make arch`: import-linter layering contracts + INV-10 money-movement check. After adding a context, run `make contracts`.
+- `make dev`: compose up (dev profile) + seed Rivera (M0.3)
 - `make test` / `make test-golden` / `make evals`
-- `make openapi`: regenerate and diff the contract
-- `make migrate`: run Alembic migrations
+- `make openapi`: regenerate and diff the contract (M0.3/M0.4)
+- `make migrate`: run Alembic migrations (M0.3)
 - `infra/scripts/deploy.sh`: production deploy over Tailscale (only when asked)
 
 ## Style
