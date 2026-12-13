@@ -14,7 +14,8 @@ from dollarguru.core.clock import (
     epoch_millis,
 )
 from dollarguru.core.errors import NaiveDatetimeError
-from dollarguru.core.ids import SeededIdGenerator, SystemIdGenerator
+from dollarguru.core.ids import SystemIdGenerator
+from support.ids import SeededIdGenerator
 
 # 03:30 UTC on Dec 12 is still Dec 11 in Toronto.
 LATE_EVENING = datetime(2026, 12, 12, 3, 30, tzinfo=UTC)
