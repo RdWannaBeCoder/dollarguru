@@ -1,0 +1,45 @@
+# Real Canadian institutions (docs/specs/M0.5.md §4.5, FR-010). Routing is OUR ordered adapter
+# preference (ADR-006, Module 16): changing a provider for an institution is an edit here plus
+# `refdata load`, never a code change. Names and websites only: no logos or brand assets.
+# Plaid institution ids are looked up from Plaid in M1.3, not guessed here.
+#
+# Adapters: plaid, flinks, snaptrade, questrade, wealthsimple, financekit, file, email.
+# `wallet` is a per-person connection (ADR-022), never an institution route.
+institutions:
+  # ── the household's institutions (docs/00 "Household setup")
+  - {key: scotiabank, name: Scotiabank, kind: bank, website: https://www.scotiabank.com, routing: [plaid, file, email]}
+  - {key: tangerine, name: Tangerine, kind: bank, website: https://www.tangerine.ca, routing: [plaid, file, email],
+     meta: {note: "Separate login and Plaid Item from Scotiabank"}}
+  - {key: rbc, name: RBC Royal Bank, kind: bank, website: https://www.rbcroyalbank.com, routing: [plaid, file, email],
+     meta: {file_first_class: true, note: "Plaid breakage history; file fallback built first (M1.2)"}}
+  - {key: sun_life, name: Sun Life, kind: insurer, website: https://www.sunlife.ca, routing: [file],
+     meta: {plaid: to_confirm_m1_3, note: "Group RRSP/DPSP; becomes [plaid, file] if the Plaid listing works (M1.3)"}}
+  # ── other major Canadian banks, for later households
+  - {key: td, name: TD Canada Trust, kind: bank, website: https://www.td.com, routing: [plaid, file, email]}
+  - {key: bmo, name: BMO Bank of Montreal, kind: bank, website: https://www.bmo.com, routing: [plaid, file, email]}
+  - {key: cibc, name: CIBC, kind: bank, website: https://www.cibc.com, routing: [plaid, file, email]}
+  - {key: national_bank, name: National Bank of Canada, kind: bank, website: https://www.nbc.ca, routing: [plaid, file]}
+  - {key: desjardins, name: Desjardins, kind: credit_union, website: https://www.desjardins.com, routing: [plaid, file]}
+  - {key: simplii, name: Simplii Financial, kind: bank, website: https://www.simplii.com, routing: [plaid, file]}
+  - {key: eq_bank, name: EQ Bank, kind: bank, website: https://www.eqbank.ca, routing: [plaid, file]}
+  - {key: pc_financial, name: PC Financial, kind: bank, website: https://www.pcfinancial.ca, routing: [plaid, file]}
+  - {key: atb, name: ATB Financial, kind: bank, website: https://www.atb.com, routing: [plaid, file]}
+  - {key: laurentian, name: Laurentian Bank, kind: bank, website: https://www.laurentianbank.ca, routing: [plaid, file]}
+  - {key: meridian, name: Meridian Credit Union, kind: credit_union, website: https://www.meridiancu.ca, routing: [plaid, file]}
+  - {key: vancity, name: Vancity, kind: credit_union, website: https://www.vancity.com, routing: [plaid, file]}
+  - {key: alterna, name: Alterna Savings, kind: credit_union, website: https://www.alterna.ca, routing: [plaid, file]}
+  - {key: amex_canada, name: American Express Canada, kind: bank, website: https://www.americanexpress.com/en-ca/, routing: [plaid, file]}
+  - {key: rogers_bank, name: Rogers Bank, kind: bank, website: https://www.rogersbank.com, routing: [plaid, file]}
+  - {key: triangle, name: Canadian Tire Bank (Triangle), kind: bank, website: https://www.ctfs.com, routing: [plaid, file]}
+  - {key: koho, name: KOHO, kind: bank, website: https://www.koho.ca, routing: [file]}
+  # ── brokerages and investment platforms (Phase 2)
+  - {key: wealthsimple, name: Wealthsimple, kind: brokerage, website: https://www.wealthsimple.com, routing: [wealthsimple, snaptrade, file]}
+  - {key: questrade, name: Questrade, kind: brokerage, website: https://www.questrade.com, routing: [questrade, snaptrade, file]}
+  - {key: qtrade, name: Qtrade Direct Investing, kind: brokerage, website: https://www.qtrade.ca, routing: [snaptrade, file]}
+  - {key: interactive_brokers_ca, name: Interactive Brokers Canada, kind: brokerage, website: https://www.interactivebrokers.ca, routing: [snaptrade, file]}
+  # ── insurers and group-plan record keepers
+  - {key: manulife, name: Manulife, kind: insurer, website: https://www.manulife.ca, routing: [file]}
+  - {key: canada_life, name: Canada Life, kind: insurer, website: https://www.canadalife.com, routing: [file]}
+  - {key: desjardins_insurance, name: Desjardins Insurance, kind: insurer, website: https://www.desjardins.com, routing: [file]}
+  # ── government
+  - {key: cra, name: Canada Revenue Agency, kind: government, website: https://www.canada.ca/en/revenue-agency.html, routing: []}

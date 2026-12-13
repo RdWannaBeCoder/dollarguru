@@ -1,0 +1,75 @@
+# Registered-plan dollar limits for 2026. Every value cites a CRA page (CLAUDE.md #8).
+sources:
+  cra_limits:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html
+    title: "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and the YAMPE (modified 2026-12-01)"
+    retrieved: 2026-12-13
+  cra_rrsp_deduction:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/rrsps-related-plans/contributing-a-rrsp-prpp/contributions-affect-your-rrsp-prpp-deduction-limit.html
+    title: "How contributions affect your RRSP deduction limit (modified 2026-11-17)"
+    retrieved: 2026-12-13
+  cra_rrsp_excess:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/rrsps-related-plans/contributing-a-rrsp-prpp/what-happens-you-over-your-rrsp-prpp-deduction-limit.html
+    title: "What happens if you go over your RRSP deduction limit (modified 2026-11-17)"
+    retrieved: 2026-12-13
+  cra_fhsa_participating:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account/contributing-your-fhsa.html
+    title: "Participating in your FHSAs (modified 2026-09-17)"
+    retrieved: 2026-12-13
+  cra_fhsa_definitions:
+    url: https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account/definitions.html
+    title: "Definitions for FHSAs (modified 2026-02-05)"
+    retrieved: 2026-12-13
+
+tfsa:
+  annual_limit: {value: "7000.00", unit: cad, source: cra_limits}
+  # Every year's TFSA dollar limit since the TFSA began in 2009, so cumulative room can be
+  # computed for someone eligible since then ($109,000 for 2026).
+  annual_limit_history:
+    unit: cad_by_year
+    source: cra_limits
+    value:
+      2009: "5000.00"
+      2010: "5000.00"
+      2011: "5000.00"
+      2012: "5000.00"
+      2013: "5500.00"
+      2014: "5500.00"
+      2015: "10000.00"
+      2016: "5500.00"
+      2017: "5500.00"
+      2018: "5500.00"
+      2019: "6000.00"
+      2020: "6000.00"
+      2021: "6000.00"
+      2022: "6000.00"
+      2023: "6500.00"
+      2024: "7000.00"
+      2025: "7000.00"
+      2026: "7000.00"
+
+rrsp:
+  dollar_limit: {value: "33810.00", unit: cad, source: cra_limits}
+  earned_income_rate:
+    value: "0.18"
+    unit: rate
+    source: cra_rrsp_deduction
+    note: Deduction limit adds the lesser of 18% of the previous year's earned income and the dollar limit.
+  excess_allowance: {value: "2000.00", unit: cad, source: cra_rrsp_excess}
+  excess_tax_rate_per_month: {value: "0.01", unit: rate, source: cra_rrsp_excess}
+
+fhsa:
+  annual_limit: {value: "8000.00", unit: cad, source: cra_fhsa_participating}
+  lifetime_limit: {value: "40000.00", unit: cad, source: cra_fhsa_participating}
+  carryforward_max: {value: "8000.00", unit: cad, source: cra_fhsa_participating}
+  max_participation_years:
+    value: 15
+    unit: years
+    source: cra_fhsa_definitions
+    note: Also ends at the end of the year you turn 71 or the year after the first qualifying withdrawal.
+
+pension:
+  dpsp_limit: {value: "17695.00", unit: cad, source: cra_limits}
+  money_purchase_limit: {value: "35390.00", unit: cad, source: cra_limits}
+  ympe: {value: "74600.00", unit: cad, source: cra_limits}
+  yampe: {value: "85000.00", unit: cad, source: cra_limits}

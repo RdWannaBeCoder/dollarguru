@@ -7,8 +7,8 @@
 #
 # EVERYTHING HERE IS FICTIONAL. People, institutions, merchants, securities,
 # addresses and amounts are invented. No real credentials, account numbers or
-# financial data. Institutions are fixture-only and are NOT the real-bank list
-# that seed/institutions.yaml will hold (M0.5).
+# financial data. Institutions and merchants here are fixture-only and are NOT
+# the real-bank list in backend/src/dollarguru/refdata/ (M0.5).
 #
 # Conventions
 #   • Money is a decimal string in CAD ("8420.00"). Negative = money out of the
@@ -45,12 +45,12 @@ meta:
     reconciled to the ledger. From Dec 6 the cash and card ledgers reconcile to
     the balance observations.
 
-# ───────────── platform (system rows, household_id NULL) ─────────────
+# ───────────── platform (fixture-only reference rows) ─────────────
+# Currencies, the category taxonomy and the real institutions/merchants are SYSTEM reference
+# data (backend/src/dollarguru/refdata/*.yaml, loaded by `refdata load`, M0.5). Transactions
+# below use system category keys. Only the fictional institutions and merchants live here;
+# the loader inserts them with fixture ids and `fixture_` keys, never as system rows.
 platform:
-  currencies:
-    - {code: CAD, minor_units: 2}
-    - {code: USD, minor_units: 2}
-
   institutions:   # fixture-only; fictional
     - {key: northbank,      name: Northbank,               country: CA, kind: bank,          routing: [flinks, file]}
     - {key: lakeshore_cu,   name: Lakeshore Credit Union,  country: CA, kind: credit_union,  routing: [plaid, file]}
@@ -59,44 +59,6 @@ platform:
     - {key: harbour_trust,  name: Harbour Trust,           country: CA, kind: bank,          routing: [file]}
     - {key: cedar_mortgage, name: Cedar Mortgage,          country: CA, kind: lender,        routing: [plaid, file]}
     - {key: rideau_auto,    name: Rideau Auto Finance,     country: CA, kind: lender,        routing: [file]}
-    - {key: cra,            name: Canada Revenue Agency,   country: CA, kind: government,    routing: []}
-
-  # Minimal category set this fixture uses. Maps onto the system taxonomy in
-  # seed/categories.yaml once M0.5 lands. `grp` is the category_group enum.
-  # Spending = splits in groups essential + discretionary (see expectations).
-  categories:
-    - {key: salary,              name: Salary,                    grp: income}
-    - {key: business_income,     name: Self-employment income,    grp: income}
-    - {key: rental_income,       name: Rental income,             grp: income,        tax_hint: T776.8141}
-    - {key: benefits,            name: Government benefits,       grp: income}
-    - {key: groceries,           name: Groceries,                 grp: essential}
-    - {key: dining,              name: Dining out,                grp: discretionary}
-    - {key: utilities,           name: Utilities,                 grp: essential}
-    - {key: phone_internet,      name: Phone & internet,          grp: essential}
-    - {key: insurance,           name: Insurance,                 grp: essential}
-    - {key: childcare,           name: Childcare,                 grp: essential,     tax_hint: CA.childcare}
-    - {key: kids_activities,     name: Kids' activities,          grp: discretionary}
-    - {key: medical,             name: Medical & dental,          grp: essential,     tax_hint: CA.medical_expenses}
-    - {key: personal_care,       name: Personal care & pharmacy,  grp: essential}
-    - {key: health_fitness,      name: Health & Fitness,          grp: discretionary}
-    - {key: fuel,                name: Fuel,                      grp: essential}
-    - {key: auto_maintenance,    name: Auto maintenance,          grp: essential}
-    - {key: clothing,            name: Clothing,                  grp: discretionary}
-    - {key: home_goods,          name: Home & garden,             grp: discretionary}
-    - {key: gifts,               name: Gifts,                     grp: discretionary}
-    - {key: donations,           name: Charitable donations,      grp: discretionary, tax_hint: CA.charitable_donations}
-    - {key: entertainment,       name: Entertainment,             grp: discretionary}
-    - {key: subscriptions,       name: Subscriptions,             grp: discretionary}
-    - {key: travel,              name: Travel,                    grp: discretionary}
-    - {key: property_tax,        name: Property tax,              grp: essential,     tax_hint: T776.9180}
-    - {key: condo_fees,          name: Condo fees,                grp: essential,     tax_hint: T776.9281}
-    - {key: mortgage_interest,   name: Mortgage interest,         grp: essential,     tax_hint: T776.8710}
-    - {key: loan_interest,       name: Loan & card interest,      grp: essential}
-    - {key: mortgage_principal,  name: Mortgage principal,        grp: debt}
-    - {key: loan_principal,      name: Loan principal,            grp: debt}
-    - {key: tax_instalment,      name: Tax instalments,           grp: transfer}
-    - {key: transfer,            name: Transfer,                  grp: transfer}
-    - {key: uncategorized,       name: Uncategorized,             grp: discretionary}
 
   merchants:      # fictional; aliases are the raw descriptors used below
     - {key: northbank_payroll, canonical_name: Northbank Payroll,      aliases: ["NORTHBANK PAYROLL DEP"],                default_category: salary}

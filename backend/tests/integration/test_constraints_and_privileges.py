@@ -110,7 +110,14 @@ class TestRoles:
             rows = conn.execute(
                 "SELECT rolname, rolbypassrls, rolsuper FROM pg_roles WHERE rolname LIKE 'dg\\_%'"
             ).fetchall()
-        assert {r[0] for r in rows} == {"dg_owner", "dg_app", "dg_dispatcher", "dg_auth"}
+        assert {r[0] for r in rows} == {
+            "dg_owner",
+            "dg_app",
+            "dg_dispatcher",
+            "dg_auth",
+            "dg_fx",
+            "dg_queue",
+        }
         assert not any(bypass or superuser for _, bypass, superuser in rows)
 
     def test_dispatcher_sees_only_the_outbox(self, urls: Urls, households: Households) -> None:

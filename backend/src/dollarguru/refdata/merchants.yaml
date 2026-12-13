@@ -1,0 +1,167 @@
+# System merchants (docs/specs/M0.5.md §4.5): common Canadian and Ontario merchants with a
+# default system category (step 3 of the categorization order, docs/02 §5.2) and whether they
+# bill subscriptions. Written by us from general knowledge; aliases are OUR descriptor patterns
+# (upper-case substrings a bank descriptor is likely to contain), not copied from any list.
+# The rest come from the household's own corrections (M1.8).
+#
+# Fields: key, name, aliases, category (system key), mcc (optional, ISO 18245 merchant category
+# code where well known), subscription (default false), country (default CA; omit for global).
+merchants:
+  # ── groceries (MCC 5411)
+  - {key: loblaws, name: Loblaws, aliases: ["LOBLAWS"], category: groceries, mcc: "5411"}
+  - {key: no_frills, name: No Frills, aliases: ["NO FRILLS", "NOFRILLS"], category: groceries, mcc: "5411"}
+  - {key: real_canadian_superstore, name: Real Canadian Superstore, aliases: ["SUPERSTORE", "RCSS"], category: groceries, mcc: "5411"}
+  - {key: zehrs, name: Zehrs, aliases: ["ZEHRS"], category: groceries, mcc: "5411"}
+  - {key: fortinos, name: Fortinos, aliases: ["FORTINOS"], category: groceries, mcc: "5411"}
+  - {key: valu_mart, name: Your Independent Grocer, aliases: ["YOUR INDEPENDENT GROCER", "VALU-MART", "VALUMART"], category: groceries, mcc: "5411"}
+  - {key: metro, name: Metro, aliases: ["METRO ONTARIO", "METRO 0", "METRO #"], category: groceries, mcc: "5411"}
+  - {key: food_basics, name: Food Basics, aliases: ["FOOD BASICS"], category: groceries, mcc: "5411"}
+  - {key: sobeys, name: Sobeys, aliases: ["SOBEYS"], category: groceries, mcc: "5411"}
+  - {key: freshco, name: FreshCo, aliases: ["FRESHCO"], category: groceries, mcc: "5411"}
+  - {key: farm_boy, name: Farm Boy, aliases: ["FARM BOY"], category: groceries, mcc: "5411"}
+  - {key: longos, name: Longo's, aliases: ["LONGOS", "LONGO'S"], category: groceries, mcc: "5411"}
+  - {key: t_and_t, name: T&T Supermarket, aliases: ["T&T SUPERMARKET", "T & T SUPERMARKET"], category: groceries, mcc: "5411"}
+  - {key: walmart, name: Walmart, aliases: ["WALMART", "WAL-MART"], category: groceries, mcc: "5411"}
+  - {key: costco, name: Costco, aliases: ["COSTCO WHOLESALE", "COSTCO"], category: groceries, mcc: "5300"}
+  - {key: voila, name: Voilà by Sobeys, aliases: ["VOILA"], category: groceries, mcc: "5411"}
+  - {key: instacart, name: Instacart, aliases: ["INSTACART"], category: groceries, mcc: "5411"}
+  # ── coffee and quick service (5814)
+  - {key: tim_hortons, name: Tim Hortons, aliases: ["TIM HORTONS", "TIMHORTONS"], category: coffee, mcc: "5814"}
+  - {key: starbucks, name: Starbucks, aliases: ["STARBUCKS"], category: coffee, mcc: "5814"}
+  - {key: second_cup, name: Second Cup, aliases: ["SECOND CUP"], category: coffee, mcc: "5814"}
+  - {key: mcdonalds, name: McDonald's, aliases: ["MCDONALD'S", "MCDONALDS"], category: dining, mcc: "5814"}
+  - {key: a_and_w, name: A&W, aliases: ["A&W", "A & W RESTAURANT"], category: dining, mcc: "5814"}
+  - {key: subway, name: Subway, aliases: ["SUBWAY"], category: dining, mcc: "5814"}
+  - {key: harveys, name: Harvey's, aliases: ["HARVEY'S", "HARVEYS"], category: dining, mcc: "5814"}
+  - {key: mary_browns, name: Mary Brown's, aliases: ["MARY BROWN'S", "MARY BROWNS"], category: dining, mcc: "5814"}
+  - {key: pizza_pizza, name: Pizza Pizza, aliases: ["PIZZA PIZZA"], category: dining, mcc: "5814"}
+  - {key: dominos, name: Domino's Pizza, aliases: ["DOMINO'S", "DOMINOS"], category: dining, mcc: "5814"}
+  - {key: swiss_chalet, name: Swiss Chalet, aliases: ["SWISS CHALET"], category: dining, mcc: "5812"}
+  - {key: boston_pizza, name: Boston Pizza, aliases: ["BOSTON PIZZA"], category: dining, mcc: "5812"}
+  - {key: the_keg, name: The Keg, aliases: ["THE KEG", "KEG STEAKHOUSE"], category: dining, mcc: "5812"}
+  - {key: east_side_marios, name: East Side Mario's, aliases: ["EAST SIDE MARIO"], category: dining, mcc: "5812"}
+  - {key: uber_eats, name: Uber Eats, aliases: ["UBER EATS", "UBER* EATS", "UBEREATS"], category: dining, mcc: "5812"}
+  - {key: doordash, name: DoorDash, aliases: ["DOORDASH"], category: dining, mcc: "5812"}
+  - {key: skip, name: SkipTheDishes, aliases: ["SKIPTHEDISHES", "SKIP THE DISHES"], category: dining, mcc: "5812"}
+  # ── alcohol
+  - {key: lcbo, name: LCBO, aliases: ["LCBO"], category: alcohol, mcc: "5921"}
+  - {key: beer_store, name: The Beer Store, aliases: ["THE BEER STORE", "BEER STORE"], category: alcohol, mcc: "5921"}
+  # ── pharmacy and personal care (5912)
+  - {key: shoppers_drug_mart, name: Shoppers Drug Mart, aliases: ["SHOPPERS DRUG MART", "SHOPPERS DRUG"], category: personal_care, mcc: "5912"}
+  - {key: rexall, name: Rexall, aliases: ["REXALL"], category: personal_care, mcc: "5912"}
+  - {key: london_drugs, name: London Drugs, aliases: ["LONDON DRUGS"], category: personal_care, mcc: "5912"}
+  - {key: jean_coutu, name: Jean Coutu, aliases: ["JEAN COUTU"], category: personal_care, mcc: "5912"}
+  - {key: sephora, name: Sephora, aliases: ["SEPHORA"], category: personal_care, mcc: "5977"}
+  # ── fuel (5541/5542)
+  - {key: petro_canada, name: Petro-Canada, aliases: ["PETRO-CANADA", "PETRO CANADA", "PETROCAN"], category: fuel, mcc: "5541"}
+  - {key: esso, name: Esso, aliases: ["ESSO"], category: fuel, mcc: "5541"}
+  - {key: shell, name: Shell, aliases: ["SHELL C", "SHELL EASYPAY", "SHELL #", "SHELL OIL"], category: fuel, mcc: "5541"}
+  - {key: ultramar, name: Ultramar, aliases: ["ULTRAMAR"], category: fuel, mcc: "5541"}
+  - {key: pioneer, name: Pioneer, aliases: ["PIONEER STN", "PIONEER #"], category: fuel, mcc: "5541"}
+  - {key: canadian_tire_gas, name: Canadian Tire Gas+, aliases: ["CANADIAN TIRE GAS", "CT GAS BAR"], category: fuel, mcc: "5541"}
+  - {key: costco_gas, name: Costco Gas, aliases: ["COSTCO GAS"], category: fuel, mcc: "5542"}
+  - {key: circle_k, name: Circle K, aliases: ["CIRCLE K"], category: fuel, mcc: "5541"}
+  # ── transport
+  - {key: presto, name: PRESTO, aliases: ["PRESTO"], category: transit, mcc: "4111"}
+  - {key: ttc, name: TTC, aliases: ["TTC"], category: transit, mcc: "4111"}
+  - {key: oc_transpo, name: OC Transpo, aliases: ["OC TRANSPO"], category: transit, mcc: "4111"}
+  - {key: go_transit, name: GO Transit, aliases: ["GO TRANSIT", "METROLINX"], category: transit, mcc: "4111"}
+  - {key: via_rail, name: VIA Rail, aliases: ["VIA RAIL"], category: travel, mcc: "4112"}
+  - {key: uber, name: Uber, aliases: ["UBER TRIP", "UBER* TRIP", "UBER CANADA"], category: ride_hailing, mcc: "4121"}
+  - {key: lyft, name: Lyft, aliases: ["LYFT"], category: ride_hailing, mcc: "4121"}
+  - {key: etr_407, name: 407 ETR, aliases: ["407 ETR", "407ETR"], category: parking_tolls, mcc: "4784"}
+  - {key: green_p, name: Green P Parking, aliases: ["GREEN P", "TORONTO PARKING AUTH"], category: parking_tolls, mcc: "7523"}
+  - {key: impark, name: Impark, aliases: ["IMPARK"], category: parking_tolls, mcc: "7523"}
+  - {key: serviceontario, name: ServiceOntario, aliases: ["SERVICEONTARIO", "SERVICE ONTARIO"], category: auto_licensing, mcc: "9399"}
+  - {key: canadian_tire, name: Canadian Tire, aliases: ["CANADIAN TIRE"], category: home_goods, mcc: "5531"}
+  - {key: mr_lube, name: Mr. Lube, aliases: ["MR LUBE", "MR. LUBE"], category: auto_maintenance, mcc: "7538"}
+  - {key: kal_tire, name: Kal Tire, aliases: ["KAL TIRE"], category: auto_maintenance, mcc: "7538"}
+  # ── telecom and internet (4814 / 4899)
+  - {key: rogers, name: Rogers, aliases: ["ROGERS"], category: phone_internet, mcc: "4814"}
+  - {key: bell, name: Bell, aliases: ["BELL CANADA", "BELL MOBILITY", "BELL MTS"], category: phone_internet, mcc: "4814"}
+  - {key: telus, name: TELUS, aliases: ["TELUS"], category: phone_internet, mcc: "4814"}
+  - {key: fido, name: Fido, aliases: ["FIDO"], category: phone_internet, mcc: "4814"}
+  - {key: virgin_plus, name: Virgin Plus, aliases: ["VIRGIN PLUS", "VIRGIN MOBILE"], category: phone_internet, mcc: "4814"}
+  - {key: koodo, name: Koodo, aliases: ["KOODO"], category: phone_internet, mcc: "4814"}
+  - {key: freedom_mobile, name: Freedom Mobile, aliases: ["FREEDOM MOBILE"], category: phone_internet, mcc: "4814"}
+  - {key: public_mobile, name: Public Mobile, aliases: ["PUBLIC MOBILE"], category: phone_internet, mcc: "4814"}
+  - {key: chatr, name: chatr, aliases: ["CHATR"], category: phone_internet, mcc: "4814"}
+  - {key: teksavvy, name: TekSavvy, aliases: ["TEKSAVVY"], category: phone_internet, mcc: "4814"}
+  - {key: videotron, name: Vidéotron, aliases: ["VIDEOTRON"], category: phone_internet, mcc: "4814"}
+  # ── Ontario utilities (4900)
+  - {key: hydro_one, name: Hydro One, aliases: ["HYDRO ONE"], category: utilities, mcc: "4900"}
+  - {key: toronto_hydro, name: Toronto Hydro, aliases: ["TORONTO HYDRO"], category: utilities, mcc: "4900"}
+  - {key: hydro_ottawa, name: Hydro Ottawa, aliases: ["HYDRO OTTAWA"], category: utilities, mcc: "4900"}
+  - {key: alectra, name: Alectra Utilities, aliases: ["ALECTRA"], category: utilities, mcc: "4900"}
+  - {key: enbridge_gas, name: Enbridge Gas, aliases: ["ENBRIDGE GAS", "ENBRIDGE"], category: utilities, mcc: "4900"}
+  - {key: reliance_home, name: Reliance Home Comfort, aliases: ["RELIANCE HOME COMFORT", "RELIANCE COMFORT"], category: utilities, mcc: "4900"}
+  - {key: enercare, name: Enercare, aliases: ["ENERCARE"], category: utilities, mcc: "4900"}
+  # ── streaming and software subscriptions (4899 / 5815-5818)
+  - {key: netflix, name: Netflix, aliases: ["NETFLIX"], category: subscriptions, mcc: "4899", subscription: true, country: null}
+  - {key: spotify, name: Spotify, aliases: ["SPOTIFY"], category: subscriptions, mcc: "5815", subscription: true, country: null}
+  - {key: disney_plus, name: Disney+, aliases: ["DISNEY PLUS", "DISNEYPLUS", "DISNEY+"], category: subscriptions, mcc: "4899", subscription: true, country: null}
+  - {key: crave, name: Crave, aliases: ["CRAVE"], category: subscriptions, mcc: "4899", subscription: true}
+  - {key: prime_video, name: Amazon Prime, aliases: ["AMAZON PRIME", "PRIME VIDEO", "AMZN PRIME"], category: subscriptions, mcc: "4899", subscription: true}
+  - {key: apple_services, name: Apple Services, aliases: ["APPLE.COM/BILL", "APPLE.COM BILL"], category: subscriptions, mcc: "5818", subscription: true, country: null}
+  - {key: google_services, name: Google Services, aliases: ["GOOGLE *", "GOOGLE STORAGE", "GOOGLE ONE", "GOOGLE PLAY"], category: subscriptions, mcc: "5818", subscription: true, country: null}
+  - {key: youtube_premium, name: YouTube Premium, aliases: ["YOUTUBE PREMIUM", "YOUTUBEPREMIUM"], category: subscriptions, mcc: "5815", subscription: true, country: null}
+  - {key: microsoft, name: Microsoft, aliases: ["MICROSOFT*", "MSFT *", "XBOX"], category: subscriptions, mcc: "5818", subscription: true, country: null}
+  - {key: adobe, name: Adobe, aliases: ["ADOBE"], category: subscriptions, mcc: "5818", subscription: true, country: null}
+  - {key: dropbox, name: Dropbox, aliases: ["DROPBOX"], category: subscriptions, mcc: "5818", subscription: true, country: null}
+  - {key: audible, name: Audible, aliases: ["AUDIBLE"], category: subscriptions, mcc: "5815", subscription: true, country: null}
+  - {key: patreon, name: Patreon, aliases: ["PATREON"], category: subscriptions, mcc: "5815", subscription: true, country: null}
+  - {key: anthropic, name: Anthropic (Claude), aliases: ["ANTHROPIC", "CLAUDE.AI"], category: subscriptions, mcc: "5818", subscription: true, country: null}
+  - {key: openai, name: OpenAI, aliases: ["OPENAI", "CHATGPT"], category: subscriptions, mcc: "5818", subscription: true, country: null}
+  - {key: globe_and_mail, name: The Globe and Mail, aliases: ["GLOBE AND MAIL", "GLOBEANDMAIL"], category: subscriptions, mcc: "5994", subscription: true}
+  - {key: toronto_star, name: Toronto Star, aliases: ["TORONTO STAR"], category: subscriptions, mcc: "5994", subscription: true}
+  # ── retail
+  - {key: amazon, name: Amazon, aliases: ["AMAZON.CA", "AMZN MKTP", "AMAZON MKTPL"], category: general_merchandise, mcc: "5942"}
+  - {key: dollarama, name: Dollarama, aliases: ["DOLLARAMA"], category: general_merchandise, mcc: "5331"}
+  - {key: giant_tiger, name: Giant Tiger, aliases: ["GIANT TIGER"], category: general_merchandise, mcc: "5311"}
+  - {key: the_bay, name: Hudson's Bay, aliases: ["HUDSON'S BAY", "HUDSONS BAY", "THE BAY"], category: clothing, mcc: "5311"}
+  - {key: winners, name: Winners, aliases: ["WINNERS"], category: clothing, mcc: "5651"}
+  - {key: marshalls, name: Marshalls, aliases: ["MARSHALLS"], category: clothing, mcc: "5651"}
+  - {key: old_navy, name: Old Navy, aliases: ["OLD NAVY"], category: clothing, mcc: "5651"}
+  - {key: uniqlo, name: Uniqlo, aliases: ["UNIQLO"], category: clothing, mcc: "5651"}
+  - {key: sport_chek, name: Sport Chek, aliases: ["SPORT CHEK"], category: clothing, mcc: "5655"}
+  - {key: marks, name: Mark's, aliases: ["MARK'S", "MARKS WORK"], category: clothing, mcc: "5651"}
+  - {key: simons, name: Simons, aliases: ["SIMONS"], category: clothing, mcc: "5311"}
+  - {key: home_depot, name: The Home Depot, aliases: ["HOME DEPOT"], category: home_goods, mcc: "5200"}
+  - {key: lowes, name: Lowe's, aliases: ["LOWE'S", "LOWES"], category: home_goods, mcc: "5200"}
+  - {key: rona, name: RONA, aliases: ["RONA"], category: home_goods, mcc: "5211"}
+  - {key: home_hardware, name: Home Hardware, aliases: ["HOME HARDWARE"], category: home_goods, mcc: "5251"}
+  - {key: ikea, name: IKEA, aliases: ["IKEA"], category: home_goods, mcc: "5712"}
+  - {key: home_sense, name: HomeSense, aliases: ["HOMESENSE"], category: home_goods, mcc: "5719"}
+  - {key: structube, name: Structube, aliases: ["STRUCTUBE"], category: home_goods, mcc: "5712"}
+  - {key: best_buy, name: Best Buy, aliases: ["BEST BUY", "BESTBUY"], category: electronics, mcc: "5732"}
+  - {key: apple_store, name: Apple Store, aliases: ["APPLE STORE"], category: electronics, mcc: "5732"}
+  - {key: staples, name: Staples, aliases: ["STAPLES"], category: books, mcc: "5943"}
+  - {key: indigo, name: Indigo, aliases: ["INDIGO", "CHAPTERS"], category: books, mcc: "5942"}
+  - {key: toys_r_us, name: "Toys\"R\"Us", aliases: ["TOYS R US", "TOYSRUS"], category: gifts, mcc: "5945"}
+  - {key: pet_valu, name: Pet Valu, aliases: ["PET VALU"], category: pets, mcc: "5995"}
+  - {key: petsmart, name: PetSmart, aliases: ["PETSMART"], category: pets, mcc: "5995"}
+  # ── fitness and entertainment
+  - {key: goodlife, name: GoodLife Fitness, aliases: ["GOODLIFE"], category: health_fitness, mcc: "7997", subscription: true}
+  - {key: planet_fitness, name: Planet Fitness, aliases: ["PLANET FITNESS"], category: health_fitness, mcc: "7997", subscription: true}
+  - {key: cineplex, name: Cineplex, aliases: ["CINEPLEX"], category: entertainment, mcc: "7832"}
+  - {key: ticketmaster, name: Ticketmaster, aliases: ["TICKETMASTER"], category: entertainment, mcc: "7922"}
+  - {key: steam, name: Steam, aliases: ["STEAM PURCHASE", "STEAMGAMES"], category: hobbies, mcc: "5816", country: null}
+  - {key: playstation, name: PlayStation Network, aliases: ["PLAYSTATION", "SONY PLAYSTATION"], category: hobbies, mcc: "5816", country: null}
+  - {key: nintendo, name: Nintendo, aliases: ["NINTENDO"], category: hobbies, mcc: "5816", country: null}
+  # ── travel
+  - {key: air_canada, name: Air Canada, aliases: ["AIR CANADA", "AIRCANADA"], category: travel, mcc: "3009"}
+  - {key: westjet, name: WestJet, aliases: ["WESTJET"], category: travel, mcc: "3180"}
+  - {key: porter, name: Porter Airlines, aliases: ["PORTER AIRLINES", "FLYPORTER"], category: travel, mcc: "4511"}
+  - {key: airbnb, name: Airbnb, aliases: ["AIRBNB"], category: travel, mcc: "7011", country: null}
+  - {key: expedia, name: Expedia, aliases: ["EXPEDIA"], category: travel, mcc: "4722", country: null}
+  - {key: booking_com, name: Booking.com, aliases: ["BOOKING.COM"], category: travel, mcc: "4722", country: null}
+  - {key: enterprise, name: Enterprise Rent-A-Car, aliases: ["ENTERPRISE RENT"], category: travel, mcc: "7512"}
+  # ── government and insurance
+  - {key: cra_payment, name: Canada Revenue Agency, aliases: ["CRA", "CANADA REVENUE", "CRA-ARC", "GOVT CANADA TAX"], category: tax_payment}
+  - {key: intact, name: Intact Insurance, aliases: ["INTACT INSURANCE", "INTACT INS"], category: insurance, mcc: "6300"}
+  - {key: aviva, name: Aviva Canada, aliases: ["AVIVA"], category: insurance, mcc: "6300"}
+  - {key: td_insurance, name: TD Insurance, aliases: ["TD INSURANCE", "TD HOME AND AUTO"], category: insurance, mcc: "6300"}
+  - {key: belairdirect, name: belairdirect, aliases: ["BELAIRDIRECT", "BELAIR DIRECT"], category: insurance, mcc: "6300"}
+  - {key: caa, name: CAA, aliases: ["CAA"], category: insurance, mcc: "8699", subscription: true}
+
+retired: []

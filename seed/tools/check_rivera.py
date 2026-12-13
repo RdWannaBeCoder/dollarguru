@@ -10,7 +10,8 @@ What it does
      cannot drift apart.
   3. With --dsn, loads the Phase 0–1 rows (household, people, accounts,
      transactions, annotations, splits, balances, …) into a database migrated
-     with `make migrate` (connect as dg_owner), then re-checks net worth in SQL.
+     with `make migrate` and loaded with the system reference data (`refdata load`;
+     connect as dg_owner), then re-checks net worth in SQL.
      Row-level security is forced, so the loader sets app.household_id (and
      app.user_id for user rows) exactly like the app does.
 
@@ -19,7 +20,8 @@ Usage
   python seed/tools/check_rivera.py --dsn postgresql://dg_owner:…@localhost/dollarguru
   python seed/tools/check_rivera.py --dsn … --variant b --no-platform   # a second household
 
-Needs PyYAML; --dsn also needs psycopg (both in the uv workspace). Uses only
+Needs PyYAML and the dollarguru package (system categories); --dsn also needs
+psycopg (all in the uv workspace). Uses only
 Decimal, never float, for money. Enum values are checked against
 docs/schema/current.sql, the schema snapshot generated from the migrations.
 """
@@ -37,6 +39,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import yaml
+
+from dollarguru.contexts.platform.application.refdata import read_files
+from dollarguru.contexts.platform.domain.refdata import reference_id
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "seed" / "rivera_household.yaml"
@@ -69,7 +74,11 @@ class Fixture:
             self.ns = uuid.uuid5(self.ns, f"variant:{variant}")
         self.accounts = {a["key"]: a for a in data["accounts"]}
         self.txns = {t["key"]: t for t in data["transactions"]}
-        self.cats = {c["key"]: c for c in data["platform"]["categories"]}
+        # Categories are the system taxonomy (refdata, M0.5), not fixture rows.
+        self.cats = {
+            r.key: {"key": r.key, "name": r.name, "grp": r.grp, "tax_hint": r.tax_hint}
+            for r in read_files()[0].categories
+        }
         self.merchants = {m["key"]: m for m in data["platform"]["merchants"]}
         self.persons = {p["key"]: p for p in data["persons"]}
         self.lp = data["later_phase"]
@@ -651,7 +660,7 @@ def build_sql(fx: Fixture, include_platform: bool = True) -> str:
         values = ", ".join(q(v) for v in row.values())
         out.append(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({values});")
 
-    cat_ids = {c["key"]: U0(fx, "category", c["key"]) for c in d["platform"]["categories"]}
+    cat_ids = {k: str(reference_id("category", k)) for k in fx.cats}
     if include_platform:
         platform_sql(fx, ins, out, cat_ids)
     load_household(fx, ins, out, hh, cat_ids)
@@ -670,13 +679,14 @@ def platform_sql(fx: Fixture, ins, out: list[str], cat_ids: dict[str, str]) -> N
     def U(section: str, key: str) -> str:
         return U0(fx, section, key)
 
-    for c in d["platform"]["currencies"]:
-        ins("currency", {"code": c["code"], "minor_units": c["minor_units"]})
+    # Currencies and categories are system reference data (`refdata load`, M0.5). Fixture
+    # institutions get `fixture_` keys so they never collide with the real-bank list.
     for i in d["platform"]["institutions"]:
         ins(
             "institution",
             {
                 "id": U("institution", i["key"]),
+                "key": f"fixture_{i['key']}",
                 "name": i["name"],
                 "country": i["country"],
                 "kind": i["kind"],
@@ -686,17 +696,6 @@ def platform_sql(fx: Fixture, ins, out: list[str], cat_ids: dict[str, str]) -> N
         out.append(
             f"UPDATE institution SET routing = {q(json.dumps(i['routing']))}::jsonb "
             f"WHERE id = '{U('institution', i['key'])}';"
-        )
-    for c in d["platform"]["categories"]:
-        ins(
-            "category",
-            {
-                "id": cat_ids[c["key"]],
-                "household_id": None,
-                "name": c["name"],
-                "grp": c["grp"],
-                "tax_hint": c.get("tax_hint"),
-            },
         )
     for m in d["platform"]["merchants"]:
         ins(
@@ -923,6 +922,11 @@ def load_postgres(
     migrated = sql_value(dsn, "SELECT to_regclass('public.alembic_version') IS NOT NULL")
     if migrated != "True":
         raise SystemExit("--dsn must point at a database migrated with `make migrate`")
+    loaded = sql_value(
+        dsn, "SELECT count(*) FROM category WHERE household_id IS NULL AND key = 'uncategorized'"
+    )
+    if loaded != "1":
+        raise SystemExit("load the system reference data first: refdata load (make dev does it)")
     hh = fx.uid("household", fx.d["household"]["key"])
     scope = f"SELECT set_config('app.household_id', '{hh}', false);"
     if sql_value(dsn, scope + f"SELECT count(*) FROM household WHERE id = '{hh}'") != "0":
@@ -962,7 +966,7 @@ def main() -> int:
     )
     ap.add_argument("--variant", help="load the household under other ids (isolation tests)")
     ap.add_argument(
-        "--no-platform", action="store_true", help="skip currencies, categories, merchants…"
+        "--no-platform", action="store_true", help="skip the fixture institutions and merchants"
     )
     ap.add_argument(
         "--skip-if-loaded", action="store_true", help="do nothing if the household exists"

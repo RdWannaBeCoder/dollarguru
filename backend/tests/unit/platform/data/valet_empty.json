@@ -1,0 +1,6 @@
+{
+  "groupDetail": {"name": "FX_RATES_DAILY", "label": "Daily exchange rates", "description": "Synthetic: a weekend range with no observations."},
+  "terms": {"url": "https://www.bankofcanada.ca/terms/"},
+  "seriesDetail": {},
+  "observations": []
+}

@@ -1,0 +1,7 @@
+# Canada (federal) ruleset for tax year 2027: PARTIAL. Holds the limits CRA has published so far;
+# deadlines are added when CRA publishes them. See ../../README.md.
+jurisdiction: CA
+tax_year: 2027
+version: "2027.0"
+effective_from: 2027-01-01
+status: partial
