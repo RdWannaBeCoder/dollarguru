@@ -20,3 +20,6 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ### Changed
 - Backend runtime moved from Python 3.13 to 3.14 (docs 02, 03, 04 updated).
+- The AI agent and orchestrator are renamed **Guru** (formerly "AI CFO" / "CFO orchestrator") in the docs, README, CLAUDE.md and PRD v2.2 (v2.1 archived).
+- Fast spend signals (ADR-022): Apple Wallet taps via the Shortcuts *Transaction* automation are primary; bank-alert email is optional and configured per person (`EmailRoute`: forwarding address by default, own-mailbox IMAP optional). `data_source` gains `wallet_tap` in `docs/schema/001_core.sql`.
+- Deployment modes (ADR-023, `docs/10-deployment-modes.md`): local Mac (default) and AWS `ca-central-1`, with monthly cost estimates; optional milestone M0.9.
