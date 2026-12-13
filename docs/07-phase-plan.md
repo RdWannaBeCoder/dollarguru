@@ -36,7 +36,7 @@
 | M0.5 | Platform data | Currency table, BoC Valet FX job, Institution seed with routing for **Scotiabank, Tangerine, RBC, Sun Life** (plus the major Canadian banks for later), Category taxonomy seed (incl. CRA T776 expense set), Merchant seed, `rulesets/ca/2026/` skeleton with TFSA/RRSP/FHSA limits and key deadlines (each cited) | FR-010, FR-020 |
 | M0.6 | Host & ops (self-hosted, portable) | Multi-arch images; Compose `dollarguru-prod` and `dollarguru-dev` projects; `infra/hosts/macos/` launchd agents (stack, nightly backup, monthly drill) and Keychain `SecretStore`; `infra/hosts/linux/` systemd equivalents; Tailscale serve on `dollarguru.<tailnet>.ts.net`; restic to an external drive; `make prod-deploy / backup / restore / drill / migrate-host`; scheduler catch-up after sleep; `docs/runbooks/host-migration.md` | ADR-012/021 |
 | M0.7 | iOS shell | Xcode project, DGKit packages, design tokens from the PRD screens, 5-tab navigation (Home, Money, Wealth, Goals, Guru), SIWA sign-in, Face ID gate, generated OpenAPI client, GRDB cache + `/sync`, TestFlight build | §6 navigation |
-| M0.8 | Web console shell | HTMX console behind passkeys: health page, jobs page, audit viewer, manual data-entry forms (generic) | — |
+| M0.8 | Web console shell | HTMX console behind passkeys (sign-in and passkey flows from M0.4): health page, jobs page, audit viewer, manual data-entry forms (generic); operator (staff) role for the ops pages, deferred from M0.4 | — |
 | M0.9 | AWS mode (optional; ADR-023) | AWS adapters behind the existing ports (`SecretStore=aws`, KMS `KeyProvider`, S3 `BlobStore`, SES `InboundMail`, S3 `BackupTarget`) with contract tests on LocalStack; OpenTofu `aws-personal` profile; `make tofu-apply / rewrap-keys / secrets-push`; switch rehearsal with Rivera data in a throwaway account. Build only when you decide to run on AWS | ADR-020/023 |
 
 **Exit test:** you sign in on your iPhone over Tailscale, see an empty household with today's USD/CAD rate, the drill job has restored a backup successfully, and a **migration rehearsal** works: the latest backup restored onto a second machine (another Mac or a throwaway Linux VM) passes the same checks.
@@ -64,7 +64,7 @@
 | M1.13 | Timeline & rule-based insights | FinancialEvent timeline, detector framework, first detectors (bill_due, price_increase, duplicate_charge, unusual_txn, budget_pace, connection_stale, balance_drift, scam_pattern rules), template narration, insight feed, APNs with notification budget & quiet hours | FR-283 (rules), Module 20 (partial), Module 26 (FR-420–422, 425) |
 | M1.14 | Basic net worth | Daily snapshot (accounts only), history chart, liquid vs illiquid | FR-190–194 |
 | M1.15 | **MCP server (read)** | Streamable HTTP in the tailnet + stdio shim; tools: accounts, transactions, spending, budgets, recurring, events, insights, net worth; consent + audit | Module 27 (pulled forward), ADR-015 |
-| M1.16 | Export & deletion | Full export, account disconnect keeping history, household delete with crypto-shred | NFR-009, NFR-012, NFR-035 |
+| M1.16 | Export & deletion | Full export, account disconnect keeping history, household delete with crypto-shred, user account deletion that also revokes the user's Sign in with Apple tokens (authorization-code exchange with the `.p8` key from `SecretStore`; App Store guideline 5.1.1(v); deferred from M0.4) | NFR-009, NFR-012, NFR-035 |
 
 **Exit test (2 weeks of real use):**
 - At least 95% of your transactions arrive within 24 h with no manual entry (fallbacks included).

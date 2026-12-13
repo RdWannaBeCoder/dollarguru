@@ -299,6 +299,7 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 5. Advice perimeter reviewed by counsel (CSA/CIRO, provincial planner title rules).
 6. Tax filing path chosen (certification vs partner) and Quebec plan.
 7. Business model decided (subscription; no data selling, per NFR-014).
+8. Sign in with Apple server-to-server notifications endpoint live (email relay changes, consent revoked, account deleted), now that public ingress exists (deferred from M0.4).
 
 ---
 
