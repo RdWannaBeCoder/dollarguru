@@ -1,6 +1,6 @@
 # CLAUDE.md — DollarGuru
 
-You are building **DollarGuru**, AI-powered personal finance intelligence for Canadian households (iOS first), with **Guru** as its AI agent (formerly "CFO orchestrator"). The product spec is `docs/prd/DollarGuru PRD v2.1.pdf`. The engineering design is `docs/00-overview.md` through `docs/10-deployment-modes.md`. **Read `docs/00-overview.md` and the milestone's section of `docs/07-phase-plan.md` before starting any task.**
+You are building **DollarGuru**, AI-powered personal finance intelligence for Canadian households (iOS first), with **Guru** as its AI agent (formerly "CFO orchestrator"). The product spec is `docs/prd/DollarGuru PRD v2.2.pdf`. The engineering design is `docs/00-overview.md` through `docs/10-deployment-modes.md`. **Read `docs/00-overview.md` and the milestone's section of `docs/07-phase-plan.md` before starting any task.**
 
 ## Working agreement
 - Work one milestone at a time (`M<phase>.<n>`). Start by writing `docs/specs/M<id>.md` (FRs covered, API changes, migrations, tests, open questions) and stop for review unless told to proceed.

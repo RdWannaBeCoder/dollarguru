@@ -1,7 +1,7 @@
 # 07 · Phase Plan: design everything, build phase by phase
 
 **Rollout scope now:** Phases 0–4 (personal use in your household). Phases 5–6 are designed (hooks exist in the domain model and architecture) but not built.
-**Who builds:** Claude Code, working from this pack and the PRD v2.1 (`docs/prd/DollarGuru PRD v2.1.pdf`).
+**Who builds:** Claude Code, working from this pack and the PRD v2.2 (`docs/prd/DollarGuru PRD v2.2.pdf`).
 **How progress is judged:** every phase ends with an **exit test you run on your own money**. A phase counts as done when it is useful in your own life, not just when its features exist.
 
 ---

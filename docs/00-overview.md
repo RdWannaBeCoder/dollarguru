@@ -1,6 +1,6 @@
 # DollarGuru · Engineering Foundations
 
-**Version 1.3 · December 13, 2026** (v1.1: household setup — Ontario, Scotiabank, Tangerine, RBC, Sun Life; v1.2: self-hosted on your Mac, host-portable, ADR-021; v1.3: per-person email routes, ADR-022; local Mac and AWS deployment modes with costs, ADR-023; the agent is named Guru). Companion to *DollarGuru PRD v2.1*.
+**Version 1.3 · December 13, 2026** (v1.1: household setup — Ontario, Scotiabank, Tangerine, RBC, Sun Life; v1.2: self-hosted on your Mac, host-portable, ADR-021; v1.3: per-person email routes, ADR-022; local Mac and AWS deployment modes with costs, ADR-023; the agent is named Guru). Companion to *DollarGuru PRD v2.2*.
 
 ## What this pack is
 
@@ -35,15 +35,14 @@ These are the engineering deliverables that sit between the PRD and the code:
 9. **A read-only MCP server ships in Phase 1**, so you can question your real data from Claude before the in-app agent exists.
 10. **REA** is used for clean-room behaviour specs on your own accounts and lawful files, never to copy code or bypass security.
 
-## Where this departs from PRD v2.1
+## Where this departs from PRD v2.2
 
-| PRD v2.1 | This pack | Reason |
+| PRD v2.2 | This pack | Reason |
 |---|---|---|
 | Section 13: buy aggregation (Flinks/Plaid/Wealthica/SnapTrade), OCR and a filing partner | Personal phase: free sources plus build; commercial providers deferred to the **Distribution Gate** (ADR-020) | Building is cheaper for one household; same interfaces later |
 | Module 27 MCP connector: "Could", Phase 5 | Phase 1, read-only | Fastest feedback loop; shares the agent tool layer |
 | Phase 4: CRA-certified filing or partner | Estimate engine + filing pack; you file via free certified software | Certification is not justifiable for one user (ADR-014) |
 | Credit score via partner | Import only until the Gate | No free bureau API |
-| Agent called the "CFO orchestrator" / "AI CFO" | **Guru** | Product moved away from the "Personal CFO" name |
 | Module 22: forwarding address per user | Per-person email routes: forwarding by default, own-mailbox IMAP optional (ADR-022) | Same requirement; IMAP option added for providers where forwarding is awkward |
 | (Engineering v1.0) Toronto cloud VM | Self-hosted on your Mac, portable to another Mac, a Mac mini or a VM | Cost and keeping financial data off the cloud (ADR-021) |
 

@@ -8,7 +8,7 @@
 | Adapters | Recorded, scrubbed fixtures per adapter; contract tests for `project()`; nightly live smoke test against your real connections (prod, read-only) reporting to healthchecks | vcrpy-style cassettes | PR (fixtures), nightly (live) |
 | API | Schema conformance, auth/permission matrix, idempotency keys, `oasdiff` breaking-change check | Schemathesis, oasdiff | PR |
 | Agent | Eval set (≈150 Qs), faithfulness = 100%, perimeter violations = 0, helpfulness rubric | Own harness + Opus grader | PR touching prompts/tools/models |
-| iOS | Snapshot tests per screen (compared with the PRD v2.1 mockups as design reference), view-model unit tests, XCUITest for sign-in, connect account, categorize, approve proposal | swift-snapshot-testing, Swift Testing, XCUITest | PR (ios workflow) |
+| iOS | Snapshot tests per screen (compared with the PRD v2.2 mockups as design reference), view-model unit tests, XCUITest for sign-in, connect account, categorize, approve proposal | swift-snapshot-testing, Swift Testing, XCUITest | PR (ios workflow) |
 | Security | `bandit`, `pip-audit`, Dependabot, secret scanning, container scan (Trivy) | GitHub Actions | PR + weekly |
 | Operations | Backup restore drill monthly; sync success rate per connection; job latency; LLM spend | Scheduled jobs + healthchecks | Alert on failure |
 

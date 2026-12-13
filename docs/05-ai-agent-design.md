@@ -1,6 +1,6 @@
 # 05 · Guru: AI Agent Design
 
-Guru is DollarGuru's AI agent: one orchestrator that answers questions, narrates insights and proposes edits. Earlier drafts and PRD v2.1 call it the "CFO orchestrator" or "AI CFO"; those names are retired.
+Guru is DollarGuru's AI agent: one orchestrator that answers questions, narrates insights and proposes edits. Earlier drafts (PRD v2.1 and before) called it the "CFO orchestrator" or "AI CFO"; those names are retired.
 
 PRD Modules 14 (agent), 15 (purchase decisions), 20 (insight feed and digest) and 27 (MCP). This builds on ADR-007 and ADR-009.
 

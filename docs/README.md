@@ -2,7 +2,8 @@
 
 | Folder / file | What it is |
 |---|---|
-| `prd/DollarGuru PRD v2.1.pdf` | Current product requirements (27 modules, 24 screen mockups). The `.html` version is the editable source render. |
+| `prd/DollarGuru PRD v2.2.pdf` | Current product requirements (27 modules, 24 screen mockups). The `.html` version is the editable source render. |
+| `archive/DollarGuru PRD v2.1.*` | Previous PRD version (agent called "AI CFO") |
 | `prd/Personal CFO PRD v1.0.pdf` | Original PRD (working title "Personal CFO") |
 | `research/Personal CFO market and PRD review.md` | Market research: competitors, feature gaps, build vs integrate |
 | `research/notes/` | The research notes behind that report |
