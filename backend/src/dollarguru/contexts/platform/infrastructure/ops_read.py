@@ -131,8 +131,9 @@ class SqlOpsReader:
             where.append("j.id < :before")
             params["before"] = flt.before_id
         # Only fixed fragments are joined; every value is a bound parameter.
-        sql = (  # noqa: S608 - fixed fragments only; values are bound
-            "SELECT j.id, j.task_name, j.queue_name, j.status::text AS status, j.attempts, "
+        # Only fixed fragments are joined into the SQL; every value is a bound parameter.
+        sql = (
+            "SELECT j.id, j.task_name, j.queue_name, j.status::text AS status, j.attempts, "  # noqa: S608
             "j.scheduled_at, e.at AS last_event_at FROM procrastinate_jobs j "
             "LEFT JOIN LATERAL (SELECT max(at) AS at FROM procrastinate_events "
             "WHERE job_id = j.id) e ON true "
@@ -209,8 +210,8 @@ class SqlAuditReader:
         if flt.before_id is not None:
             where.append("id < :before")
             params["before"] = flt.before_id
-        sql = (  # noqa: S608 - fixed fragments only; values are bound
-            "SELECT id, at, actor, action, target_kind, target_id, meta FROM audit_log "
+        sql = (
+            "SELECT id, at, actor, action, target_kind, target_id, meta FROM audit_log "  # noqa: S608
             f"WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT :limit"
         )
         rows = (await self._s.execute(text(sql), params)).all()
