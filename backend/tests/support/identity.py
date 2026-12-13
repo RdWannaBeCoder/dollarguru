@@ -31,8 +31,8 @@ from dollarguru.contexts.identity.domain.attest import (
 from dollarguru.contexts.identity.domain.tokens import refresh_client_data
 
 TEAM_ID = "TEAMID1234"
-BUNDLE_ID = "ca.dollarguru.app"
-WEB_SERVICES_ID = "ca.dollarguru.web"
+BUNDLE_ID = "app.dollarguru.ios"
+WEB_SERVICES_ID = "app.dollarguru.web"
 ORIGIN = "https://dg.test"
 RP_ID = "dg.test"
 T0 = datetime(2026, 12, 13, 15, 0, tzinfo=UTC)

@@ -249,7 +249,7 @@ docs/   (this pack)
 
 - **Contract-first OpenAPI 3.1**, generated from FastAPI and checked into the repo (`openapi.json`). The iOS client is generated with `swift-openapi-generator`. CI fails on breaking changes (`oasdiff`).
 - REST resources follow the contexts: `/accounts`, `/transactions`, `/budgets`, `/recurring`, `/goals`, `/holdings`, `/fixed-income`, `/properties`, `/liabilities`, `/networth`, `/forecast`, `/insights`, `/events`, `/tax/{year}/…`, `/documents`, `/connections`, `/chat` (SSE).
-- **Sync for the app**: `GET /sync?since=<cursor>` returns changed rows per entity type (cursor = Postgres `xid8` / monotonic `updated_seq`). The app keeps a GRDB cache for instant launch and offline reads (NFR-020, NFR-023).
+- **Sync for the app** (M0.7): `GET /v1/sync?since=<cursor>` returns changed rows per entity type plus deleted keys. Triggers append keys to an append-only `sync_change` log stamped with the writing transaction's `xid8`; a read takes changes below `pg_snapshot_xmin(pg_current_snapshot())`, so a transaction that commits late is never skipped (a plain sequence cursor would skip it). Full snapshots read the tables directly. The cursor carries an epoch (`sync_epoch` row + cluster `system_identifier`): after a restore the server answers `410` and the app resyncs; a restore in place must run `SELECT sync_rotate_epoch()`. The app keeps a GRDB cache for instant launch and offline reads (NFR-020, NFR-023).
 - Every money field is serialized as `{"amount": "123.45", "currency": "CAD"}`: a decimal string, never a JSON number.
 - Idempotency keys are honoured on all POSTs (`Idempotency-Key` header).
 

@@ -105,3 +105,11 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - The AI agent and orchestrator are renamed **Guru** (formerly "AI CFO" / "CFO orchestrator") in the docs, README, CLAUDE.md and PRD v2.2 (v2.1 archived).
 - Fast spend signals (ADR-022): Apple Wallet taps via the Shortcuts *Transaction* automation are primary; bank-alert email is optional and configured per person (`EmailRoute`: forwarding address by default, own-mailbox IMAP optional). `data_source` gains `wallet_tap` in `docs/schema/001_core.sql`.
 - Deployment modes (ADR-023, `docs/10-deployment-modes.md`): local Mac (default) and AWS `ca-central-1`, with monthly cost estimates; optional milestone M0.9.
+
+### Added — M0.7 iOS shell (`docs/specs/M0.7.md`)
+- `GET /v1/sync`: the app's change feed. Full snapshot (paged by key) without a cursor, then incremental pages; rows are typed per entity (household, person, membership, account, account_ownership, consent, currency, institution, category, fx_rate) and deletes are key objects. The cursor is an xid8 watermark below the snapshot's xmin, so out-of-order commits are never skipped; an epoch (row + cluster `system_identifier`) makes restored servers answer `410 sync_reset_required`.
+- Migration `0007_sync` (reversible): append-only `sync_change` log written only by `sync_log` triggers (SECURITY DEFINER), RLS to the caller's household plus system rows; `sync_epoch` and `sync_rotate_epoch()` (owner only).
+- Tests: cursor and paging unit tests, a Hypothesis model of concurrent transactions proving the replayed cache always equals the server, integration tests for scoping, isolation, append-only log, out-of-order commits and stale cursors.
+
+### Changed — M0.7
+- `DG_APPLE_BUNDLE_ID` is now `app.dollarguru.ios` (domain dollarguru.app); web Services ID `app.dollarguru.web`.

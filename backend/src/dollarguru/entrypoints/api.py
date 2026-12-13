@@ -27,6 +27,7 @@ from dollarguru.entrypoints.http import (
     households,
     redaction,
     reference,
+    sync,
 )
 from dollarguru.entrypoints.http.wiring import (
     IdentityResolver,
@@ -109,6 +110,7 @@ def create_app(
     console_ui.install(app)
 
     app.include_router(reference.router)
+    app.include_router(sync.router)
 
     @app.get("/healthz", tags=["ops"], operation_id="healthz")
     async def healthz() -> Health:

@@ -2352,6 +2352,119 @@
         }
       }
     },
+    "/v1/sync": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Sync",
+        "description": "Changes for the current household and shared reference data since `since`.\n\nWithout `since`, a full snapshot (paged). Keep calling with the returned cursor while\n`has_more` is true; store the cursor only together with the page it came with.",
+        "operationId": "sync",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 500,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The cursor was not issued by this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The cursor can no longer be continued (server restored, schema changed): drop the local cache and sync again without a cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -3434,6 +3547,774 @@
           "household_id"
         ],
         "title": "SelectHouseholdRequest"
+      },
+      "SyncAccount": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "subtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtype"
+          },
+          "registered_plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered Plan"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "jurisdiction": {
+            "type": "string",
+            "title": "Jurisdiction"
+          },
+          "institution_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution Id"
+          },
+          "visibility": {
+            "type": "string",
+            "title": "Visibility"
+          },
+          "is_business": {
+            "type": "boolean",
+            "title": "Is Business"
+          },
+          "opened_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened On"
+          },
+          "closed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed On"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "nickname",
+          "kind",
+          "subtype",
+          "registered_plan",
+          "currency",
+          "jurisdiction",
+          "institution_id",
+          "visibility",
+          "is_business",
+          "opened_on",
+          "closed_on",
+          "status"
+        ],
+        "title": "SyncAccount"
+      },
+      "SyncAccountOwnership": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "share_bps": {
+            "type": "integer",
+            "title": "Share Bps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account_id",
+          "person_id",
+          "share_bps"
+        ],
+        "title": "SyncAccountOwnership"
+      },
+      "SyncCategory": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "tax_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Hint"
+          },
+          "system": {
+            "type": "boolean",
+            "title": "System"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "group",
+          "parent_id",
+          "tax_hint",
+          "system",
+          "archived"
+        ],
+        "title": "SyncCategory"
+      },
+      "SyncChanges": {
+        "properties": {
+          "currency": {
+            "items": {
+              "$ref": "#/components/schemas/SyncCurrency"
+            },
+            "type": "array",
+            "title": "Currency",
+            "default": []
+          },
+          "institution": {
+            "items": {
+              "$ref": "#/components/schemas/SyncInstitution"
+            },
+            "type": "array",
+            "title": "Institution",
+            "default": []
+          },
+          "category": {
+            "items": {
+              "$ref": "#/components/schemas/SyncCategory"
+            },
+            "type": "array",
+            "title": "Category",
+            "default": []
+          },
+          "fx_rate": {
+            "items": {
+              "$ref": "#/components/schemas/SyncFxRate"
+            },
+            "type": "array",
+            "title": "Fx Rate",
+            "default": []
+          },
+          "household": {
+            "items": {
+              "$ref": "#/components/schemas/SyncHousehold"
+            },
+            "type": "array",
+            "title": "Household",
+            "default": []
+          },
+          "person": {
+            "items": {
+              "$ref": "#/components/schemas/SyncPerson"
+            },
+            "type": "array",
+            "title": "Person",
+            "default": []
+          },
+          "membership": {
+            "items": {
+              "$ref": "#/components/schemas/SyncMembership"
+            },
+            "type": "array",
+            "title": "Membership",
+            "default": []
+          },
+          "account": {
+            "items": {
+              "$ref": "#/components/schemas/SyncAccount"
+            },
+            "type": "array",
+            "title": "Account",
+            "default": []
+          },
+          "account_ownership": {
+            "items": {
+              "$ref": "#/components/schemas/SyncAccountOwnership"
+            },
+            "type": "array",
+            "title": "Account Ownership",
+            "default": []
+          },
+          "consent": {
+            "items": {
+              "$ref": "#/components/schemas/SyncConsent"
+            },
+            "type": "array",
+            "title": "Consent",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SyncChanges",
+        "description": "Current rows that changed, by entity, parents before children. Apply as upserts."
+      },
+      "SyncConsent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "scope": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Scope"
+          },
+          "granted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Granted At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "person_id",
+          "kind",
+          "scope",
+          "granted_at",
+          "revoked_at"
+        ],
+        "title": "SyncConsent"
+      },
+      "SyncCurrency": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "minor_units": {
+            "type": "integer",
+            "title": "Minor Units"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "minor_units"
+        ],
+        "title": "SyncCurrency"
+      },
+      "SyncDeletes": {
+        "properties": {
+          "currency": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Currency",
+            "default": []
+          },
+          "institution": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Institution",
+            "default": []
+          },
+          "category": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Category",
+            "default": []
+          },
+          "fx_rate": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Fx Rate",
+            "default": []
+          },
+          "household": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Household",
+            "default": []
+          },
+          "person": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Person",
+            "default": []
+          },
+          "membership": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Membership",
+            "default": []
+          },
+          "account": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Account",
+            "default": []
+          },
+          "account_ownership": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Account Ownership",
+            "default": []
+          },
+          "consent": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Consent",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SyncDeletes",
+        "description": "Keys of rows that no longer exist (or are no longer visible), by entity. Each key object\nholds the entity's key columns as strings (for example `{\"id\": \"…\"}`)."
+      },
+      "SyncFxRate": {
+        "properties": {
+          "base": {
+            "type": "string",
+            "title": "Base"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "rate": {
+            "type": "string",
+            "title": "Rate"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "source_ref": {
+            "type": "string",
+            "title": "Source Ref"
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetched At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base",
+          "quote",
+          "as_of",
+          "rate",
+          "source",
+          "source_ref",
+          "fetched_at"
+        ],
+        "title": "SyncFxRate"
+      },
+      "SyncHousehold": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "base_currency": {
+            "type": "string",
+            "title": "Base Currency"
+          },
+          "home_jurisdiction": {
+            "type": "string",
+            "title": "Home Jurisdiction"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "base_currency",
+          "home_jurisdiction",
+          "created_at"
+        ],
+        "title": "SyncHousehold"
+      },
+      "SyncInstitution": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          },
+          "routing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Routing"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "kind",
+          "country",
+          "website",
+          "routing"
+        ],
+        "title": "SyncInstitution"
+      },
+      "SyncMembership": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "household_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Household Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_id",
+          "household_id",
+          "role",
+          "created_at"
+        ],
+        "title": "SyncMembership"
+      },
+      "SyncPerson": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Date"
+          },
+          "relationship": {
+            "type": "string",
+            "title": "Relationship"
+          },
+          "is_tax_filer": {
+            "type": "boolean",
+            "title": "Is Tax Filer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "birth_date",
+          "relationship",
+          "is_tax_filer",
+          "user_id"
+        ],
+        "title": "SyncPerson"
+      },
+      "SyncResponse": {
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "title": "Cursor"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "schema_version": {
+            "type": "integer",
+            "title": "Schema Version"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/SyncChanges"
+          },
+          "deletes": {
+            "$ref": "#/components/schemas/SyncDeletes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cursor",
+          "has_more",
+          "schema_version",
+          "changes",
+          "deletes"
+        ],
+        "title": "SyncResponse"
       },
       "TokenResponse": {
         "properties": {

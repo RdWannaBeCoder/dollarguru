@@ -1,0 +1,213 @@
+"""GET /v1/sync: the app's change feed for its offline cache (docs/specs/M0.7.md §3).
+
+Row shapes are explicit models so the generated Swift client gets real types. Money-like values
+(rates) are decimal strings (CLAUDE.md #1).
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from dollarguru.contexts.platform.application.sync import sync_page
+from dollarguru.contexts.platform.domain.sync import (
+    DEFAULT_LIMIT,
+    MAX_CURSOR_LENGTH,
+    MAX_LIMIT,
+    SYNC_SCHEMA,
+    SyncCursor,
+    SyncCursorError,
+    SyncResetRequiredError,
+)
+from dollarguru.contexts.platform.infrastructure.sync_store import SqlSyncStore
+from dollarguru.db.web import household_session
+from dollarguru.entrypoints.http.auth import AUTH_ERRORS
+from dollarguru.entrypoints.http.schemas import Problem
+
+router = APIRouter(prefix="/v1", tags=["sync"], responses=AUTH_ERRORS)
+
+type Session = Annotated[AsyncSession, Depends(household_session)]
+
+
+class _Row(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SyncCurrency(_Row):
+    code: str
+    name: str
+    minor_units: int
+
+
+class SyncInstitution(_Row):
+    id: UUID
+    key: str
+    name: str
+    kind: str
+    country: str
+    website: str | None
+    routing: list[str]
+
+
+class SyncCategory(_Row):
+    id: UUID
+    key: str | None
+    name: str
+    group: str
+    parent_id: UUID | None
+    tax_hint: str | None
+    system: bool
+    archived: bool
+
+
+class SyncFxRate(_Row):
+    base: str
+    quote: str
+    as_of: date
+    rate: str
+    source: str
+    source_ref: str
+    fetched_at: datetime
+
+
+class SyncHousehold(_Row):
+    id: UUID
+    name: str
+    base_currency: str
+    home_jurisdiction: str
+    created_at: datetime
+
+
+class SyncPerson(_Row):
+    id: UUID
+    display_name: str
+    birth_date: date | None
+    relationship: str
+    is_tax_filer: bool
+    user_id: UUID | None
+
+
+class SyncMembership(_Row):
+    user_id: UUID
+    household_id: UUID
+    role: str
+    created_at: datetime
+
+
+class SyncAccount(_Row):
+    id: UUID
+    name: str
+    nickname: str | None
+    kind: str
+    subtype: str | None
+    registered_plan: str | None
+    currency: str
+    jurisdiction: str
+    institution_id: UUID | None
+    visibility: str
+    is_business: bool
+    opened_on: date | None
+    closed_on: date | None
+    status: str
+
+
+class SyncAccountOwnership(_Row):
+    account_id: UUID
+    person_id: UUID
+    share_bps: int
+
+
+class SyncConsent(_Row):
+    id: UUID
+    person_id: UUID | None
+    kind: str
+    scope: dict[str, Any]
+    granted_at: datetime
+    revoked_at: datetime | None
+
+
+class SyncChanges(_Row):
+    """Current rows that changed, by entity, parents before children. Apply as upserts."""
+
+    currency: list[SyncCurrency] = []
+    institution: list[SyncInstitution] = []
+    category: list[SyncCategory] = []
+    fx_rate: list[SyncFxRate] = []
+    household: list[SyncHousehold] = []
+    person: list[SyncPerson] = []
+    membership: list[SyncMembership] = []
+    account: list[SyncAccount] = []
+    account_ownership: list[SyncAccountOwnership] = []
+    consent: list[SyncConsent] = []
+
+
+class SyncDeletes(_Row):
+    """Keys of rows that no longer exist (or are no longer visible), by entity. Each key object
+    holds the entity's key columns as strings (for example `{"id": "…"}`)."""
+
+    currency: list[dict[str, str]] = []
+    institution: list[dict[str, str]] = []
+    category: list[dict[str, str]] = []
+    fx_rate: list[dict[str, str]] = []
+    household: list[dict[str, str]] = []
+    person: list[dict[str, str]] = []
+    membership: list[dict[str, str]] = []
+    account: list[dict[str, str]] = []
+    account_ownership: list[dict[str, str]] = []
+    consent: list[dict[str, str]] = []
+
+
+class SyncResponse(_Row):
+    cursor: str
+    has_more: bool
+    schema_version: int
+    changes: SyncChanges
+    deletes: SyncDeletes
+
+
+@router.get(
+    "/sync",
+    operation_id="sync",
+    responses={
+        400: {"model": Problem, "description": "The cursor was not issued by this server"},
+        410: {
+            "model": Problem,
+            "description": "The cursor can no longer be continued (server restored, schema "
+            "changed): drop the local cache and sync again without a cursor",
+        },
+    },
+)
+async def sync(
+    session: Session,
+    since: Annotated[str | None, Query(max_length=MAX_CURSOR_LENGTH)] = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+) -> SyncResponse:
+    """Changes for the current household and shared reference data since `since`.
+
+    Without `since`, a full snapshot (paged). Keep calling with the returned cursor while
+    `has_more` is true; store the cursor only together with the page it came with."""
+    try:
+        cursor = SyncCursor.decode(since) if since is not None else None
+    except SyncCursorError as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, {"code": "bad_cursor", "message": "unknown cursor"}
+        ) from exc
+    try:
+        page = await sync_page(SqlSyncStore(session), cursor, limit)
+    except SyncResetRequiredError as exc:
+        raise HTTPException(
+            status.HTTP_410_GONE,
+            {"code": "sync_reset_required", "message": "drop the cache and sync from scratch"},
+        ) from exc
+    return SyncResponse(
+        cursor=page.cursor,
+        has_more=page.has_more,
+        schema_version=SYNC_SCHEMA,
+        changes=SyncChanges.model_validate(page.changes),
+        deletes=SyncDeletes.model_validate(page.deletes),
+    )

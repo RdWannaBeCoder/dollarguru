@@ -204,7 +204,7 @@ class TestAppleClaims:
             )
 
 
-APP_ID = attest.app_id_hash("TEAM", "ca.dollarguru.app")
+APP_ID = attest.app_id_hash("TEAM", "app.dollarguru.ios")
 KEY_ID = b"\x07" * 32
 
 
