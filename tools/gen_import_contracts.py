@@ -73,16 +73,35 @@ def render() -> str:
         "include_external_packages = True",
         _block(
             "engines-are-pure",
-            name="Engines are pure: no contexts, entrypoints or I/O libraries",
+            name="Engines are pure: no contexts, db, entrypoints or I/O libraries",
             type="forbidden",
             source_modules=[f"{PKG}.engines"],
-            forbidden_modules=[f"{PKG}.contexts", f"{PKG}.entrypoints", *ENGINE_FORBIDDEN_IO],
+            forbidden_modules=[
+                f"{PKG}.contexts",
+                f"{PKG}.db",
+                f"{PKG}.entrypoints",
+                *ENGINE_FORBIDDEN_IO,
+            ],
         ),
         _block(
             "core-is-a-leaf",
-            name="Core imports no engines, contexts or entrypoints",
+            name="Core imports no engines, contexts, db or entrypoints",
             type="forbidden",
             source_modules=[f"{PKG}.core"],
+            forbidden_modules=[
+                f"{PKG}.engines",
+                f"{PKG}.contexts",
+                f"{PKG}.db",
+                f"{PKG}.entrypoints",
+            ],
+        ),
+        # db/ is shared persistence plumbing (docs/specs/M0.3.md §4.3): it may use core only,
+        # so it can never reach into a context or carry business rules.
+        _block(
+            "db-is-plumbing",
+            name="db imports only core (no engines, contexts or entrypoints)",
+            type="forbidden",
+            source_modules=[f"{PKG}.db"],
             forbidden_modules=[f"{PKG}.engines", f"{PKG}.contexts", f"{PKG}.entrypoints"],
         ),
         _block(
@@ -101,6 +120,10 @@ def render() -> str:
             # contexts' domain/infrastructure by the boundary contracts below.
             forbidden_modules=[
                 f"{PKG}.entrypoints",
+                f"{PKG}.db",
+                "sqlalchemy",
+                "psycopg",
+                "fastapi",
                 *(f"{PKG}.contexts.{c}.{layer}" for c in ctxs for layer in LAYERS[:2]),
             ],
         ),

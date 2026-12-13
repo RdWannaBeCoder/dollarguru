@@ -5,12 +5,13 @@ root_package = dollarguru
 include_external_packages = True
 
 [importlinter:contract:engines-are-pure]
-name = Engines are pure: no contexts, entrypoints or I/O libraries
+name = Engines are pure: no contexts, db, entrypoints or I/O libraries
 type = forbidden
 source_modules =
     dollarguru.engines
 forbidden_modules =
     dollarguru.contexts
+    dollarguru.db
     dollarguru.entrypoints
     sqlalchemy
     alembic
@@ -30,10 +31,21 @@ forbidden_modules =
     subprocess
 
 [importlinter:contract:core-is-a-leaf]
-name = Core imports no engines, contexts or entrypoints
+name = Core imports no engines, contexts, db or entrypoints
 type = forbidden
 source_modules =
     dollarguru.core
+forbidden_modules =
+    dollarguru.engines
+    dollarguru.contexts
+    dollarguru.db
+    dollarguru.entrypoints
+
+[importlinter:contract:db-is-plumbing]
+name = db imports only core (no engines, contexts or entrypoints)
+type = forbidden
+source_modules =
+    dollarguru.db
 forbidden_modules =
     dollarguru.engines
     dollarguru.contexts
@@ -72,6 +84,10 @@ source_modules =
     dollarguru.contexts.wealth.domain
 forbidden_modules =
     dollarguru.entrypoints
+    dollarguru.db
+    sqlalchemy
+    psycopg
+    fastapi
     dollarguru.contexts.connectivity.infrastructure
     dollarguru.contexts.connectivity.application
     dollarguru.contexts.documents.infrastructure

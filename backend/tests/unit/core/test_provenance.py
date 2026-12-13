@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from dollarguru.core.errors import NaiveDatetimeError, ProvenanceError
 from dollarguru.core.provenance import Certainty, DataSource, Provenance, ProvenanceFields
 
-DDL = Path(__file__).resolve().parents[4] / "docs" / "schema" / "001_core.sql"
+DDL = Path(__file__).resolve().parents[4] / "docs" / "schema" / "current.sql"
 EST = timezone(timedelta(hours=-5))
 OBSERVED = datetime(2026, 12, 11, 9, 30, tzinfo=EST)
 INGESTED = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)

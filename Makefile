@@ -3,7 +3,8 @@
 SHELL := bash
 UV := uv run --locked
 
-.PHONY: help setup lint fmt type arch contracts test test-golden evals cov check openapi dev migrate
+.PHONY: help setup lint fmt type arch contracts test test-integration test-golden evals cov check \
+	openapi openapi-check dev dev-secrets dev-env dev-down migrate schema schema-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -42,13 +43,51 @@ test-golden: ## Golden-vector accuracy tests
 evals: ## Agent evaluation suite
 	$(UV) pytest backend/tests/evals; rc=$$?; [ $$rc -eq 5 ] || exit $$rc
 
-check: lint type arch test ## Everything CI runs
+# Postgres 17 from testcontainers (needs Docker), or DG_TEST_DATABASE_URL (a superuser URL) to
+# reuse a running server. Includes the migration round trip and the schema snapshot check.
+test-integration: ## Integration tests against a real Postgres 17
+	$(UV) pytest backend/tests/integration -m integration
 
-openapi: ## Regenerate and diff openapi/openapi.json
-	@echo "make openapi arrives with the API in M0.3/M0.4." && exit 1
+check: lint type arch test openapi-check test-integration ## Everything CI runs
 
-dev: ## Compose up (dev profile) + seed Rivera
-	@echo "make dev arrives with Postgres and Compose in M0.3." && exit 1
+openapi: ## Regenerate openapi/openapi.json (review the diff before committing)
+	$(UV) python tools/export_openapi.py
 
-migrate: ## Run Alembic migrations
-	@echo "make migrate arrives with Alembic in M0.3." && exit 1
+openapi-check: ## Fail if openapi/openapi.json is stale
+	$(UV) python tools/export_openapi.py --check
+
+# ---------------------------------------------------------------- dev database (M0.3)
+COMPOSE := docker compose -f infra/compose.yaml --profile dev
+SECRETS := infra/.secrets
+DG_DEV_PG_PORT ?= 5432
+dev_url = postgresql://$(1):$$(cat $(SECRETS)/$(1)_password)@127.0.0.1:$(DG_DEV_PG_PORT)/dollarguru
+
+dev-secrets: ## Generate random dev database passwords (once) into infra/.secrets/
+	@mkdir -p $(SECRETS)
+	@chmod 700 $(SECRETS)
+	@for s in postgres dg_owner dg_app dg_dispatcher; do \
+		test -s $(SECRETS)/$${s}_password || openssl rand -hex 24 > $(SECRETS)/$${s}_password; \
+	done
+
+dev: dev-secrets ## Compose up (dev profile), migrate, seed Rivera
+	DG_DEV_PG_PORT=$(DG_DEV_PG_PORT) $(COMPOSE) up -d --wait
+	DG_DATABASE_URL_OWNER="$(call dev_url,dg_owner)" $(UV) alembic -c backend/alembic.ini upgrade head
+	$(UV) python seed/tools/check_rivera.py --dsn "$(call dev_url,dg_owner)" --skip-if-loaded
+	@$(MAKE) --no-print-directory dev-env
+
+dev-env: ## Print the dev database URLs (export them for the API and worker)
+	@echo "DG_DATABASE_URL=$(call dev_url,dg_app)"
+	@echo "DG_DATABASE_URL_OWNER=$(call dev_url,dg_owner)"
+	@echo "DG_DATABASE_URL_DISPATCHER=$(call dev_url,dg_dispatcher)"
+
+dev-down: ## Stop the dev database (keeps the volume)
+	$(COMPOSE) down
+
+migrate: ## Run Alembic migrations (needs DG_DATABASE_URL_OWNER, the dg_owner role)
+	$(UV) alembic -c backend/alembic.ini upgrade head
+
+schema: ## Regenerate docs/schema/current.sql from the database at DG_DATABASE_URL_OWNER
+	$(UV) python tools/schema_snapshot.py --url "$$DG_DATABASE_URL_OWNER"
+
+schema-check: ## Fail if docs/schema/current.sql is stale
+	$(UV) python tools/schema_snapshot.py --url "$$DG_DATABASE_URL_OWNER" --check
