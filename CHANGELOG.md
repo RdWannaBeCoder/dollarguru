@@ -14,5 +14,9 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - `Makefile` (`setup`, `check`, `lint`, `fmt`, `type`, `arch`, `contracts`, `test`, `test-golden`, `evals`; `dev`, `migrate`, `openapi` stubbed until M0.3/M0.4), pre-commit hooks incl. gitleaks.
 - GitHub Actions `backend.yml` (lint, type, architecture, test) and `security.yml` (pip-audit, bandit; weekly), Dependabot for uv and actions, CODEOWNERS for the rule files.
 
+### Added
+- `seed/rivera_household.yaml`: synthetic Rivera household fixture that reproduces the PRD v2.1 mockup numbers, with an `expectations` list (arithmetic vs engine-derived) and notes where the mockups disagree with each other or with 2027 CRA limits.
+- `seed/tools/check_rivera.py`: checks the fixture's structure and arithmetic and, with `--dsn`, loads it into Postgres using `docs/schema/001_core.sql`.
+
 ### Changed
 - Backend runtime moved from Python 3.13 to 3.14 (docs 02, 03, 04 updated).
