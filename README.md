@@ -1,6 +1,6 @@
 # DollarGuru
 
-AI-powered personal CFO for Canadian households: accounts, budgets, subscriptions, investments, GICs, property, registered plans, Canadian tax and a proactive AI agent. iOS first.
+AI-powered personal finance intelligence for Canadian households: accounts, budgets, subscriptions, investments, GICs, property, registered plans, Canadian tax and Guru, a proactive AI agent. iOS first.
 
 - Product requirements: [`docs/prd/DollarGuru PRD v2.1.pdf`](docs/prd/DollarGuru%20PRD%20v2.1.pdf)
 - Engineering design: start at [`docs/00-overview.md`](docs/00-overview.md)

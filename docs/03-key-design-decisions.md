@@ -12,7 +12,7 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 | 006 | Provider-agnostic connector framework; personal-phase sources chosen for $0 cost | Accepted |
 | 007 | Deterministic, versioned calculation engines; the LLM never does arithmetic | Accepted |
 | 008 | Jurisdiction plugins; tax rules as versioned data + code per tax year | Accepted |
-| 009 | Agent = one orchestrator with typed tools on Claude; rules-first insights; approval gate; advice perimeter | Accepted |
+| 009 | Agent = one orchestrator (Guru) with typed tools on Claude; rules-first insights; approval gate; advice perimeter | Accepted |
 | 010 | On-device OCR + template parsers + Claude vision fallback for documents | Accepted |
 | 011 | One Canadian-region VM, Docker Compose, Tailscale-only access for Phases 0–4 | **Superseded by 021** |
 | 012 | Envelope encryption; age-encrypted secrets vault; restic backups | Accepted |
@@ -25,6 +25,8 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 | 019 | Testing: property tests for engines, golden vectors for tax, evals for the agent | Accepted |
 | 020 | Distribution Gate: the explicit checklist before anyone other than your household uses it | Accepted |
 | 021 | Self-host on your Mac for Phases 0–4; host-portable packaging (Mac → Mac mini → cloud VM) | Accepted |
+| 022 | Email alerts and receipts are configured per person (forwarding address by default, own-mailbox IMAP optional); only the backend reads mail | Accepted |
+| 023 | Two deployment modes, local Mac (default) and AWS `ca-central-1`, selected by config behind ports | Accepted |
 
 ---
 
@@ -115,7 +117,7 @@ The `Institution.routing` field lists the preferred adapters per institution, so
 | Sun Life group RRSP | Plaid (if the listing works) → otherwise **my Sun Life export + statement parsing** | $0 | Detailed transactions are online-only at my Sun Life; REA-1 maps the own-account export flow. RRSP contribution receipts come from my Sun Life documents. Employer match into a DPSP is tracked as a separate account. |
 | Questrade / Wealthsimple (not used by your household) | Deferred adapters | — | Designed (Questrade official API; Wealthsimple own-account client) but not built until another user needs them (Distribution Gate). |
 | Any account without a connection | **File import**: CSV, OFX/QFX, PDF statements | $0 | Parsers per institution, built from your own statement samples. Claude vision handles unknown PDF layouts. |
-| Near-real-time spend signal | **Bank alert emails** via IMAP on a dedicated mailbox | $0 | Parsed into `email_alert` raw records and reconciled with the provider or statement later. |
+| Near-real-time spend signal | **Bank alert emails** through per-person email routes (ADR-022): a private forwarding address by default, or the person's own mailbox over IMAP | $0 | Parsed into `email_alert` raw records and reconciled with the provider or statement later. |
 | GICs | Manual entry + statement/confirmation PDF parsing | $0 | No aggregator reliably exposes GIC terms (research gap). |
 | Property values | Manual, with valuation date and method | $0 | Comparable-sales sites are used by you, not scraped. |
 | FX | **Bank of Canada Valet API** | $0 | Free and keyless; cache daily rates. |
@@ -151,7 +153,7 @@ The `Institution.routing` field lists the preferred adapters per institution, so
 ## ADR-009 · AI agent architecture
 
 **Decision.**
-1. **One orchestrator** (the CFO) with a typed tool layer, not a society of agents. The PRD's specialized workflows (Cash Flow, Budget, Investment, GIC, Property, Tax, Retirement, Purchase, Household) are implemented as **tool groups plus workflow prompts** that the orchestrator selects. This follows the PRD's note that multiple independent LLMs are not required.
+1. **One orchestrator** (Guru) with a typed tool layer, not a society of agents. The PRD's specialized workflows (Cash Flow, Budget, Investment, GIC, Property, Tax, Retirement, Purchase, Household) are implemented as **tool groups plus workflow prompts** that Guru selects. This follows the PRD's note that multiple independent LLMs are not required.
 2. **Models (Anthropic API):** `claude-sonnet-5-5` for conversation and planning; `claude-haiku-5-5` for high-volume categorization suggestions, extraction cleanup and insight narration; `claude-opus-5-5` reserved for offline jobs such as the annual tax-review pass and eval grading. Model IDs are config.
 3. **Insights are rules-first.** Detectors decide *whether* something matters and compute the numbers. The LLM only writes the explanation and helps rank, so the product still works if the LLM is down.
 4. **Approval gate.** Tools are split into `read` (default) and `propose`. Proposals create `ApprovalRequest`s. Nothing changes until you approve. There are no tools for money movement, trading or contacting third parties (PRD §10).
@@ -325,3 +327,38 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 **Revisit when.**
 - The Mac stops being always-on, or the laptop travels often → move to a Mac mini (same runbook).
 - More than your household uses it → the Distribution Gate (cloud, ADR-020).
+
+---
+
+## ADR-022 · Email inputs are per person, read only by the backend
+
+**Context.** Earlier versions assumed one dedicated mailbox for the whole install, polled over IMAP. That cannot tell which person an alert belongs to, does not fit two adults with different email accounts, and misses PRD FR-380 (a private forwarding address per user).
+
+**Decision.**
+1. Email input is configured **per person** as one or more `EmailRoute`s (domain model §9), created in the app with that person's `email_ingest` consent.
+2. **Forwarding route (default).** Each route has a random, rotatable token. The person forwards bank alerts and receipts from their own mail provider to a private address carrying that token. In local mode the address is a plus-address on one household-owned mailbox, polled over IMAP and routed by token. In AWS mode it is `<token>@in.<your-domain>` on SES email receiving (ADR-023).
+3. **IMAP route (optional).** A person may instead connect their own mailbox. The login is stored only through `SecretStore`, and the worker reads one chosen folder or label, allowlisted senders only. Gmail uses an app password in the personal phase. Outlook.com needs OAuth, and distributing a Gmail-reading app needs Google's restricted-scope verification, so both wait for the Distribution Gate.
+4. **Devices never read email.** The iPhone only shows the route, its setup steps, verification codes and a test button. iOS background limits, credentials on several devices and duplicate ingestion rule out device-side polling.
+5. Every `EmailIngest` carries `person_id` and `email_route_id`. `(email_route_id, message_id)` is unique.
+
+**Rejected.** One shared mailbox (no attribution, misses FR-380). Per-device IMAP (unreliable on iOS, spreads credentials, duplicates). IMAP-only (needs a login to each person's whole inbox, and OAuth work per provider).
+
+**Revisit when.** A provider offers a scoped, read-only alert feed, or the Distribution Gate brings OAuth verification for Gmail and Outlook.
+
+---
+
+## ADR-023 · Two deployment modes: local Mac and AWS
+
+**Context.** ADR-021 self-hosts on the Mac and keeps a Linux VM as a lift-and-shift target. Several later needs map naturally to AWS services (S3 for documents, KMS for key wrapping, SES for inbound mail, RDS for managed Postgres), and ADR-020 already names AWS `ca-central-1` for distribution.
+
+**Decision.**
+1. Two first-class modes, selected by `DG_DEPLOY_MODE=local|aws` in the host profile. **Local Mac stays the default** for Phases 0–4.
+2. Mode differences live only behind ports: `SecretStore`, `KeyProvider`, `BlobStore`, `InboundMail` and `BackupTarget`. Each has a local and an AWS adapter with a shared contract test. Business code never checks the mode.
+3. AWS has two profiles in OpenTofu: **personal** (one EC2 `t4g.small` running the same Compose file, RDS Single-AZ, S3, KMS, Secrets Manager, SES receiving, Tailscale-only access) and **distribution** (ECS Fargate, Multi-AZ RDS, ALB + WAF, NAT, public HTTPS).
+4. Switching modes uses the host-migration backup-and-restore path plus a key re-wrap (vault master key ↔ KMS). The iPhone app is unchanged because the Tailscale name moves with the host.
+
+**Cost (Dec 2026 list prices, `ca-central-1`, US$ before HST; details in `10-deployment-modes.md`).** Local Mac about US$10–20/month all-in. AWS personal about US$53–61. AWS distribution about US$257–265 before commercial aggregators.
+
+**Consequences.** The AWS adapters are built in an optional milestone (M0.9) and only run in production if you choose AWS. Choosing AWS stores financial data with AWS in Canada, which reverses ADR-021's preference, so it is the owner's call.
+
+**Revisit when.** The Mac stops being a reliable host, a second household joins, or AWS prices change enough to alter the comparison.

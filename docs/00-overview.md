@@ -1,6 +1,6 @@
 # DollarGuru · Engineering Foundations
 
-**Version 1.2 · December 12, 2026** (v1.1: household setup — Ontario, Scotiabank, Tangerine, RBC, Sun Life; v1.2: self-hosted on your Mac, host-portable, ADR-021). Companion to *DollarGuru PRD v2.1*.
+**Version 1.3 · December 13, 2026** (v1.1: household setup — Ontario, Scotiabank, Tangerine, RBC, Sun Life; v1.2: self-hosted on your Mac, host-portable, ADR-021; v1.3: per-person email routes, ADR-022; local Mac and AWS deployment modes with costs, ADR-023; the agent is named Guru). Companion to *DollarGuru PRD v2.1*.
 
 ## What this pack is
 
@@ -10,14 +10,15 @@ These are the engineering deliverables that sit between the PRD and the code:
 |---|---|
 | `01-domain-model.md` | What the data is: 9 bounded contexts, every entity with its fields, invariants, and the phase it is built in |
 | `02-system-architecture.md` | How the system is shaped: containers, runtime flows, code layout, API, deployment |
-| `03-key-design-decisions.md` | Why it is shaped that way: 20 ADRs |
+| `03-key-design-decisions.md` | Why it is shaped that way: 23 ADRs |
 | `04-technology-and-infrastructure.md` | What it is built with: the stack, build-vs-buy per capability, running costs, repo layout |
-| `05-ai-agent-design.md` | How the AI CFO works: tools, guards, detectors, evals |
+| `05-ai-agent-design.md` | How Guru, the AI agent, works: tools, guards, detectors, evals |
 | `06-security-and-privacy.md` | How the data is protected |
 | `07-phase-plan.md` | What gets built in which order: Phases 0–4 as about 60 milestones with exit tests; Phases 5–6 hooks |
 | `08-reverse-engineering-playbook.md` | How REA is used, and where |
 | `09-testing-and-quality.md` | How correctness is proven |
 | `docs/schema/001_core.sql` | Starter DDL for the Phase 0–1 core (validated on PostgreSQL) |
+| `10-deployment-modes.md` | Local Mac and AWS deployment modes: architecture, switching, monthly cost |
 | `runbooks/host-migration.md` | How to lift and shift the stack to another Mac, a Mac mini or a cloud VM |
 | `CLAUDE.md` | Standing instructions for Claude Code in the repo |
 
@@ -30,7 +31,7 @@ These are the engineering deliverables that sit between the PRD and the code:
 5. **Proactive = rules-first detectors** plus LLM narration, a notification budget and a weekly digest.
 6. **Approve-before-act** for every edit the agent suggests. **No money movement exists anywhere** in the system.
 7. **Build over buy.** Personal-phase data for your institutions (Scotiabank, Tangerine, RBC, Sun Life) comes from the Plaid Trial (free, up to 10 logins), with statement/CSV and bank-alert-email fallbacks and Bank of Canada FX. All are $0.
-8. **Self-hosted on your Mac** (always on, in Ontario), reachable only over Tailscale. Encrypted local backups with restore drills. **Portable by design:** the same stack lifts and shifts to another Mac, a Mac mini or a cloud VM with one backup and restore (ADR-021). Roughly US$10–20/month all-in.
+8. **Self-hosted on your Mac** (always on, in Ontario), reachable only over Tailscale. Encrypted local backups with restore drills. **Portable by design:** the same stack lifts and shifts to another Mac, a Mac mini or a cloud VM with one backup and restore (ADR-021). Roughly US$10–20/month all-in. An **AWS mode** (`ca-central-1`) uses the same images with S3, KMS, RDS and SES behind the same ports, at about US$53–61/month all-in (ADR-023).
 9. **A read-only MCP server ships in Phase 1**, so you can question your real data from Claude before the in-app agent exists.
 10. **REA** is used for clean-room behaviour specs on your own accounts and lawful files, never to copy code or bypass security.
 
@@ -42,6 +43,8 @@ These are the engineering deliverables that sit between the PRD and the code:
 | Module 27 MCP connector: "Could", Phase 5 | Phase 1, read-only | Fastest feedback loop; shares the agent tool layer |
 | Phase 4: CRA-certified filing or partner | Estimate engine + filing pack; you file via free certified software | Certification is not justifiable for one user (ADR-014) |
 | Credit score via partner | Import only until the Gate | No free bureau API |
+| Agent called the "CFO orchestrator" / "AI CFO" | **Guru** | Product moved away from the "Personal CFO" name |
+| Module 22: forwarding address per user | Per-person email routes: forwarding by default, own-mailbox IMAP optional (ADR-022) | Same requirement; IMAP option added for providers where forwarding is awkward |
 | (Engineering v1.0) Toronto cloud VM | Self-hosted on your Mac, portable to another Mac, a Mac mini or a VM | Cost and keeping financial data off the cloud (ADR-021) |
 
 ## Household setup (decided Dec 12, 2026)

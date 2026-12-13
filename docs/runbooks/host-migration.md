@@ -1,6 +1,6 @@
 # Runbook · Move DollarGuru to another host (lift and shift)
 
-Applies to: Mac → Mac, Mac → Mac mini, Mac → Linux cloud VM, and back. Design: ADR-021.
+Applies to: Mac → Mac, Mac → Mac mini, Mac → Linux cloud VM, and back. Design: ADR-021. Moving to or from **AWS mode** adds RDS/S3 restore targets and a key re-wrap: see `10-deployment-modes.md` §4 (ADR-023).
 Expected downtime: about 15–30 minutes. Data loss: none (the final backup is taken after the stack stops).
 
 ## 0. Before you start

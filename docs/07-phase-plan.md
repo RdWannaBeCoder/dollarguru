@@ -35,8 +35,9 @@
 | M0.4 | Identity & household | SIWA verification, sessions, device refresh tokens, Household/Person/Membership/Consent, single-owner flow, passkey login for the console | NFR-002/003, FR-080 (partial) |
 | M0.5 | Platform data | Currency table, BoC Valet FX job, Institution seed with routing for **Scotiabank, Tangerine, RBC, Sun Life** (plus the major Canadian banks for later), Category taxonomy seed (incl. CRA T776 expense set), Merchant seed, `rulesets/ca/2026/` skeleton with TFSA/RRSP/FHSA limits and key deadlines (each cited) | FR-010, FR-020 |
 | M0.6 | Host & ops (self-hosted, portable) | Multi-arch images; Compose `dollarguru-prod` and `dollarguru-dev` projects; `infra/hosts/macos/` launchd agents (stack, nightly backup, monthly drill) and Keychain `SecretStore`; `infra/hosts/linux/` systemd equivalents; Tailscale serve on `dollarguru.<tailnet>.ts.net`; restic to an external drive; `make prod-deploy / backup / restore / drill / migrate-host`; scheduler catch-up after sleep; `docs/runbooks/host-migration.md` | ADR-012/021 |
-| M0.7 | iOS shell | Xcode project, DGKit packages, design tokens from the PRD screens, 5-tab navigation (Home, Money, Wealth, Goals, AI CFO), SIWA sign-in, Face ID gate, generated OpenAPI client, GRDB cache + `/sync`, TestFlight build | §6 navigation |
+| M0.7 | iOS shell | Xcode project, DGKit packages, design tokens from the PRD screens, 5-tab navigation (Home, Money, Wealth, Goals, Guru), SIWA sign-in, Face ID gate, generated OpenAPI client, GRDB cache + `/sync`, TestFlight build | §6 navigation |
 | M0.8 | Web console shell | HTMX console behind passkeys: health page, jobs page, audit viewer, manual data-entry forms (generic) | — |
+| M0.9 | AWS mode (optional; ADR-023) | AWS adapters behind the existing ports (`SecretStore=aws`, KMS `KeyProvider`, S3 `BlobStore`, SES `InboundMail`, S3 `BackupTarget`) with contract tests on LocalStack; OpenTofu `aws-personal` profile; `make tofu-apply / rewrap-keys / secrets-push`; switch rehearsal with Rivera data in a throwaway account. Build only when you decide to run on AWS | ADR-020/023 |
 
 **Exit test:** you sign in on your iPhone over Tailscale, see an empty household with today's USD/CAD rate, the drill job has restored a backup successfully, and a **migration rehearsal** works: the latest backup restored onto a second machine (another Mac or a throwaway Linux VM) passes the same checks.
 
@@ -54,7 +55,7 @@
 | M1.4 | Bank investment accounts | Map Plaid investment holdings for Scotiabank/RBC/Tangerine TFSA and RESP accounts; statement parsers for fund holdings and GIC confirmations; flag GICs for M2.3 detail capture | FR-100 (prep), ADR-006 |
 | M1.5 | **REA-1** my Sun Life own-account behaviour spec | `docs/re/my-sun-life.md`: where transaction history, fund holdings, unit prices and documents (RRSP receipts) live in my Sun Life; available exports; stable steps for a user-present export | ADR-016 |
 | M1.6 | Sun Life adapter | Plaid if the Sun Life listing works for your plan; otherwise an import profile for my Sun Life exports/statements (contributions, employer match, fund switches, unit prices); group RRSP + DPSP as separate accounts | FR-212 (prep) |
-| M1.7 | Email alerts adapter | Dedicated mailbox, IMAP poller, parsers for your banks' alert emails (amount/merchant/card), reconciliation against provider rows | FR-003 (latency), Module 22 (partial) |
+| M1.7 | Email alerts adapter | Per-person `EmailRoute`s (ADR-022): forwarding addresses as plus-addresses on the household mailbox, IMAP poller with token routing, optional own-mailbox IMAP route (Gmail app password), forwarding-verification code shown in app, "Send test", iOS Settings → Email alerts; parsers for your banks' alert emails (amount/merchant/card); reconciliation against provider rows; two-household isolation test for `email_route` | FR-003 (latency), FR-380, FR-385, Module 22 (partial) |
 | M1.8 | Transfers & categorization | Transfer pairing engine, rules engine (ordered, deterministic), merchant normalization, Haiku suggestion batcher with cache, correction → learned-rule proposal, bulk triage swipe UI, edit log | FR-020–032, FR-440/441 |
 | M1.9 | Budgets | Budget/Line/Period, views over transactions (overlap without double counting), rollover, pace projection, pay-cycle & zero-based methods (Should), iOS Budgets screens | FR-040–052, FR-443/444 |
 | M1.10 | **REA-2** Recurring/subscription behaviour study | `docs/re/recurring-detection.md`: how leading apps handle variable amounts, annual renewals, price changes, cancellations (observable behaviour only) | ADR-016 |
@@ -102,7 +103,7 @@
 
 ---
 
-## Phase 3 — AI CFO
+## Phase 3 — Guru (AI agent)
 
 **Goal:** a trustworthy agent that explains, forecasts, simulates and proactively advises, with every number traceable to the engines.
 
@@ -142,7 +143,7 @@
 | M4.7 | Tax scenarios | Marginal rate tool, RRSP contribution what-ifs, pension splitting what-if, donation timing | FR-242, FR-337 |
 | M4.8 | Benefits & notices | CCB / GST-HST credit / provincial benefit schedules (from rulesets), NOA parsing → room reconciliation, instalment reminders | Module 25 (FR-410–416), FR-339 |
 | M4.9 | Filing pack | Line-by-line worksheet PDF + slip summary + missing-document checklist; status tracking; post-filing NOA comparison | FR-246, FR-248 |
-| M4.10 | Email receipts | Receipts/bills via the mailbox → documents → evidence matching | Module 22 (FR-380–385) |
+| M4.10 | Email receipts | Receipts/bills via each person's email routes → documents → evidence matching | Module 22 (FR-380–385) |
 | M4.11 | Advisor access | Read-only, scoped, expiring grants; accountant view of the filing pack | Module 23 (FR-390–395) |
 
 **Exit test (your 2026 tax year, filed in spring 2027):**

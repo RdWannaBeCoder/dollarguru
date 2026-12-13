@@ -18,10 +18,10 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 | Money/decimal | stdlib `decimal` + own `Money` type | Exactness (ADR-004) |
 | Data/stats | NumPy (Monte Carlo, vectorized amortization), Polars for reports | Fast; Monte Carlo is seeded |
 | Files | `ofxtools` (OFX/QFX), stdlib `csv`, `pypdf` / `pdfplumber` (PDF statements) | Free; handles Canadian bank exports |
-| Email | `imap-tools` (IMAP polling), `mail-parser` | Build instead of paying for an inbound-email service |
+| Email | `imap-tools` (IMAP polling of the household forwarding mailbox and of optional per-person IMAP routes), `mail-parser`; AWS mode reads SES-received messages from S3 | Build instead of paying for an inbound-email service (ADR-022) |
 | HTTP clients | `httpx` (async), `tenacity` (retries) | |
 | Connectors | `plaid-python` (official) for Scotiabank, Tangerine, RBC (and Sun Life if listed); statement/CSV parsers per institution; Questrade and Wealthsimple adapters deferred | See ADR-006 |
-| LLM | `anthropic` SDK; Claude Agent SDK (Python) for the orchestrator loop | Tool use, prompt caching, streaming |
+| LLM | `anthropic` SDK; Claude Agent SDK (Python) for Guru's orchestrator loop | Tool use, prompt caching, streaming |
 | MCP | `mcp` (official Python SDK), streamable HTTP + stdio | ADR-015 |
 | Crypto | `pynacl` (libsodium), `pyrage` / `age` CLI for the vault | Envelope encryption |
 | Auth | Own implementation: Apple identity-token verification (`pyjwt` + Apple JWKS), `webauthn` (passkeys) | Small, standard, no vendor |
@@ -48,7 +48,7 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 
 | Concern | Choice |
 |---|---|
-| Compute | **Your Mac** (Apple silicon) as the production host (ADR-021). Portable targets: another Mac, a Mac mini, or a Linux VM (Ubuntu 24.04 LTS; 2 vCPU / 2–4 GB is enough for two users) |
+| Compute | **Your Mac** (Apple silicon) as the production host (ADR-021). Portable targets: another Mac, a Mac mini, or a Linux VM (Ubuntu 24.04 LTS; 2 vCPU / 2–4 GB is enough for two users). **AWS mode** (ADR-023): EC2 `t4g.small` + RDS for the personal profile, ECS Fargate for distribution; see `10-deployment-modes.md` |
 | Runtime | Docker Compose v2 on a macOS Docker runtime (OrbStack, Docker Desktop or Colima), started at login by launchd; Docker Engine + systemd on Linux. **Multi-arch images** (arm64 + amd64), built locally on the host; GHCR optional |
 | Network | Tailscale (free personal plan) on the host and the iPhone; services bound to the Tailscale interface only; `tailscale serve` HTTPS on a stable name `dollarguru.<tailnet>.ts.net` (the name moves with the host); macOS firewall on |
 | IaC / host setup | `infra/hosts/<host>.env` profiles; `infra/hosts/macos/` (launchd plists: stack, backup, drill; setup script) and `infra/hosts/linux/` (systemd units, cloud-init); OpenTofu modules kept for the cloud-VM target only |
@@ -56,7 +56,7 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 | Backups | restic (client-side encrypted) → external drive nightly; a second rotated offsite drive; cloud bucket opt-in only; monthly automated restore drill; `make migrate-host` reuses the same backup/restore path |
 | CI/CD | GitHub Actions for lint → type-check → test only (synthetic data). Deploy is local on the host: `make prod-deploy` (build, migrate, restart, health check, auto-rollback) |
 | Monitoring | Local: console health page (jobs, syncs, last backup, last drill) + push alert to your phone on failure. Optional and off by default: Healthchecks.io heartbeats (no financial data), Sentry with PII scrubbing |
-| Secrets | age-encrypted `secrets.age` (kept outside git or encrypted in it); master key in the macOS Keychain on a Mac host (`SecretStore=keychain`), tmpfs on Linux, KMS in cloud later |
+| Secrets | age-encrypted `secrets.age` (kept outside git or encrypted in it); master key in the macOS Keychain on a Mac host (`SecretStore=keychain`), tmpfs on Linux; AWS mode uses Secrets Manager and a KMS key (`SecretStore=aws`, ADR-023) |
 
 ---
 
@@ -83,7 +83,7 @@ Rule (ADR-016): **build when it is cheaper over 24 months and adds no compliance
 | AI agent (14, 15, 20) | **Build** on the Claude API | Build | Pay per token |
 | FX (all) | **Build** on Bank of Canada Valet (free) | Same | |
 | Cash-flow calendar, debt planner, reports (18, 19, 21) | **Build** | Build | |
-| Email forwarding (22) | **Build:** IMAP polling of a dedicated mailbox | Build: inbound email (SES/Cloudflare) | |
+| Email forwarding (22) | **Build:** per-person forwarding addresses as plus-addresses on one household mailbox, polled over IMAP; optional per-person IMAP | Build: SES email receiving on a DollarGuru domain (already used in AWS mode); Gmail/Outlook OAuth for the IMAP route | ADR-022 |
 | Advisor access (23) | **Build** | Build | |
 | Credit score (24) | **Build:** import | Buy: bureau partner | |
 | Benefits, CRA notices (25) | **Build:** NOA parser, benefit schedules from rulesets | Build | |
@@ -108,7 +108,7 @@ Rule (ADR-016): **build when it is cheaper over 24 months and adds no compliance
 | Domain (optional) | | about US$1 |
 | **Total** | | **about US$10–20/month** |
 
-If you later move to a cloud VM, add about US$12–24/month (a 2 GB or 4 GB droplet in Toronto).
+Hosting in **AWS mode** instead (ADR-023, `ca-central-1` list prices, Dec 2026, before HST): about **US$42/month** for the personal profile (EC2 `t4g.small`, RDS `db.t4g.micro`, S3, KMS, Secrets Manager, SES), so about US$53–61 all-in; about US$246/month hosting for the distribution profile. Line-by-line costs are in `10-deployment-modes.md`.
 
 Track actual LLM spend in the app: `agent_turn.tokens` × price table, shown in the console.
 

@@ -1,4 +1,6 @@
-# 05 · AI CFO Agent Design
+# 05 · Guru: AI Agent Design
+
+Guru is DollarGuru's AI agent: one orchestrator that answers questions, narrates insights and proposes edits. Earlier drafts and PRD v2.1 call it the "CFO orchestrator" or "AI CFO"; those names are retired.
 
 PRD Modules 14 (agent), 15 (purchase decisions), 20 (insight feed and digest) and 27 (MCP). This builds on ADR-007 and ADR-009.
 
@@ -20,7 +22,7 @@ flowchart TB
         INS["Insight candidates<br/>(detectors)"]
     end
     CC["Context card builder<br/>(household summary, cached)"]
-    ORCH["CFO orchestrator<br/>(Claude Sonnet, tool loop)"]
+    ORCH["Guru (orchestrator)<br/>(Claude Sonnet, tool loop)"]
     WF["Workflow prompts<br/>cash-flow · budget · investment · GIC · property · tax · retirement · purchase · household"]
     TOOLS["Tool layer (typed, household-scoped)<br/>read tools · simulate tools · propose tools"]
     ENG["Engines + application services"]
@@ -58,7 +60,7 @@ The MCP server (ADR-015) exposes the **read** tools from Phase 1, adding **simul
 
 ## 4. Prompting design
 
-- **System prompt** (versioned in `intelligence/agent/prompts/system.md`): role ("DollarGuru's AI CFO for this household"); hard rules (numbers only from tools; say "I don't know" or "I estimate" with the certainty label; never recommend a specific security; never imply an action was taken; Canadian context first; cite sources by tool result); style (concise, the answer first, then why, then what you could do).
+- **System prompt** (versioned in `intelligence/agent/prompts/system.md`): role ("Guru, DollarGuru's AI agent for this household"); hard rules (numbers only from tools; say "I don't know" or "I estimate" with the certainty label; never recommend a specific security; never imply an action was taken; Canadian context first; cite sources by tool result); style (concise, the answer first, then why, then what you could do).
 - **Context card**, regenerated on `household_changed` and cached with prompt caching:
     - members (first names, ages)
     - province
@@ -68,7 +70,7 @@ The MCP server (ADR-015) exposes the **read** tools from Phase 1, adding **simul
     - open urgent insights
     - stated preferences (MemoryItems)
     - last-sync freshness per connection
-- **Workflow prompts**: short playbooks the orchestrator loads for a question type. Example for *Purchase*: (1) restate the purchase; (2) `simulate_purchase` for cash vs each financing option; (3) check the emergency-fund floor and goals; (4) give opportunity cost; (5) offer 2–3 alternatives; (6) show assumptions; (7) offer `record_decision`. This meets FR-300 to FR-315; the output is a reasoned assessment, not approve/reject.
+- **Workflow prompts**: short playbooks Guru loads for a question type. Example for *Purchase*: (1) restate the purchase; (2) `simulate_purchase` for cash vs each financing option; (3) check the emergency-fund floor and goals; (4) give opportunity cost; (5) offer 2–3 alternatives; (6) show assumptions; (7) offer `record_decision`. This meets FR-300 to FR-315; the output is a reasoned assessment, not approve/reject.
 - **Few-shot examples** live in the eval set, not the prompt, to keep the prompt small.
 
 ## 5. Guards (run on every answer and every narrated insight)

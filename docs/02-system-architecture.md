@@ -17,7 +17,7 @@ flowchart LR
     Q["Scotiabank · Tangerine · RBC<br/>(via Plaid; statement fallback)"]
     W["Sun Life group RRSP<br/>(Plaid or my Sun Life export)"]
     F["Statement files<br/>CSV / OFX / QFX / PDF"]
-    E["Mailbox (IMAP)<br/>bank alerts, receipts"]
+    E["Per-person email routes<br/>(forwarding address or own IMAP)<br/>bank alerts, receipts"]
     B["Bank of Canada Valet<br/>FX rates"]
     M["Fund unit prices<br/>(provider holdings / statements)"]
     L["Anthropic API<br/>(Claude models)"]
@@ -55,7 +55,7 @@ flowchart TB
     subgraph VM["Host: your Mac now (portable) — Docker Compose — Tailscale only"]
         CADDY["Caddy (TLS, reverse proxy)"]
         API["api — FastAPI<br/>REST + OpenAPI, auth, console"]
-        AGENT["agent — FastAPI<br/>CFO orchestrator, chat SSE"]
+        AGENT["agent — FastAPI<br/>Guru orchestrator, chat SSE"]
         MCP["mcp — MCP server<br/>(read-only tools)"]
         WRK["worker — Procrastinate<br/>sync, projection, detectors, snapshots"]
         SCH["scheduler — periodic jobs"]
@@ -81,13 +81,13 @@ flowchart TB
 | Container | Responsibility | Tech |
 |---|---|---|
 | **api** | Auth, REST resources for every context, file upload, the OpenAPI contract, the web console (server-rendered pages), webhooks (Plaid) | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2, Jinja2 + HTMX for the console |
-| **agent** | Conversational CFO: session handling, tool routing, streaming answers (SSE), approval requests, insight narration | Same codebase, separate process; Anthropic Python SDK / Claude Agent SDK |
+| **agent** | Guru, the conversational agent: session handling, tool routing, streaming answers (SSE), approval requests, insight narration | Same codebase, separate process; Anthropic Python SDK / Claude Agent SDK |
 | **mcp** | Read-only MCP tools over the same application services (Module 27, pulled forward) | Official MCP Python SDK, streamable HTTP; stdio shim for Claude Desktop |
 | **worker** | Background jobs: connector syncs, raw-to-ledger projection, categorization, recurring detection, budget/forecast recompute, insight detectors, snapshots, price/FX fetch, email polling, document extraction, notification dispatch | Procrastinate (Postgres-backed queue), same codebase |
 | **scheduler** | Cron-like periodic tasks | Procrastinate periodic tasks |
 | **PostgreSQL** | System of record. RLS by `household_id`; JSONB for raw payloads; optional pgvector later for document search | PostgreSQL 17 |
-| **Document store** | Original documents and statements, encrypted per file | Local volume behind a `BlobStore` interface (S3 later) |
-| **Secrets vault** | Provider tokens (Plaid access tokens), API keys | age-encrypted file + in-memory decryption; `SecretStore` interface (KMS later) |
+| **Document store** | Original documents and statements, encrypted per file | Local volume behind a `BlobStore` interface (S3 in AWS mode, ADR-023) |
+| **Secrets vault** | Provider tokens (Plaid access tokens), API keys | age-encrypted file + in-memory decryption; `SecretStore` interface (Secrets Manager + KMS in AWS mode, ADR-023) |
 | **iOS app** | All PRD screens; local read cache; capture; notifications; widgets | Swift 6, SwiftUI, Swift Charts, GRDB, swift-openapi-generator client, VisionKit/Vision |
 
 **One codebase, several processes.** `api`, `agent`, `mcp`, `worker` and `scheduler` are entry points of one Python package (`dollarguru`), started with different commands. This is the cheapest architecture to build with Claude Code and to run on one VM. The context boundaries in §4 keep a later split possible.
@@ -173,7 +173,11 @@ The agent's tools are the same application services the REST API uses. The full 
 2. The app uploads the image or PDF plus the on-device text. The server stores the encrypted original (`Document`).
 3. The worker extracts structure. Known layouts (Canadian slips: T4, T5, T3, T5008, RRSP receipts; your own bank statements) use **template parsers built from samples**. Other documents use Claude vision with a JSON schema. Each field gets a confidence, and anything below threshold goes to `needs_review`.
 4. A matcher proposes `EvidenceLink`s: receipt ↔ transaction (amount, date ± 5 days, merchant similarity), slip ↔ tax profile.
-5. Email (Module 22): a dedicated mailbox is polled over IMAP. Bank alert emails become `RawRecord(kind=email_alert)`, a near-real-time signal that is reconciled later against provider or statement data. Receipts and bills become Documents.
+5. Email (Module 22, ADR-022): email is configured **per person, not per device and not once per install**. Each person adds one or more `EmailRoute`s in the app (Settings → Email alerts). Only the backend worker ever reads mail; phones never poll IMAP.
+    - **Forwarding route (default).** The person gets a private, rotatable address and adds a filter in their own Gmail, Outlook or iCloud that forwards only bank alerts and receipts to it. In local mode the address is a plus-address on one household-owned mailbox (`dg.inbox+<token>@…`), and the worker polls that mailbox over IMAP and routes each message by the `<token>` in `Delivered-To`/`To`. In AWS mode it is `<token>@in.<your-domain>` on SES email receiving, which writes the raw message to S3 and enqueues a job. The same `EmailRoute` table and parsers serve both.
+    - **IMAP route (optional).** The person connects their own mailbox. The app sends the login once over TLS to the API, which stores it through `SecretStore` as a `Connection(adapter=email)`; the device keeps nothing. The worker reads only the chosen label or folder and only allowlisted senders. Gmail works with an app password (2-Step Verification on); Outlook.com requires OAuth for IMAP, so that provider waits for an OAuth flow. Google's restricted-scope review makes this route personal-phase only unless OAuth verification is done at the Distribution Gate.
+    - **Setup and verification.** Gmail and Outlook send a confirmation message to a new forwarding address. The worker classifies it as `forwarding_verification` and shows the code in the app for the person to enter. It never clicks links. A "Send test" button confirms the route end to end.
+    - **Processing.** Each accepted message becomes an `EmailIngest` tagged with `person_id` and `email_route_id`. Bank alerts become `RawRecord(kind=email_alert)`, a near-real-time signal that is reconciled later against provider or statement data. Receipts and bills become Documents. Messages from senders outside the route's allowlist are dropped and counted, not stored.
 
 ### 3.5 Tax (Module 12, Phase 4)
 
@@ -279,7 +283,7 @@ Moving hosts means: back up, copy, restore, then point the stable Tailscale name
     - An encrypted cloud bucket stays an **opt-in** choice for later. restic encrypts before upload, so the provider can't read the data.
 - **Monthly restore drill:** restore the latest snapshot into a scratch Compose project, run integrity checks (row counts, INV tests, a sample query), report, tear down.
 - **Monitoring:** local first. The console's health page shows job runs, sync status, the last backup and the last drill, and a push notification goes to your phone if the nightly backup or drill fails. A third-party heartbeat service (e.g. Healthchecks.io, which receives no financial data) and Sentry are optional and off by default.
-- **Distribution path (after personal validation):** the same images run on AWS `ca-central-1` (ECS Fargate or a small Kubernetes cluster), RDS PostgreSQL, S3 with SSE-KMS, KMS-backed `SecretStore`, public ingress with a WAF, and commercial aggregators. That is the *Distribution Gate* (ADR-020), not part of Phases 0–4.
+- **AWS mode (ADR-023):** the same images can run on AWS `ca-central-1`, chosen by `DG_DEPLOY_MODE=aws`. The **personal profile** is one EC2 host running this Compose file with RDS PostgreSQL, S3 (SSE-KMS), a KMS-backed `KeyProvider`, Secrets Manager and SES receiving, still Tailscale-only. The **distribution profile** (ECS Fargate, Multi-AZ RDS, ALB + WAF) is what the *Distribution Gate* (ADR-020) requires. Architecture, switch steps and monthly costs for both modes: `10-deployment-modes.md`.
 
 ---
 
@@ -305,7 +309,7 @@ Moving hosts means: back up, copy, restore, then point the stable Tailscale name
 | 0 Foundation | Repo, CI, self-hosted Mac host + Tailscale (portable host profiles), Postgres + RLS, core/money/provenance, outbox, audit, identity, seed taxonomy, rulesets structure, iOS shell with auth and the 5 tabs, web console shell | Connectors |
 | 1 Core money | Connectivity framework + adapters (Plaid trial for Scotiabank/Tangerine/RBC/Sun Life, files and statements, IMAP bank alerts), projection pipeline, categorization, rules, transfers, budgets, recurring, basic net worth, detectors with templates, APNs, **MCP read-only server**, statement documents | LLM narration |
 | 2 Wealth & planning | Holdings/prices/ACB, fixed-income engine, property and amortization engines, goals, cash-flow forecast, debt planner, contribution room, retirement (deterministic + Monte Carlo), reports | Tax filing |
-| 3 AI CFO | Agent container, context card, tool layer, approvals, narration + faithfulness checks, scenario simulator, purchase advisor, memory with consent, evals harness | Autonomous actions |
+| 3 Guru (AI agent) | Agent container, context card, tool layer, approvals, narration + faithfulness checks, scenario simulator, purchase advisor, memory with consent, evals harness | Autonomous actions |
 | 4 Canadian tax | Tax context (CA plugin), slip templates, TaxItems, T1 estimate engine, filing pack, benefits and notices, document vault, email receipts, advisor grants | NETFILE certification (deferred to the Distribution Gate) |
 | 5 US | `tax_us` plugin, US enums and rulesets, US slips, USD accounts at full parity, FinanceKit adapter (US Apple Card/Cash) | — |
 | 6 Cross-border | `xborder` plugin: residency periods, FTC calculation, T1135/FBAR/8938 detection, coordinated packs, professional-review workflow | Treaty determinations without a professional |
