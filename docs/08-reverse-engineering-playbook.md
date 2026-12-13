@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Setup (on your Mac, not the VM)
+## 1. Setup (on your Mac, outside the repo and never inside the production stack)
 
 ```bash
 # from a trusted directory OUTSIDE the dollarguru repo

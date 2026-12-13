@@ -1,7 +1,7 @@
 # 02 · System Architecture
 
 **Status:** v1.0 · Dec 12, 2026
-**Shape:** a modular monolith in Python, one PostgreSQL database, a native iOS app, a small web console, and an MCP server. It runs on one Canadian-region VM for Phases 0–4 (personal use). Every external dependency sits behind an interface, so moving to managed cloud services at distribution time changes configuration, not code.
+**Shape:** a modular monolith in Python, one PostgreSQL database, a native iOS app, a small web console, and an MCP server. It is self-hosted on your Mac for Phases 0–4 (personal use), packaged so it can move to another Mac, a Mac mini or a cloud VM without code changes (ADR-021). Every external dependency sits behind an interface, so moving to managed cloud services at distribution time changes configuration, not code.
 
 ---
 
@@ -52,7 +52,7 @@ flowchart TB
         WEB["Web console (browser)"]
         CC["Claude Desktop / Claude Code<br/>(MCP client)"]
     end
-    subgraph VM["Canadian VM — Docker Compose — Tailscale only"]
+    subgraph VM["Host: your Mac now (portable) — Docker Compose — Tailscale only"]
         CADDY["Caddy (TLS, reverse proxy)"]
         API["api — FastAPI<br/>REST + OpenAPI, auth, console"]
         AGENT["agent — FastAPI<br/>CFO orchestrator, chat SSE"]
@@ -242,23 +242,44 @@ docs/   (this pack)
 
 ---
 
-## 6. Deployment (Phases 0–4: personal)
+## 6. Deployment (Phases 0–4: personal, self-hosted)
 
 ```mermaid
 flowchart LR
     subgraph Tailnet["Tailscale tailnet (private)"]
-        PH["iPhone"] --- VM
-        MAC["Mac"] --- VM
-        GH["GitHub Actions runner<br/>(tailscale/github-action)"] --- VM
+        PH["iPhone<br/>(Tailscale app)"] --- HOST
+        OTHER["Other devices<br/>(optional)"] --- HOST
     end
-    VM["VM (Toronto)<br/>Docker Compose"] -- "outbound only" --> Ext["Plaid · Sun Life<br/>Anthropic · APNs · BoC · IMAP"]
-    VM -. "restic" .-> BK["Offsite bucket (Canada)"]
+    subgraph HOST["Host = your Mac (today) · dollarguru.&lt;tailnet&gt;.ts.net"]
+        RT["Docker runtime<br/>(Linux VM, arm64)"]
+        PROD["Compose project dollarguru-prod<br/>api · agent · mcp · worker · scheduler · postgres · caddy"]
+        DEV["Compose project dollarguru-dev<br/>(synthetic Rivera data)"]
+        LD["launchd agents<br/>stack start · nightly backup · monthly restore drill"]
+        KC["macOS Keychain<br/>vault master key"]
+    end
+    HOST -- "outbound only" --> Ext["Plaid · Anthropic · APNs · BoC Valet · IMAP"]
+    HOST -. "restic, nightly (encrypted)" .-> DISK["External drive(s)"]
 ```
 
-- **No public ingress.** The API, console and MCP endpoints are reachable only inside your Tailscale tailnet. The iPhone runs the Tailscale app. This removes most of the attack surface for a single-user system that holds full financial data. APNs, Plaid, Anthropic and the rest are outbound calls. Plaid webhooks are optional: without them, scheduled polling is enough.
-- Containers: `caddy`, `api`, `agent`, `mcp`, `worker`, `scheduler`, `postgres`. Everything is pinned by digest. Compose is applied by `infra/scripts/deploy.sh` (pull, migrate, restart, health check).
-- Backups: nightly `pg_dump` plus the document store, using restic (encrypted) to an S3-compatible bucket in a Canadian region. Retention is 7 daily, 8 weekly and 12 monthly. A **monthly restore drill** runs as a scheduled job against a scratch database and reports through healthchecks.
-- **Distribution path (after personal validation):** the same images run on AWS `ca-central-1` (ECS Fargate or a small Kubernetes cluster), RDS PostgreSQL, S3 with SSE-KMS, KMS-backed `SecretStore`, public ingress with a WAF, and Plaid or commercial aggregators. That migration is listed in `07-phase-plan.md` as the *Distribution Gate*. It is not part of Phases 0–4.
+**The host is a role, not a machine.** Everything that makes DollarGuru run is in three movable things:
+1. the **Compose project** (`infra/compose.yaml` plus a host profile `infra/hosts/<host>.env`)
+2. **two data volumes**: `pgdata` (PostgreSQL) and `blobs` (encrypted documents and raw payloads)
+3. the **age-encrypted secrets vault** plus its master key
+
+Moving hosts means: back up, copy, restore, then point the stable Tailscale name at the new machine. The iPhone app always talks to `dollarguru.<tailnet>.ts.net`, so it never needs reconfiguring. Step by step: `docs/runbooks/host-migration.md`.
+
+- **No public ingress.** The API, console and MCP endpoints listen only on the host's Tailscale interface (`tailscale serve` provides HTTPS with a `*.ts.net` certificate). macOS firewall on; nothing is bound to LAN or public interfaces. Plaid webhooks are not used; scheduled polling is enough.
+- **Runtime on macOS:** a Docker runtime for Apple silicon (OrbStack, Docker Desktop or Colima), started at login. All images are built **multi-arch (arm64 + amd64)** so the same tags run on a Mac or an x86 cloud VM. Containers use `restart: unless-stopped`.
+- **Always on:** a `launchd` agent (`infra/hosts/macos/com.dollarguru.stack.plist`) waits for the Docker runtime and runs `docker compose -p dollarguru-prod up -d` at login. Recommended macOS settings: start up automatically after a power failure, and an automatic login (or a dedicated macOS user for the stack) so the stack comes back after a reboot.
+- **Sleep tolerance:** the scheduler records `last_run_at` for every periodic job and **runs missed jobs once on wake/start**, so overnight sleep only delays syncs and alerts. Plaid's sync cursor guarantees no transactions are lost.
+- **Prod and dev side by side:** separate Compose project names, volumes, ports and secrets. `dev` never sees prod data or credentials. A heavy test run can be throttled with Docker CPU limits on the dev project.
+- **Deploy:** on the host, `make prod-deploy` builds (or pulls) the images, runs migrations, restarts with a health check, and rolls back on failure. GHCR images are optional: building locally keeps everything off the cloud. CI on GitHub runs tests only and never touches prod or real data.
+- **Backups:** nightly at 03:30 (launchd), `pg_dump` plus the blob volume go to **restic repositories on an external drive** (encrypted client-side; the key is in Keychain and a printed recovery copy). Retention is 7 daily, 8 weekly and 12 monthly.
+    - A **second offsite copy** is strongly recommended against theft, fire or a dead laptop. Rotate a second encrypted drive kept elsewhere.
+    - An encrypted cloud bucket stays an **opt-in** choice for later. restic encrypts before upload, so the provider can't read the data.
+- **Monthly restore drill:** restore the latest snapshot into a scratch Compose project, run integrity checks (row counts, INV tests, a sample query), report, tear down.
+- **Monitoring:** local first. The console's health page shows job runs, sync status, the last backup and the last drill, and a push notification goes to your phone if the nightly backup or drill fails. A third-party heartbeat service (e.g. Healthchecks.io, which receives no financial data) and Sentry are optional and off by default.
+- **Distribution path (after personal validation):** the same images run on AWS `ca-central-1` (ECS Fargate or a small Kubernetes cluster), RDS PostgreSQL, S3 with SSE-KMS, KMS-backed `SecretStore`, public ingress with a WAF, and commercial aggregators. That is the *Distribution Gate* (ADR-020), not part of Phases 0–4.
 
 ---
 
@@ -268,7 +289,7 @@ flowchart LR
 |---|---|
 | Multi-tenancy | `household_id` on every row; Postgres RLS (`SET app.household_id`) on every session; a superuser bypass only for migrations. INV-07 tests. |
 | Auth | Sign in with Apple → server session; passkeys for the web console; device-bound refresh tokens; Face ID gate in the app (ADR-018). |
-| Encryption | Disk encryption on the VM; TLS everywhere (Caddy, internal CA on the tailnet); per-file envelope encryption for documents and raw payloads (libsodium secretbox, data keys wrapped by a master key from the vault); provider tokens in the vault only. |
+| Encryption | Disk encryption on the host (FileVault on a Mac, LUKS or provider encryption on a VM); TLS everywhere (Caddy, internal CA on the tailnet); per-file envelope encryption for documents and raw payloads (libsodium secretbox, data keys wrapped by a master key from the vault); provider tokens in the vault only. |
 | Audit | `AuditLog` hash chain; every agent tool call and approval is logged. |
 | Observability | Structured JSON logs (structlog) → local Loki + Grafana (or plain journald at first); job metrics from Procrastinate tables; Healthchecks.io (free tier) pings from scheduled jobs; Sentry (free developer tier) for API and iOS crash reports, with PII scrubbing. |
 | Config | 12-factor env vars + `rulesets/` data in git; feature flags in a `feature_flag` table (per household). |
@@ -281,7 +302,7 @@ flowchart LR
 
 | Phase | Architecture added | Stays out |
 |---|---|---|
-| 0 Foundation | Repo, CI, VM + Tailscale, Postgres + RLS, core/money/provenance, outbox, audit, identity, seed taxonomy, rulesets structure, iOS shell with auth and the 5 tabs, web console shell | Connectors |
+| 0 Foundation | Repo, CI, self-hosted Mac host + Tailscale (portable host profiles), Postgres + RLS, core/money/provenance, outbox, audit, identity, seed taxonomy, rulesets structure, iOS shell with auth and the 5 tabs, web console shell | Connectors |
 | 1 Core money | Connectivity framework + adapters (Plaid trial for Scotiabank/Tangerine/RBC/Sun Life, files and statements, IMAP bank alerts), projection pipeline, categorization, rules, transfers, budgets, recurring, basic net worth, detectors with templates, APNs, **MCP read-only server**, statement documents | LLM narration |
 | 2 Wealth & planning | Holdings/prices/ACB, fixed-income engine, property and amortization engines, goals, cash-flow forecast, debt planner, contribution room, retirement (deterministic + Monte Carlo), reports | Tax filing |
 | 3 AI CFO | Agent container, context card, tool layer, approvals, narration + faithfulness checks, scenario simulator, purchase advisor, memory with consent, evals harness | Autonomous actions |

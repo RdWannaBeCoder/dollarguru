@@ -22,3 +22,4 @@ make help    # every target
 DollarGuru is read-only by design: it never moves money or places trades (INV-10).
 `make arch` enforces that with `tools/check_money_movement.py`; its rules live in
 `tools/money_movement_denylist.toml` and change only through a reviewed PR.
+

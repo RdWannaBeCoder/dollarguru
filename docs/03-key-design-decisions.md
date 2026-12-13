@@ -14,7 +14,7 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 | 008 | Jurisdiction plugins; tax rules as versioned data + code per tax year | Accepted |
 | 009 | Agent = one orchestrator with typed tools on Claude; rules-first insights; approval gate; advice perimeter | Accepted |
 | 010 | On-device OCR + template parsers + Claude vision fallback for documents | Accepted |
-| 011 | One Canadian-region VM, Docker Compose, Tailscale-only access for Phases 0–4 | Accepted |
+| 011 | One Canadian-region VM, Docker Compose, Tailscale-only access for Phases 0–4 | **Superseded by 021** |
 | 012 | Envelope encryption; age-encrypted secrets vault; restic backups | Accepted |
 | 013 | iOS: server-authoritative, GRDB read cache, no CloudKit | Accepted |
 | 014 | Tax: build the estimate engine + filing pack; file via certified software; defer certification | Accepted |
@@ -24,6 +24,7 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 | 018 | Auth: Sign in with Apple + passkeys; Face ID app lock | Accepted |
 | 019 | Testing: property tests for engines, golden vectors for tax, evals for the agent | Accepted |
 | 020 | Distribution Gate: the explicit checklist before anyone other than your household uses it | Accepted |
+| 021 | Self-host on your Mac for Phases 0–4; host-portable packaging (Mac → Mac mini → cloud VM) | Accepted |
 
 ---
 
@@ -172,7 +173,9 @@ Details in `05-ai-agent-design.md`.
 
 ---
 
-## ADR-011 · Hosting for Phases 0–4
+## ADR-011 · Hosting for Phases 0–4 (superseded by ADR-021)
+
+> Superseded Dec 12, 2026: the household chose to self-host on its Mac. Kept for history; the cloud VM remains the documented alternative target.
 
 **Decision.** One Linux VM in a **Canadian region** (**Toronto**, as decided; for example DigitalOcean TOR1 or AWS Lightsail `ca-central-1`), 2 vCPU / 4 GB RAM / 80 GB disk, Docker Compose, **Tailscale-only access**, OpenTofu for the VM, DNS and backup bucket. Verify current pricing at setup; this class of VM is typically in the low tens of dollars per month.
 
@@ -191,9 +194,9 @@ Details in `05-ai-agent-design.md`.
 ## ADR-012 · Secrets, encryption, backups
 
 **Decision.**
-- Secrets (Plaid access tokens, my Sun Life session material if an export helper is used, the Anthropic key, the APNs key) live in an **age-encrypted vault file**. The master identity is held in the VM's root-only tmpfs at boot, entered via `deploy.sh` from your password manager. Access goes through the `SecretStore` interface (AWS KMS / Secrets Manager adapter later).
+- Secrets (Plaid access tokens, my Sun Life session material if an export helper is used, the Anthropic key, the APNs key) live in an **age-encrypted vault file**. On a Mac host the master identity is stored in the **macOS Keychain** and read by the launchd start script; on a Linux host it is held in root-only tmpfs, entered at deploy from your password manager. Access goes through the `SecretStore` interface (AWS KMS / Secrets Manager adapter later).
 - Raw payloads and documents use per-object envelope encryption (libsodium secretbox, a random data key wrapped by the master key).
-- Backups: restic (encrypted) to a Canadian-region S3-compatible bucket, with monthly automated restore drills.
+- Backups: restic (encrypted client-side) to local external drives, with a rotated offsite drive; a cloud bucket is opt-in only. Monthly automated restore drills (ADR-021).
 
 ---
 
@@ -236,7 +239,7 @@ Details in `05-ai-agent-design.md`.
 **Rule.** Build when the 24-month total cost of building (your time via Claude Code, compute, upkeep) is lower than buying **and** building does not create compliance exposure you cannot carry. During personal use, buy only:
 - the Apple Developer Program (TestFlight, APNs; required)
 - Anthropic API usage
-- the VM and bucket
+- nothing for hosting during the personal phase (self-hosted on your Mac, ADR-021); external backup drives are a one-time purchase
 - a domain name (optional; only if you want a public name)
 
 Everything else is built or uses free tiers and official free APIs (Plaid Trial, BoC Valet).
@@ -294,3 +297,31 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 5. Advice perimeter reviewed by counsel (CSA/CIRO, provincial planner title rules).
 6. Tax filing path chosen (certification vs partner) and Quebec plan.
 7. Business model decided (subscription; no data selling, per NFR-014).
+
+---
+
+## ADR-021 · Self-host on your Mac; host-portable packaging
+
+**Context.** The household's Mac is always on (it sleeps only overnight, by choice), and the owner prefers not to keep personal financial data with a cloud provider during the personal phase. A cloud VM would cost about US$12–24/month for two users.
+
+**Decision.**
+1. **Production runs on your Mac** for Phases 0–4: Docker Compose project `dollarguru-prod` on a macOS Docker runtime, started by `launchd`, reachable only over Tailscale at a stable name (`dollarguru.<tailnet>.ts.net`).
+2. **Host portability is a requirement, not a hope.** The stack must lift and shift to (a) another Mac, (b) a Mac mini at home, or (c) a Linux cloud VM, with **no code changes and no iOS app changes**:
+    - Multi-arch images (arm64 + amd64); no macOS-only dependencies inside containers.
+    - All state lives in two named volumes (`pgdata`, `blobs`) plus the secrets vault; nothing is written to host paths outside `DG_DATA_DIR`.
+    - Host differences are isolated in `infra/hosts/<host>.env` and `infra/hosts/<os>/` (launchd plists for macOS, systemd units for Linux). Same `make` targets everywhere: `prod-deploy`, `backup`, `restore`, `drill`, `migrate-host`.
+    - Clients address the Tailscale name, never an IP or a machine name. Moving hosts transfers the name.
+    - `SecretStore` backends: `keychain` (macOS), `age-tmpfs` (Linux), `kms` (cloud, later).
+    - A **migration drill** (restore onto a second machine or a throwaway VM) is part of the M0.6 exit test, so portability is proven, not assumed.
+3. **Sleep tolerance:** periodic jobs catch up after sleep (`last_run_at` + run-missed-once). Overnight sleep is acceptable because DollarGuru's alerts work on a scale of hours to days.
+4. **Backups stay local by default** (encrypted external drives, one rotated offsite). Cloud backup is opt-in.
+
+**Consequences.**
+- Hosting cost is $0. Data stays on hardware you own, in Ontario.
+- Availability is bounded by the Mac: travel with the laptop, OS updates and power cuts pause monitoring. The scheduler catches up afterwards.
+- Your daily-use machine also hosts prod. This is mitigated by FileVault, the firewall, no LAN/public binding, separate prod/dev projects, the Keychain-held master key, and screen lock.
+- Data still leaves the Mac for the services that do the work: Plaid (bank data), Anthropic (minimized AI context; no documents in chat) and Apple Push (alert text, set to "private" on the lock screen). These are listed in `06-security-and-privacy.md`.
+
+**Revisit when.**
+- The Mac stops being always-on, or the laptop travels often → move to a Mac mini (same runbook).
+- More than your household uses it → the Distribution Gate (cloud, ADR-020).

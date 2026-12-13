@@ -11,12 +11,12 @@
 1. **One milestone = one branch = one PR.** Each milestone below is sized for roughly 1–3 Claude Code sessions.
 2. Before coding a milestone, Claude Code writes `docs/specs/M<id>.md`. This is a short spec listing the FR IDs covered, the API changes, the migrations, the tests, and any open questions. You review it, then Claude Code implements it.
 3. **Definition of done (every milestone):**
-   - tests green: unit, property, integration
-   - `openapi.json` regenerated, with no unintended breaking diff
-   - migrations reversible
-   - the iOS screen matches the PRD mockup, verified by a snapshot test
-   - docs updated
-   - `CHANGELOG.md` entry
+    - tests green: unit, property, integration
+    - `openapi.json` regenerated, with no unintended breaking diff
+    - migrations reversible
+    - the iOS screen matches the PRD mockup, verified by a snapshot test
+    - docs updated
+    - `CHANGELOG.md` entry
 4. **Engines first, then services, then API, then iOS.** Engines are pure functions and the cheapest place to get correctness right.
 5. **Seed data:** the synthetic *Rivera household* from the PRD screens (Ottawa, CAD, Northbank GIC maturing Jan 15, 2027 for $26,025) is the dev and test fixture throughout. Real data exists only in prod.
 6. **REA tasks** (`08-reverse-engineering-playbook.md`) are separate milestones that produce `docs/re/*.md` behaviour specs before the implementation milestone that uses them.
@@ -34,11 +34,11 @@
 | M0.3 | Database baseline | Postgres in Compose, Alembic, `schema/001_core.sql` as the first migration, RLS policies + session-variable middleware, audit hash chain, outbox table + dispatcher | NFR-004–006, ADR-003/005 |
 | M0.4 | Identity & household | SIWA verification, sessions, device refresh tokens, Household/Person/Membership/Consent, single-owner flow, passkey login for the console | NFR-002/003, FR-080 (partial) |
 | M0.5 | Platform data | Currency table, BoC Valet FX job, Institution seed with routing for **Scotiabank, Tangerine, RBC, Sun Life** (plus the major Canadian banks for later), Category taxonomy seed (incl. CRA T776 expense set), Merchant seed, `rulesets/ca/2026/` skeleton with TFSA/RRSP/FHSA limits and key deadlines (each cited) | FR-010, FR-020 |
-| M0.6 | Infra | OpenTofu VM in **Toronto**, Tailscale, Caddy, Compose prod profile, restic backups + restore drill job, Healthchecks pings, `deploy.sh`, GHCR images, deploy workflow over Tailscale | ADR-011/012 |
+| M0.6 | Host & ops (self-hosted, portable) | Multi-arch images; Compose `dollarguru-prod` and `dollarguru-dev` projects; `infra/hosts/macos/` launchd agents (stack, nightly backup, monthly drill) and Keychain `SecretStore`; `infra/hosts/linux/` systemd equivalents; Tailscale serve on `dollarguru.<tailnet>.ts.net`; restic to an external drive; `make prod-deploy / backup / restore / drill / migrate-host`; scheduler catch-up after sleep; `docs/runbooks/host-migration.md` | ADR-012/021 |
 | M0.7 | iOS shell | Xcode project, DGKit packages, design tokens from the PRD screens, 5-tab navigation (Home, Money, Wealth, Goals, AI CFO), SIWA sign-in, Face ID gate, generated OpenAPI client, GRDB cache + `/sync`, TestFlight build | §6 navigation |
 | M0.8 | Web console shell | HTMX console behind passkeys: health page, jobs page, audit viewer, manual data-entry forms (generic) | — |
 
-**Exit test:** you sign in on your iPhone over Tailscale, see an empty household with today's USD/CAD rate, and a backup has been restored successfully by the drill job.
+**Exit test:** you sign in on your iPhone over Tailscale, see an empty household with today's USD/CAD rate, the drill job has restored a backup successfully, and a **migration rehearsal** works: the latest backup restored onto a second machine (another Mac or a throwaway Linux VM) passes the same checks.
 
 ---
 
