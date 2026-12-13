@@ -7,7 +7,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ───────────── enums (extend with ALTER TYPE ... ADD VALUE; never reorder)
 CREATE TYPE certainty      AS ENUM ('verified','reported','estimated','user_asserted');
-CREATE TYPE data_source    AS ENUM ('plaid','questrade_api','wealthsimple','file_import','email','document','manual','derived','flinks','snaptrade','financekit');
+CREATE TYPE data_source    AS ENUM ('plaid','questrade_api','wealthsimple','file_import','email','wallet_tap','document','manual','derived','flinks','snaptrade','financekit');
 CREATE TYPE member_role    AS ENUM ('owner','adult','viewer','advisor');
 CREATE TYPE account_kind   AS ENUM ('depository','credit_card','line_of_credit','loan','mortgage','investment','fixed_income_holder','property','cash','other_asset','other_liability');
 CREATE TYPE registered_plan AS ENUM ('RRSP','SPOUSAL_RRSP','TFSA','FHSA','RESP','RDSP','LIRA','RRIF','LIF','DPSP','401K','IRA','ROTH_IRA','HSA','529');

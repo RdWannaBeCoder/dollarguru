@@ -25,7 +25,7 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 | 019 | Testing: property tests for engines, golden vectors for tax, evals for the agent | Accepted |
 | 020 | Distribution Gate: the explicit checklist before anyone other than your household uses it | Accepted |
 | 021 | Self-host on your Mac for Phases 0–4; host-portable packaging (Mac → Mac mini → cloud VM) | Accepted |
-| 022 | Email alerts and receipts are configured per person (forwarding address by default, own-mailbox IMAP optional); only the backend reads mail | Accepted |
+| 022 | Fast spend signals from Apple Wallet taps; bank-alert and receipt email configured per person (forwarding by default, own-mailbox IMAP optional); only the backend reads mail | Accepted |
 | 023 | Two deployment modes, local Mac (default) and AWS `ca-central-1`, selected by config behind ports | Accepted |
 
 ---
@@ -117,7 +117,7 @@ The `Institution.routing` field lists the preferred adapters per institution, so
 | Sun Life group RRSP | Plaid (if the listing works) → otherwise **my Sun Life export + statement parsing** | $0 | Detailed transactions are online-only at my Sun Life; REA-1 maps the own-account export flow. RRSP contribution receipts come from my Sun Life documents. Employer match into a DPSP is tracked as a separate account. |
 | Questrade / Wealthsimple (not used by your household) | Deferred adapters | — | Designed (Questrade official API; Wealthsimple own-account client) but not built until another user needs them (Distribution Gate). |
 | Any account without a connection | **File import**: CSV, OFX/QFX, PDF statements | $0 | Parsers per institution, built from your own statement samples. Claude vision handles unknown PDF layouts. |
-| Near-real-time spend signal | **Bank alert emails** through per-person email routes (ADR-022): a private forwarding address by default, or the person's own mailbox over IMAP | $0 | Parsed into `email_alert` raw records and reconciled with the provider or statement later. |
+| Near-real-time spend signal | **Apple Wallet taps** via the Shortcuts *Transaction* automation and a DollarGuru App Intent; optionally **bank alert emails** through per-person email routes (ADR-022) | $0 | Parsed into `email_alert` raw records and reconciled with the provider or statement later. |
 | GICs | Manual entry + statement/confirmation PDF parsing | $0 | No aggregator reliably exposes GIC terms (research gap). |
 | Property values | Manual, with valuation date and method | $0 | Comparable-sales sites are used by you, not scraped. |
 | FX | **Bank of Canada Valet API** | $0 | Free and keyless; cache daily rates. |
@@ -330,12 +330,13 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 
 ---
 
-## ADR-022 · Email inputs are per person, read only by the backend
+## ADR-022 · Fast spend signals and per-person email
 
 **Context.** Earlier versions assumed one dedicated mailbox for the whole install, polled over IMAP. That cannot tell which person an alert belongs to, does not fit two adults with different email accounts, and misses PRD FR-380 (a private forwarding address per user).
 
 **Decision.**
-1. Email input is configured **per person** as one or more `EmailRoute`s (domain model §9), created in the app with that person's `email_ingest` consent.
+0. **Apple Wallet taps are the primary fast spend signal.** DollarGuru ships an App Intent, *Log card purchase*, and each person adds the Shortcuts *Transaction* automation for their Wallet cards. Taps become `RawRecord(kind=wallet_tap)` and are reconciled against Plaid or statements, never trusted as the record. Reading the banks' own push notifications was considered and is impossible on iOS (no app can read another app's notifications). FinanceKit does not cover Canadian bank cards today.
+1. Bank alert emails are **optional**, for what Wallet can't see (physical-card and online purchases, e-Transfers). Email input is configured **per person** as one or more `EmailRoute`s (domain model §9), created in the app with that person's `email_ingest` consent.
 2. **Forwarding route (default).** Each route has a random, rotatable token. The person forwards bank alerts and receipts from their own mail provider to a private address carrying that token. In local mode the address is a plus-address on one household-owned mailbox, polled over IMAP and routed by token. In AWS mode it is `<token>@in.<your-domain>` on SES email receiving (ADR-023).
 3. **IMAP route (optional).** A person may instead connect their own mailbox. The login is stored only through `SecretStore`, and the worker reads one chosen folder or label, allowlisted senders only. Gmail uses an app password in the personal phase. Outlook.com needs OAuth, and distributing a Gmail-reading app needs Google's restricted-scope verification, so both wait for the Distribution Gate.
 4. **Devices never read email.** The iPhone only shows the route, its setup steps, verification codes and a test button. iOS background limits, credentials on several devices and duplicate ingestion rule out device-side polling.
@@ -343,7 +344,7 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 
 **Rejected.** One shared mailbox (no attribution, misses FR-380). Per-device IMAP (unreliable on iOS, spreads credentials, duplicates). IMAP-only (needs a login to each person's whole inbox, and OAuth work per provider).
 
-**Revisit when.** A provider offers a scoped, read-only alert feed, or the Distribution Gate brings OAuth verification for Gmail and Outlook.
+**Revisit when.** FinanceKit (or another Apple API) covers Canadian bank cards, a provider offers a scoped, read-only alert feed, or the Distribution Gate brings OAuth verification for Gmail and Outlook.
 
 ---
 

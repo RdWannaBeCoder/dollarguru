@@ -40,7 +40,7 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 | Local store | GRDB.swift (SQLite) in an App Group container, shared with widgets |
 | Capture/OCR | VisionKit document camera, Vision text recognition (plus document recognition on iOS 26) |
 | Security | Keychain (refresh token), LocalAuthentication (Face ID), App Transport Security; Tailscale app for network reachability in the personal phase |
-| Extensions | WidgetKit (net worth, safe-to-spend, next GIC maturity), Share Extension (receipts/statements), Notification Service Extension (rich insight pushes), App Intents ("Hey Siri, can I afford…") |
+| Extensions | WidgetKit (net worth, safe-to-spend, next GIC maturity), Share Extension (receipts/statements), Notification Service Extension (rich insight pushes), App Intents ("Hey Siri, can I afford…", and *Log card purchase* for the Wallet *Transaction* automation, ADR-022) |
 | Quality | Swift Testing, `swift-snapshot-testing` (screen snapshots against the PRD mockups), XCUITest for critical flows |
 | Build/distribute | Xcode 26; TestFlight (internal testers = household); fastlane optional; Xcode Cloud free tier optional |
 
