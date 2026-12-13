@@ -5,7 +5,7 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 | ADR | Decision | Status |
 |---|---|---|
 | 001 | Modular monolith, one Python codebase, multiple processes | Accepted |
-| 002 | Python 3.13 + FastAPI backend; Swift 6 + SwiftUI iOS; contract-first OpenAPI | Accepted |
+| 002 | Python 3.14 + FastAPI backend; Swift 6 + SwiftUI iOS; contract-first OpenAPI | Accepted |
 | 003 | PostgreSQL is the only datastore (queue, cache, RLS tenancy); no Redis | Accepted |
 | 004 | Money = integer minor units + currency; Decimal for rates; no floats | Accepted |
 | 005 | Append-only facts with provenance; projections; outbox events (not full event sourcing) | Accepted |
@@ -42,7 +42,7 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 
 ## ADR-002 · Languages and contract
 
-**Decision.** Backend in **Python 3.13** (FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, uv). iOS in **Swift 6 / SwiftUI**, iOS 26 minimum. **The OpenAPI 3.1 spec is the contract.** The Swift client is generated with `swift-openapi-generator`. Web console: server-rendered Jinja + HTMX, with no SPA framework until the PRD's web platform is built.
+**Decision.** Backend in **Python 3.14** (FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, uv). iOS in **Swift 6 / SwiftUI**, iOS 26 minimum. Python moved from 3.13 to 3.14 at M0.1 for the standard-library `uuid.uuid7()`. **The OpenAPI 3.1 spec is the contract.** The Swift client is generated with `swift-openapi-generator`. Web console: server-rendered Jinja + HTMX, with no SPA framework until the PRD's web platform is built.
 
 **Why Python.** It has the strongest ecosystem for this workload: `decimal`, data and statistics libraries for recurring detection and Monte Carlo, OFX/QFX and PDF parsing, the Anthropic SDK and Claude Agent SDK, the MCP Python SDK, open-source Canadian tax references (`canatax`, `t4127-engine`) to validate against. Claude Code is highly productive in it.
 

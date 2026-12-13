@@ -1,0 +1,27 @@
+# Engines are pure (CLAUDE.md non-negotiable 3): no wall clock, no unseeded randomness.
+# Pass `as_of` in; when randomness is needed, take a seed and use a `random.Random(seed)` instance.
+extend = "../../../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"decimal.Decimal.from_float".msg = "Money and rates never pass through float; build Decimal from str or int."
+"datetime.datetime.now".msg = "Engines take `as_of`; they never read the clock."
+"datetime.datetime.utcnow".msg = "Engines take `as_of`; they never read the clock."
+"datetime.datetime.today".msg = "Engines take `as_of`; they never read the clock."
+"datetime.date.today".msg = "Engines take `as_of`; they never read the clock."
+"time.time".msg = "Engines take `as_of`; they never read the clock."
+"time.time_ns".msg = "Engines take `as_of`; they never read the clock."
+"time.monotonic".msg = "Engines take `as_of`; they never read the clock."
+"time.perf_counter".msg = "Engines take `as_of`; they never read the clock."
+"random.random".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.randint".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.randrange".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.choice".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.choices".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.sample".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.shuffle".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.uniform".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.gauss".msg = "Unseeded randomness. Use a seeded random.Random(seed) instance."
+"random.seed".msg = "Global seeding leaks state across callers. Use a random.Random(seed) instance."
+"secrets".msg = "Engines are deterministic; no secure randomness here."
+"uuid.uuid4".msg = "Engines are deterministic; IDs are passed in."
+"os.urandom".msg = "Engines are deterministic."

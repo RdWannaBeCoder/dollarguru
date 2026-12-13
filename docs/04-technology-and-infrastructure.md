@@ -10,7 +10,7 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language/runtime | Python 3.13, `uv` for env and lockfile | Fast, reproducible installs; one tool for workspace management |
+| Language/runtime | Python 3.14, `uv` for env and lockfile | Fast, reproducible installs; one tool for workspace management |
 | Web framework | FastAPI + Pydantic v2 | Typed contracts, OpenAPI generation, SSE for chat |
 | ORM / migrations | SQLAlchemy 2.0 (typed, async) + Alembic | Mature; works with RLS session variables |
 | DB driver | psycopg 3 (async) | Native Postgres features |

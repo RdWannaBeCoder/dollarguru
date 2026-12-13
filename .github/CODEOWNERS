@@ -1,0 +1,8 @@
+# Changes to the rules that keep DollarGuru read-only, layered and cited need the owner's review.
+/tools/money_movement_denylist.toml  @RdWannaBeCoder
+/tools/check_money_movement.py       @RdWannaBeCoder
+/tools/gen_import_contracts.py       @RdWannaBeCoder
+/.importlinter                       @RdWannaBeCoder
+/.github/                            @RdWannaBeCoder
+/backend/src/dollarguru/rulesets/    @RdWannaBeCoder
+/CLAUDE.md                           @RdWannaBeCoder
