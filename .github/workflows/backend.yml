@@ -88,7 +88,7 @@ jobs:
           fetch-depth: 0
       - run: tools/openapi_breaking.sh "origin/${{ github.base_ref }}"
 
-  # Real Postgres 17 through testcontainers (Docker is preinstalled on ubuntu runners):
+  # Real Postgres 19 through testcontainers (Docker is preinstalled on ubuntu runners):
   # migrations up/down, RLS isolation for every table, audit chain, outbox, API.
   integration:
     runs-on: ubuntu-latest

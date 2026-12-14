@@ -47,9 +47,9 @@ test-golden: ## Golden-vector accuracy tests
 evals: ## Agent evaluation suite
 	$(UV) pytest backend/tests/evals; rc=$$?; [ $$rc -eq 5 ] || exit $$rc
 
-# Postgres 17 from testcontainers (needs Docker), or DG_TEST_DATABASE_URL (a superuser URL) to
+# Postgres 19 from testcontainers (needs Docker), or DG_TEST_DATABASE_URL (a superuser URL) to
 # reuse a running server. Includes the migration round trip and the schema snapshot check.
-test-integration: ## Integration tests against a real Postgres 17
+test-integration: ## Integration tests against a real Postgres 19
 	$(UV) pytest backend/tests/integration -m integration
 
 check: lint type arch test openapi-check test-integration ## Everything CI runs

@@ -6,7 +6,7 @@ DollarGuru runs in one of two deployment modes. Both use the **same container im
 |---|---|---|
 | Who it suits | One household, data kept on your own hardware | Hands-off availability (no laptop sleep, travel or power cuts), or the first step towards distribution |
 | Compute | Docker Compose on your Mac (or a Mac mini), started by launchd | **Personal profile:** one EC2 `t4g.small` running the same Compose file. **Distribution profile:** ECS Fargate (arm64) |
-| Database | PostgreSQL 17 container, `pgdata` volume | Amazon RDS for PostgreSQL 17 (Single-AZ personal, Multi-AZ distribution) |
+| Database | PostgreSQL 19 container, `pgdata` volume | Amazon RDS for PostgreSQL, same major version as the container (Single-AZ personal, Multi-AZ distribution) |
 | Documents and raw payloads | `blobs` volume, per-file envelope encryption | S3 bucket (SSE-KMS, versioning, Block Public Access) **plus** the same per-file envelope encryption |
 | Envelope key wrapping | `kek_v1` from the age-encrypted vault (identity in the macOS Keychain) | AWS KMS customer-managed key (`GenerateDataKey` / `Decrypt`) |
 | Secrets (Plaid, Anthropic, APNs, IMAP logins) | age-encrypted vault, decrypted into a RAM-only volume (`SecretStore=files`) | AWS Secrets Manager, encrypted with the KMS key (`SecretStore=aws`) |
@@ -62,7 +62,7 @@ flowchart LR
             EC2["EC2 t4g.small (arm64)<br/>Compose: api · agent (Guru) · mcp · worker · dispatcher<br/>+ tailscale sidecar"]
         end
         subgraph Private["private subnets"]
-            RDS["RDS PostgreSQL 17<br/>db.t4g.micro, encrypted (KMS)"]
+            RDS["RDS PostgreSQL<br/>db.t4g.micro, encrypted (KMS)"]
         end
         S3B["S3: blobs<br/>SSE-KMS, versioned"]
         S3K["S3: backups<br/>versioned"]

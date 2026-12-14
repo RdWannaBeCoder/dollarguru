@@ -97,6 +97,28 @@ def test_database_network_is_internal() -> None:
     assert PROD["networks"]["edge"]["internal"] is True
 
 
+def test_one_postgres_image_with_the_18_plus_data_mount() -> None:
+    # Dev, prod, drill and the integration tests run the same digest-pinned Postgres, so a
+    # backup made in prod is drilled and tested on the version that made it. From the 18 image
+    # on, data lives in /var/lib/postgresql/<major>/docker and the entrypoint refuses a volume
+    # mounted at /var/lib/postgresql/data, so the volume goes on /var/lib/postgresql.
+    dev = _load(INFRA / "compose.yaml")
+    services = [
+        dev["services"]["postgres"],
+        PROD["services"]["postgres"],
+        DRILL["services"]["postgres"],
+    ]
+    images = {svc["image"] for svc in services}
+    conftest = (ROOT / "backend/tests/integration/conftest.py").read_text(encoding="utf-8")
+    match = re.search(r'^IMAGE = "([^"]+)"', conftest, re.MULTILINE)
+    assert match is not None
+    images.add(match.group(1))
+    assert len(images) == 1, images
+    assert re.fullmatch(r"postgres:\d+@sha256:[0-9a-f]{64}", images.pop())
+    for svc in services:
+        assert "pgdata:/var/lib/postgresql" in svc["volumes"]
+
+
 def _password_roles(names: list[str]) -> set[str]:
     return {n.removesuffix("_password") for n in names if n.endswith("_password")}
 

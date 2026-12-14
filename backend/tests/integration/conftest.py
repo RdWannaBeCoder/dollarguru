@@ -1,7 +1,7 @@
-"""Integration fixtures: a real Postgres 17, migrated to head, with two Rivera households.
+"""Integration fixtures: a real Postgres 19, migrated to head, with two Rivera households.
 
 The server comes from DG_TEST_DATABASE_URL (a superuser URL, e.g. the Compose dev server or a CI
-service) or, when unset, from a throwaway testcontainers Postgres 17 (needs Docker). Each test
+service) or, when unset, from a throwaway testcontainers Postgres 19 (needs Docker). Each test
 session gets its own database, owned by dg_owner, so runs never share state.
 """
 
@@ -28,7 +28,7 @@ from support.db import Households, Urls, alembic_config, populate_extras
 
 REPO = Path(__file__).resolve().parents[3]
 ROLES_SQL = REPO / "infra" / "postgres" / "roles.sql"
-IMAGE = "postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+IMAGE = "postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
 
 # Test-only role passwords for a throwaway server. Never used anywhere real.
 PASSWORDS = {

@@ -162,6 +162,23 @@ vault_cli() {
     "$image" python -m dollarguru.entrypoints.vault "$@"
 }
 
+# Refuse to start a Postgres image on a data volume from another major version. Postgres cannot
+# open an older major's files, so the container would crash-loop (and a rollback keeps the new
+# postgres image, so it would fail too). A major upgrade is a backup + restore instead
+# (docs/runbooks/backup-and-restore.md, "Upgrading Postgres to a new major version").
+# Layouts: images up to 17 keep PG_VERSION at the volume root; 18+ keep it in <major>/docker.
+check_pg_major() {
+  docker volume inspect dollarguru-prod_pgdata >/dev/null 2>&1 || return 0
+  local image have want
+  image="$(prod config --images 2>/dev/null | grep -m1 '^postgres:')" || die "no postgres image in compose.prod.yaml"
+  read -r have want < <(docker run --rm --network none --entrypoint sh \
+    -v dollarguru-prod_pgdata:/v:ro "$image" \
+    -c 'v=$(cat /v/PG_VERSION /v/*/docker/PG_VERSION 2>/dev/null | head -n1); echo "${v:-none} $PG_MAJOR"') \
+    || die "could not read the Postgres data volume"
+  [[ "$have" == none || "$have" == "$want" ]] && return 0
+  die "the prod database is Postgres $have but compose.prod.yaml now runs Postgres $want. Nothing was changed. Upgrade with a backup + restore: docs/runbooks/backup-and-restore.md (Upgrading Postgres to a new major version)"
+}
+
 # Alembic revision of the prod database ("" if none yet).
 db_revision() {
   prod exec -T -u postgres postgres psql -d dollarguru -Atqc \

@@ -26,6 +26,21 @@ make restore SNAPSHOT=latest [FROM=offsite]
 ```
 Order: fetches the snapshot first (so `latest` means before this restore), backs up what is there now (`pre-restore`), replaces the database and blobs, runs the drill checks against the backup's manifest, migrates, starts. `ops_run` rows written after the snapshot are lost with the rest of the replaced data. Snapshot ids are in each backup run's `detail.snapshot` (`make ops-status` shows the runs).
 
+## Upgrading Postgres to a new major version
+Postgres cannot open a data directory from an older major version, so a new major (for example 17 to 19, when a Dependabot bump of the `postgres` image merges) is a backup on the old version and a restore on the new one. `deploy.sh` and `prod.sh up` check this first and stop, changing nothing, if the prod volume's version differs from the image in `compose.prod.yaml`.
+```bash
+# 1. Still on the old version (before pulling the commit that bumps the image), stack up:
+make backup
+make drill                        # optional: the drill already restores into the NEW image once pulled
+# 2. Pull the commit with the new image, then:
+make restore SNAPSHOT=latest      # backs up again (pre-restore), recreates the volume on the new
+                                  # major, restores, runs the drill checks, migrates, starts
+make ops-status
+```
+`pg_dump` runs inside the old server's container and `pg_restore` inside the new one; a newer `pg_restore` reads an older dump. Keep the `pre-restore` snapshot until a nightly backup on the new version has passed a drill. From Postgres 18 the official image keeps its data in `/var/lib/postgresql/<major>/docker`, so the volume is mounted at `/var/lib/postgresql`.
+
+The dev database (`make dev`) holds only the synthetic Rivera household: after a major bump, `docker compose -f infra/compose.yaml --profile dev down -v`, then `make dev` again.
+
 ## A failed drill
 The output lists each problem as `check: message`:
 - `counts` / `audit`: the restored data differs from what the manifest says was dumped. Run `make backup` then `make drill` again; if it repeats, keep the failing snapshot and investigate before it ages out.
