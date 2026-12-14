@@ -17,7 +17,7 @@ for the database and the integration tests.
 ```sh
 make setup   # locked toolchain + git hooks
 make check   # lint, types, architecture rules, unit + integration tests: exactly what CI runs
-make dev     # Postgres 17 in Compose, migrations, synthetic Rivera household; prints the dev URLs
+make dev     # Postgres 19 in Compose, migrations, synthetic Rivera household; prints the dev URLs
 make help    # every target
 ```
 

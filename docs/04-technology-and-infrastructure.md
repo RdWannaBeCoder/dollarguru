@@ -52,7 +52,7 @@ The full stack, the build-vs-buy call for every capability, and the running cost
 | Runtime | Docker Compose v2 on a macOS Docker runtime (OrbStack, Docker Desktop or Colima), started at login by launchd; Docker Engine + systemd on Linux. **Multi-arch images** (arm64 + amd64), built locally on the host; GHCR optional |
 | Network | Tailscale (free personal plan) on the host and the iPhone; services bound to the Tailscale interface only; `tailscale serve` HTTPS on a stable name `dollarguru.<tailnet>.ts.net` (the name moves with the host); macOS firewall on |
 | IaC / host setup | `infra/hosts/<host>.env` profiles; `infra/hosts/macos/` (launchd plists: stack, backup, drill; setup script) and `infra/hosts/linux/` (systemd units, cloud-init); OpenTofu modules kept for the cloud-VM target only |
-| Database | PostgreSQL 17 container with a named volume and `pg_stat_statements`; modest memory settings (shared with your desktop apps) |
+| Database | PostgreSQL 19 container with a named volume and `pg_stat_statements`; modest memory settings (shared with your desktop apps) |
 | Backups | restic (client-side encrypted) → external drive nightly; a second rotated offsite drive; cloud bucket opt-in only; monthly automated restore drill; `make migrate-host` reuses the same backup/restore path |
 | CI/CD | GitHub Actions for lint → type-check → test only (synthetic data). Deploy is local on the host: `make prod-deploy` (build, migrate, restart, health check, auto-rollback) |
 | Monitoring | Local: console health page (jobs, syncs, last backup, last drill) + push alert to your phone on failure. Optional and off by default: Healthchecks.io heartbeats (no financial data), Sentry with PII scrubbing |

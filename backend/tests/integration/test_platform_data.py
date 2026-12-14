@@ -1,4 +1,4 @@
-"""M0.5 platform data against a real Postgres 17: reference data, rulesets, roles, FX job,
+"""M0.5 platform data against a real Postgres 19: reference data, rulesets, roles, FX job,
 transactional job defer and the reference API (docs/specs/M0.5.md §7)."""
 
 from __future__ import annotations

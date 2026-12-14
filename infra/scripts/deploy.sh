@@ -30,6 +30,7 @@ for dir in "$DG_DATA_DIR" "$(dirname "$DG_BACKUP_DIR")"; do
 done
 first=0; [[ -z "$OLD_IMAGE" ]] && first=1
 if [[ $first == 1 && $mode == rollback ]]; then die "nothing deployed"; fi
+check_pg_major
 
 record() { # status detail-json; best effort, the deploy result does not depend on it
   ops record deploy "$1" --detail "$2" >/dev/null 2>&1 || say "(could not record the deploy run)"
