@@ -26,8 +26,13 @@ targets:
         product: DGAPI
       - package: DGKit
         product: DGStore
+    # XcodeGen writes this file on every `xcodegen generate`; keep the source of truth here.
     entitlements:
       path: DollarGuru/DollarGuru.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
+        com.apple.developer.devicecheck.appattest-environment: $(DG_APP_ATTEST_ENV)
+        com.apple.security.application-groups: [group.dollarguru.app]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"

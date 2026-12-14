@@ -49,6 +49,8 @@ jobs:
       - name: Generate project
         working-directory: ios
         run: xcodegen generate
+      - name: Committed entitlements match project.yml
+        run: git diff --exit-code -- ios/DollarGuru/DollarGuru.entitlements
       - name: DGKit tests (unit + snapshots)
         working-directory: ios/Packages/DGKit
         run: >
