@@ -57,14 +57,22 @@ jobs:
           -skipPackagePluginValidation -skipMacroValidation
           CODE_SIGNING_ALLOWED=NO | tail -200
       - name: App builds (simulator, unsigned)
+        if: success() || failure()
         working-directory: ios
         run: >
           xcodebuild build -project DollarGuru.xcodeproj -scheme DollarGuru
           -destination 'generic/platform=iOS Simulator'
           -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO | tail -100
-      - name: Show generated OpenAPI types on failure
-        if: failure()
-        run: |
-          f=$(find ~/Library/Developer/Xcode/DerivedData -path '*PluginIntermediates*' -path '*DGAPI*' -name Types.swift | head -1)
-          echo "$f"
-          grep -nE "struct (SyncKey|SyncPerson|Query)\b|public var (id|since|userId|limit)\b|init\(" "$f" | head -80 || true
+      # Snapshot references are recorded on a CI simulator (spec M0.7 §4.5): when a reference is
+      # missing the test records it and fails, and this artifact carries it back for review.
+      - name: Upload recorded snapshots and resolved packages
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-recorded
+          path: |
+            ios/Packages/DGKit/Tests/DGFeaturesTests/__Snapshots__/
+            ios/Packages/DGKit/Package.resolved
+            ios/DollarGuru.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          if-no-files-found: warn
+          retention-days: 7
