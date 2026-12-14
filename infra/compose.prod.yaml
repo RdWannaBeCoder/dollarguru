@@ -1,0 +1,269 @@
+# DollarGuru production stack (docs/specs/M0.6.md §3, §4.2). Project `dollarguru-prod`.
+#
+# Started by infra/scripts (make prod-deploy / prod-up), never by hand: the scripts load the host
+# profile (infra/hosts/<host>.env), unlock the vault into the RAM-only `dg-secrets` volume and pass
+# the image digests. Nothing publishes a host port; the only way in is the Tailscale node.
+#
+# Networks:  db      internal, no internet: postgres and everything that talks to it
+#            edge    internal: the Tailscale sidecar and the API only
+#            egress  outbound internet: api (Apple), worker (BoC, heartbeat), ops (S3), tailscale
+name: dollarguru-prod
+
+x-app: &app
+  image: ${DG_IMAGE:?DG_IMAGE is set by make prod-deploy}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+  restart: unless-stopped
+  pids_limit: 256
+  logging: &logging
+    driver: local
+    options: {max-size: 10m, max-file: "5"}
+
+x-app-env: &app-env
+  DG_ENV: prod
+  DG_DEPLOY_MODE: ${DG_DEPLOY_MODE:-local}
+  DG_SECRET_STORE: files
+  DG_SECRET_DIR: /run/dg-secrets
+  DG_DB_HOST: postgres
+  DG_DB_NAME: dollarguru
+  DG_HOST_NAME: ${DG_HOST_NAME:-dollarguru-host}
+  TZ: ${TZ:-America/Toronto}
+
+services:
+  # Holds the tmpfs secrets volume mounted (Docker wipes an unused tmpfs volume) and is where
+  # `vault unlock` runs, with the identity on stdin. No network at all.
+  vault:
+    image: ${DG_IMAGE}
+    user: "0:0"
+    command: [python, -m, dollarguru.entrypoints.vault, hold, --dir, /run/dg-secrets]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    restart: unless-stopped
+    logging: *logging
+    volumes:
+      - dg-secrets:/run/dg-secrets
+      - ${DG_DATA_DIR:?}/vault:/vault:ro
+      - ./secrets-manifest.yaml:/etc/dollarguru/secrets-manifest.yaml:ro
+    healthcheck:
+      test: [CMD, test, -f, /run/dg-secrets/.unlocked]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+
+  postgres:
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - shared_buffers=${DG_PG_SHARED_BUFFERS:-256MB}
+      - -c
+      - max_connections=${DG_PG_MAX_CONNECTIONS:-60}
+      - -c
+      - password_encryption=scram-sha-256
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TZ: UTC
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 256mb
+    mem_limit: ${DG_PG_MEM_LIMIT:-1g}
+    logging: *logging
+    networks: [db]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - {type: volume, source: dg-secrets, target: /run/secrets, read_only: true, volume: {subpath: postgres}}
+      - ./postgres/init/10-dollarguru.sh:/docker-entrypoint-initdb.d/10-dollarguru.sh:ro
+      - ./postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql.in:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/dump.sh:/usr/local/bin/dg-dump:ro
+      - ./postgres/restore.sh:/usr/local/bin/dg-restore:ro
+      - ./postgres/manifest.sql:/etc/dollarguru/manifest.sql:ro
+      - backup-work:/work
+      - restore:/restore:ro
+    depends_on:
+      vault: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dollarguru"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  # Migrations and reference data, once per deploy, as the owner role.
+  migrate:
+    <<: *app
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - >-
+        alembic -c /app/backend/alembic.ini upgrade head &&
+        python -m dollarguru.entrypoints.refdata load &&
+        python -m dollarguru.entrypoints.refdata rulesets
+    environment: *app-env
+    networks: [db]
+    volumes:
+      - {type: volume, source: dg-secrets, target: /run/dg-secrets, read_only: true, volume: {subpath: migrate}}
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *app
+    command:
+      - uvicorn
+      - --factory
+      - dollarguru.entrypoints.api:create_app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-server-header
+      # Trust X-Forwarded-For only from the Tailscale sidecar, so M0.4's per-IP sign-in limits
+      # see the phone's address rather than the proxy's.
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${DG_EDGE_PROXY_IP:-172.30.9.10}
+    environment:
+      <<: *app-env
+      DG_WEB_ORIGIN: https://${DG_TS_HOSTNAME:-dollarguru}.${DG_TAILNET_DNS:-example.ts.net}
+      DG_APPLE_TEAM_ID: ${DG_APPLE_TEAM_ID:-}
+      DG_APPLE_BUNDLE_ID: ${DG_APPLE_BUNDLE_ID:-}
+      DG_APPLE_WEB_SERVICES_ID: ${DG_APPLE_WEB_SERVICES_ID:-}
+      DG_SIGNUP: ${DG_SIGNUP:-open}
+      DG_MAX_OWNED_HOUSEHOLDS: ${DG_MAX_OWNED_HOUSEHOLDS:-3}
+    mem_limit: ${DG_API_MEM_LIMIT:-512m}
+    networks: [db, edge, egress]
+    volumes:
+      - {type: volume, source: dg-secrets, target: /run/dg-secrets, read_only: true, volume: {subpath: api}}
+      - blobs:/blobs
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3).status != 200)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: [python, -m, dollarguru.entrypoints.worker, run]
+    environment:
+      <<: *app-env
+      DG_API_READY_URL: http://api:8000/readyz
+    mem_limit: ${DG_WORKER_MEM_LIMIT:-512m}
+    networks: [db, egress]
+    volumes:
+      - {type: volume, source: dg-secrets, target: /run/dg-secrets, read_only: true, volume: {subpath: worker}}
+      - blobs:/blobs
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -m, dollarguru.entrypoints.worker, health]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 30s
+
+  dispatcher:
+    <<: *app
+    command: [python, -m, dollarguru.entrypoints.worker, dispatch]
+    environment: *app-env
+    mem_limit: ${DG_DISPATCHER_MEM_LIMIT:-256m}
+    networks: [db]
+    volumes:
+      - {type: volume, source: dg-secrets, target: /run/dg-secrets, read_only: true, volume: {subpath: dispatcher}}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  # The only way in: its own tailnet node `dollarguru`, HTTPS on 443 via Serve -> api:8000.
+  # Profile `tailnet`, so the CI end-to-end test can run the stack without a tailnet.
+  tailscale:
+    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    profiles: [tailnet]
+    hostname: ${DG_TS_HOSTNAME:-dollarguru}
+    environment:
+      TS_HOSTNAME: ${DG_TS_HOSTNAME:-dollarguru}
+      TS_AUTHKEY: file:/run/secrets/ts_authkey
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_EXTRA_ARGS: --advertise-tags=tag:dollarguru
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    networks:
+      edge: {ipv4_address: "${DG_EDGE_PROXY_IP:-172.30.9.10}"}
+      egress: {}
+    volumes:
+      - tsstate:/var/lib/tailscale
+      - ./tailscale:/config:ro
+      - {type: volume, source: dg-secrets, target: /run/secrets, read_only: true, volume: {subpath: tailscale}}
+    depends_on:
+      api: {condition: service_healthy}
+
+  # Backups, restores and drills: `compose run --rm ops python -m dollarguru.entrypoints.ops ...`.
+  ops:
+    image: ${DG_OPS_IMAGE:-none}
+    profiles: [ops]
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp, /stage]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    restart: "no"
+    logging: *logging
+    environment:
+      <<: *app-env
+      DG_BACKUP_REPO: /backup/restic
+      DG_BACKUP_OFFSITE_REPO: ${DG_BACKUP_OFFSITE_REPO:-}
+      DG_BACKUP_WORK: /work
+      DG_BACKUP_STAGE: /stage
+      DG_BLOBS_DIR: /blobs
+      DG_IMAGE: ${DG_IMAGE:-}
+    networks: [db, egress]
+    volumes:
+      - {type: volume, source: dg-secrets, target: /run/dg-secrets, read_only: true, volume: {subpath: ops}}
+      - ${DG_BACKUP_DIR:?}:/backup
+      - backup-work:/work:ro
+      - blobs:/blobs:ro
+      - restic-cache:/cache
+      - restore:/restore
+
+networks:
+  db: {internal: true}
+  edge:
+    internal: true
+    ipam:
+      config: [{subnet: "${DG_EDGE_SUBNET:-172.30.9.0/24}"}]
+  egress: {}
+
+volumes:
+  pgdata:
+  blobs:
+  tsstate:
+  backup-work:
+  restic-cache:
+  restore:
+  # Secrets live only in RAM: a tmpfs volume, filled by `vault unlock`, gone when Docker stops.
+  dg-secrets:
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,mode=0711"}

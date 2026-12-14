@@ -142,7 +142,7 @@ dollarguru/                        # monorepo (private GitHub)
 │   ├── App/  Widgets/  ShareExtension/  NotificationService/
 │   └── Packages/DGKit/
 ├── openapi/openapi.json           # generated, committed, diffed in CI
-├── infra/ (compose.yaml, Caddyfile, tofu/, scripts/, backup/)
+├── infra/ (compose.yaml, compose.prod.yaml, compose.drill.yaml, postgres/, tailscale/, hosts/, scripts/, tofu/)
 ├── seed/ (rivera_household.yaml, categories.yaml, institutions.yaml, merchants.yaml)
 └── .github/workflows/ (backend.yml, ios.yml, deploy.yml, nightly.yml)
 ```

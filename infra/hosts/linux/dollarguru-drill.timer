@@ -1,0 +1,11 @@
+# Persistent=true runs a missed drill after the machine was off or asleep.
+[Unit]
+Description=DollarGuru monthly restore drill
+
+[Timer]
+OnCalendar=*-*-01 04:30:00 America/Toronto
+Persistent=true
+RandomizedDelaySec=2m
+
+[Install]
+WantedBy=timers.target

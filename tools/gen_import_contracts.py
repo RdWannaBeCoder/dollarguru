@@ -80,6 +80,7 @@ def render() -> str:
                 f"{PKG}.contexts",
                 f"{PKG}.db",
                 f"{PKG}.entrypoints",
+                f"{PKG}.secretstore",
                 *ENGINE_FORBIDDEN_IO,
             ],
         ),
@@ -88,6 +89,21 @@ def render() -> str:
             name="Core imports no engines, contexts, db or entrypoints",
             type="forbidden",
             source_modules=[f"{PKG}.core"],
+            forbidden_modules=[
+                f"{PKG}.engines",
+                f"{PKG}.contexts",
+                f"{PKG}.db",
+                f"{PKG}.entrypoints",
+                f"{PKG}.secretstore",
+            ],
+        ),
+        # secretstore/ holds the SecretStore adapters and the vault (docs/specs/M0.6.md §4.4).
+        # Like db/ it is plumbing: core only, so contexts get secrets through the core port.
+        _block(
+            "secretstore-is-plumbing",
+            name="secretstore imports only core (no engines, contexts, db or entrypoints)",
+            type="forbidden",
+            source_modules=[f"{PKG}.secretstore"],
             forbidden_modules=[
                 f"{PKG}.engines",
                 f"{PKG}.contexts",

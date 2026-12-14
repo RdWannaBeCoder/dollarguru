@@ -13,6 +13,7 @@ import procrastinate
 from dollarguru.contexts.platform.application.audit import record
 from dollarguru.contexts.platform.application.fx import RefreshReport, Revision, refresh_boc
 from dollarguru.contexts.platform.domain.audit import AuditEntry
+from dollarguru.contexts.platform.domain.schedule import CatchUp
 from dollarguru.contexts.platform.infrastructure.audit_store import SqlAuditStore
 from dollarguru.contexts.platform.infrastructure.boc_valet import ValetClient
 from dollarguru.contexts.platform.infrastructure.fx_store import SqlFxWriteStore
@@ -28,6 +29,12 @@ FX_QUEUE = "fx"
 FX_TASK = "fx_refresh_boc"
 # BoC publishes by 16:30 ET; 17:15 leaves room for its processing delay. Weekdays only.
 FX_CRON = "15 17 * * 1-5"
+
+# M0.6 §11 Q6: every 5 minutes, ping the outside heartbeat if the API and database are healthy.
+# A late heartbeat is meaningless, so catch-up skips it (CATCH_UP_POLICIES).
+HEARTBEAT_TASK = "heartbeat"
+HEARTBEAT_CRON = "*/5 * * * *"
+CATCH_UP_POLICIES: dict[str, CatchUp] = {f"platform:{HEARTBEAT_TASK}": "skip"}
 
 
 async def run_fx_refresh(
@@ -94,3 +101,13 @@ async def fx_refresh_boc(timestamp: int = 0) -> None:
         await run_fx_refresh(resources(), valet)
     finally:
         await valet.aclose()
+
+
+@blueprint.periodic(cron=HEARTBEAT_CRON, periodic_id="five_minutes", tzinfo=HOUSEHOLD_TZ_DEFAULT)
+@blueprint.task(name=HEARTBEAT_TASK, queue="maintenance", queueing_lock=HEARTBEAT_TASK)
+async def heartbeat(timestamp: int = 0) -> None:
+    """Tell the outside heartbeat service the stack is up (no-op when none is configured)."""
+    del timestamp
+    beat = resources().heartbeat
+    if beat is not None:
+        await beat()
