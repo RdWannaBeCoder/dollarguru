@@ -1,18 +1,17 @@
-"""The web console's sign-in: Sign in with Apple on the web, then passkeys
-(docs/specs/M0.4.md §3.3). M0.8 styles these pages; M0.4 makes the flows work end to end."""
+"""The web console's JSON API: Sign in with Apple on the web, passkeys (docs/specs/M0.4.md
+§3.3) and the operator passkey step-up (docs/specs/M0.8.md §3.2). The pages are in console_ui."""
 
 from __future__ import annotations
 
 import json
 import secrets
 from datetime import datetime
-from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 
 from dollarguru.contexts.identity.application import passkeys, sessions, sign_in
 from dollarguru.contexts.identity.application.sessions import ConsoleToken
@@ -30,14 +29,6 @@ from dollarguru.entrypoints.http.wiring import (
 
 APPLE_AUTHORIZE = "https://appleid.apple.com/auth/authorize"
 STATE_TTL_SECONDS = 600
-PAGES = Path(__file__).parent / "console_pages"
-CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-    "img-src 'self'; form-action 'self' https://appleid.apple.com; frame-ancestors 'none'; "
-    "base-uri 'none'"
-)
-
-router = APIRouter(tags=["console"])
 api = APIRouter(prefix="/v1/console", tags=["console"])
 CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
 
@@ -60,37 +51,6 @@ def _require_console(principal: Principal) -> None:
             status.HTTP_403_FORBIDDEN,
             {"code": "console_only", "message": "this route is for the web console"},
         )
-
-
-def _page(name: str) -> HTMLResponse:
-    response = HTMLResponse((PAGES / name).read_text(encoding="utf-8"))
-    response.headers["Content-Security-Policy"] = CSP
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    return response
-
-
-# ───────────── pages (not part of the API contract)
-
-
-@router.get("/console", include_in_schema=False)
-async def console_home() -> HTMLResponse:
-    return _page("index.html")
-
-
-@router.get("/console/passkeys", include_in_schema=False)
-async def console_passkeys_page() -> HTMLResponse:
-    return _page("passkeys.html")
-
-
-@router.get("/console/console.js", include_in_schema=False)
-async def console_js() -> Response:
-    return Response(
-        (PAGES / "console.js").read_text(encoding="utf-8"),
-        media_type="text/javascript",
-        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-    )
 
 
 # ───────────── Sign in with Apple on the web
@@ -264,4 +224,33 @@ async def remove_passkey(
 ) -> Response:
     _require_console(principal)
     await passkeys.remove_passkey(deps, tx, user_id=principal.user_id, passkey_id=passkey_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ───────────── passkey step-up for operator pages (M0.8)
+
+
+@api.post("/step-up/options", operation_id="consoleStepUpOptions", responses=AUTH_ERRORS)
+async def step_up_options(
+    request: Request, principal: CurrentPrincipal, deps: Identity
+) -> dict[str, object]:
+    """WebAuthn request options bound to this console session."""
+    _require_console(principal)
+    limit(request, deps, "console_step_up", LIMIT_SIGN_IN * 3)
+    return await passkeys.step_up_options(deps, to_resolved(principal, deps.clock.now()))
+
+
+@api.post(
+    "/step-up/verify",
+    operation_id="consoleStepUp",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=AUTH_ERRORS,
+)
+async def step_up(
+    body: CredentialIn, request: Request, principal: CurrentPrincipal, tx: UserTx, deps: Identity
+) -> Response:
+    """Re-check one of the caller's passkeys; operator pages then work for 15 minutes."""
+    _require_console(principal)
+    limit(request, deps, "console_step_up", LIMIT_SIGN_IN)
+    await passkeys.step_up(deps, tx, to_resolved(principal, deps.clock.now()), body.credential)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

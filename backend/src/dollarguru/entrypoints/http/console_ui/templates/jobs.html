@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Jobs{% endblock %}
+{% block main %}
+<h1>Jobs</h1>
+<div class="grid counts">
+{% for window, by_status in view.counts.items() %}
+  <section class="card">
+    <h3>Last {{ window }}</h3>
+    <p>{% for s, n in by_status.items() %}<span class="pill {{ s }}">{{ s }} {{ n }}</span> {% else %}<span class="muted">no activity</span>{% endfor %}</p>
+  </section>
+{% endfor %}
+</div>
+<section class="card">
+  <form method="get" action="/console/ops/jobs" class="filters">
+    <label>Status <select name="status"><option value="">any</option>{% for s in statuses %}<option value="{{ s }}" {% if flt.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+    <label>Queue <select name="queue"><option value="">any</option>{% for q in view.queues %}<option value="{{ q }}" {% if flt.queue == q %}selected{% endif %}>{{ q }}</option>{% endfor %}</select></label>
+    <label>Task <select name="task"><option value="">any</option>{% for t in view.tasks %}<option value="{{ t }}" {% if flt.task == t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    <button type="submit" class="secondary">Filter</button>
+  </form>
+  <table>
+    <thead><tr><th>#</th><th>Task</th><th>Queue</th><th>Status</th><th>Attempts</th><th>Scheduled</th><th>Last event</th><th></th></tr></thead>
+    <tbody>
+    {% for j in view.rows %}
+      <tr>
+        <td>{{ j.id }}</td><td class="mono">{{ j.task_name }}</td><td>{{ j.queue_name }}</td>
+        <td><span class="pill {{ j.status }}">{{ j.status }}</span></td><td>{{ j.attempts }}</td>
+        <td>{{ j.scheduled_at|dt if j.scheduled_at else "" }}</td><td>{{ j.last_event_at|dt if j.last_event_at else "" }}</td>
+        <td id="job-{{ j.id }}">
+          {% if j.status == "failed" %}
+          <button type="button" class="small" hx-post="/console/ops/jobs/{{ j.id }}/retry" hx-confirm="Retry job {{ j.id }} ({{ j.task_name }}) now?" hx-target="#job-{{ j.id }}" hx-swap="innerHTML">Retry</button>
+          {% elif j.status in ("todo", "doing") %}
+          <button type="button" class="small danger" hx-post="/console/ops/jobs/{{ j.id }}/cancel" hx-confirm="Cancel job {{ j.id }} ({{ j.task_name }})?" hx-target="#job-{{ j.id }}" hx-swap="innerHTML">Cancel</button>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8">No jobs.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if view.next_before_id %}
+  <p><a href="/console/ops/jobs?before={{ view.next_before_id }}{% if flt.status %}&amp;status={{ flt.status|urlencode }}{% endif %}{% if flt.queue %}&amp;queue={{ flt.queue|urlencode }}{% endif %}{% if flt.task %}&amp;task={{ flt.task|urlencode }}{% endif %}">Older jobs</a></p>
+  {% endif %}
+</section>
+{% endblock %}

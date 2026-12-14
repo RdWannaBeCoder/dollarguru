@@ -1,4 +1,4 @@
-// DollarGuru console sign-in (M0.4). Plain WebAuthn with base64url JSON; no third-party code.
+// DollarGuru console passkeys (M0.4 flows, M0.8 step-up). Plain WebAuthn, base64url JSON.
 "use strict";
 
 const b64u = {
@@ -6,13 +6,18 @@ const b64u = {
   fromBytes: (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
 };
 
-const say = (text) => { document.getElementById("status").textContent = text; };
+const say = (text) => { const el = document.getElementById("status"); if (el) el.textContent = text; };
+
+function csrfHeader() {
+  const raw = document.body.getAttribute("hx-headers");
+  try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
+}
 
 async function post(path, body) {
   const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...csrfHeader() },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = response.status === 204 ? null : await response.json().catch(() => null);
@@ -34,36 +39,28 @@ function credentialJSON(cred) {
   return out;
 }
 
-async function passkeySignIn() {
+async function assertion(optionsPath) {
+  const options = await post(optionsPath);
+  options.challenge = b64u.toBytes(options.challenge);
+  (options.allowCredentials || []).forEach((c) => { c.id = b64u.toBytes(c.id); });
+  return credentialJSON(await navigator.credentials.get({ publicKey: options }));
+}
+
+// Only console paths: the server checks the same rule.
+const safeNext = (v) => (v && v.startsWith("/console") && !v.includes("//") ? v : "/console");
+
+async function passkeySignIn(button) {
   try {
-    const options = await post("/v1/console/auth/options");
-    options.challenge = b64u.toBytes(options.challenge);
-    (options.allowCredentials || []).forEach((c) => { c.id = b64u.toBytes(c.id); });
-    const cred = await navigator.credentials.get({ publicKey: options });
-    await post("/v1/console/auth/verify", { credential: credentialJSON(cred) });
-    say("Signed in.");
+    await post("/v1/console/auth/verify", { credential: await assertion("/v1/console/auth/options") });
+    window.location.assign(safeNext(button.dataset.next));
   } catch (err) { say(`Passkey sign-in failed: ${err.message}`); }
 }
 
-async function listPasskeys() {
-  const response = await fetch("/v1/console/passkeys", { credentials: "same-origin" });
-  const list = document.getElementById("list");
-  list.textContent = "";
-  if (!response.ok) { say("Sign in to see your passkeys."); return; }
-  for (const p of await response.json()) {
-    const item = document.createElement("li");
-    item.textContent = `${p.name} (added ${p.created_at.slice(0, 10)}) `;
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "Remove";
-    remove.addEventListener("click", async () => {
-      const r = await fetch(`/v1/console/passkeys/${p.id}`, { method: "DELETE", credentials: "same-origin" });
-      say(r.ok ? "Removed." : "Could not remove it.");
-      listPasskeys();
-    });
-    item.appendChild(remove);
-    list.appendChild(item);
-  }
+async function stepUp(button) {
+  try {
+    await post("/v1/console/step-up/verify", { credential: await assertion("/v1/console/step-up/options") });
+    window.location.assign(safeNext(button.dataset.next));
+  } catch (err) { say(`Could not confirm: ${err.message}`); }
 }
 
 async function addPasskey() {
@@ -73,17 +70,15 @@ async function addPasskey() {
     options.user.id = b64u.toBytes(options.user.id);
     (options.excludeCredentials || []).forEach((c) => { c.id = b64u.toBytes(c.id); });
     const cred = await navigator.credentials.create({ publicKey: options });
-    await post("/v1/console/passkeys/verify", { credential: credentialJSON(cred), name: document.getElementById("name").value || "Passkey" });
-    say("Passkey added.");
-    listPasskeys();
+    const name = (document.getElementById("passkey-name") || {}).value || "Passkey";
+    await post("/v1/console/passkeys/verify", { credential: credentialJSON(cred), name });
+    window.location.reload();
   } catch (err) { say(`Could not add a passkey: ${err.message}`); }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  const page = document.body.dataset.page;
-  if (page === "sign-in") document.getElementById("passkey").addEventListener("click", passkeySignIn);
-  if (page === "passkeys") {
-    document.getElementById("add").addEventListener("click", addPasskey);
-    listPasskeys();
-  }
+  const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", () => fn(el)); };
+  bind("passkey-sign-in", passkeySignIn);
+  bind("passkey-step-up", stepUp);
+  bind("passkey-add", addPasskey);
 });

@@ -43,6 +43,7 @@ class ResolvedSession:
     device_id: UUID | None
     step_up_at: datetime | None
     last_seen_at: datetime
+    passkey_at: datetime | None = None  # console: last passkey assertion (M0.8 ops step-up)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +92,7 @@ class NewSession:
     absolute_expires_at: datetime
     step_up_at: datetime | None
     now: datetime
+    passkey_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,6 +318,11 @@ class AuthLookup(Protocol):
 
 class IdentityRepository(Protocol):
     """Runs as dg_app inside a scope opened by the caller."""
+
+    # console (M0.8)
+    async def mark_passkey_step_up(self, session_id: UUID, now: datetime) -> None: ...
+
+    async def is_operator(self, user_id: UUID) -> bool: ...
 
     # users
     async def create_user(

@@ -1,0 +1,63 @@
+/* DollarGuru console. Colours and type follow the PRD screens; light and dark. No build step. */
+:root {
+  --dg-bg: #f6f7f9; --dg-surface: #ffffff; --dg-text: #111827; --dg-muted: #6b7280;
+  --dg-border: #e5e7eb; --dg-brand: #0f766e; --dg-brand-ink: #ffffff;
+  --dg-ok: #15803d; --dg-warn: #b45309; --dg-fail: #b91c1c; --dg-unknown: #6b7280;
+  --dg-radius: 12px; --dg-gap: 16px;
+  --dg-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --dg-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dg-bg: #0b0f14; --dg-surface: #141a21; --dg-text: #e5e7eb; --dg-muted: #9ca3af;
+    --dg-border: #263040; --dg-brand: #2dd4bf; --dg-brand-ink: #062925;
+    --dg-ok: #4ade80; --dg-warn: #fbbf24; --dg-fail: #f87171;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--dg-bg); color: var(--dg-text); font: 15px/1.5 var(--dg-font); }
+a { color: var(--dg-brand); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dg-gap); padding: 12px 24px;
+  background: var(--dg-surface); border-bottom: 1px solid var(--dg-border); }
+.brand { font-weight: 700; text-decoration: none; color: var(--dg-text); }
+.brand span { color: var(--dg-muted); font-weight: 400; }
+nav { display: flex; flex-wrap: wrap; gap: 12px; flex: 1; }
+nav a { text-decoration: none; color: var(--dg-muted); }
+nav a[aria-current="page"] { color: var(--dg-text); font-weight: 600; }
+nav .sep { width: 1px; background: var(--dg-border); }
+main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 24px; margin: 0 0 12px; }
+h2, h3 { font-size: 17px; margin: 0 0 8px; }
+.grid { display: grid; gap: var(--dg-gap); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.card { background: var(--dg-surface); border: 1px solid var(--dg-border); border-radius: var(--dg-radius);
+  padding: 16px; margin-bottom: var(--dg-gap); overflow-x: auto; }
+.narrow { max-width: 440px; margin: 40px auto; }
+.muted { color: var(--dg-muted); }
+.small { font-size: 13px; }
+.mono { font-family: var(--dg-mono); font-size: 13px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--dg-border); vertical-align: top; }
+th { color: var(--dg-muted); font-weight: 600; font-size: 13px; }
+button, .button { display: inline-block; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer;
+  background: var(--dg-brand); color: var(--dg-brand-ink); font: inherit; text-decoration: none; }
+button.secondary, .button.secondary { background: transparent; color: var(--dg-brand); border: 1px solid var(--dg-brand); }
+button.danger { background: var(--dg-fail); color: #fff; }
+button.small { padding: 4px 10px; font-size: 13px; }
+button.link { background: none; color: var(--dg-muted); padding: 0; }
+.form .field { margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; }
+input, select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--dg-border);
+  background: var(--dg-bg); color: var(--dg-text); }
+.field.invalid input, .field.invalid select { border-color: var(--dg-fail); }
+.error { color: var(--dg-fail); }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 12px; }
+.filters label { display: flex; flex-direction: column; font-size: 13px; color: var(--dg-muted); }
+.verify { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--dg-border); color: var(--dg-muted); }
+.pill.ok, .pill.succeeded { color: var(--dg-ok); border-color: var(--dg-ok); }
+.pill.warn, .pill.todo, .pill.doing { color: var(--dg-warn); border-color: var(--dg-warn); }
+.pill.fail, .pill.failed, .pill.aborted { color: var(--dg-fail); border-color: var(--dg-fail); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; background: var(--dg-unknown); }
+.dot.ok { background: var(--dg-ok); } .dot.warn { background: var(--dg-warn); } .dot.fail { background: var(--dg-fail); }
+.check.fail { border-color: var(--dg-fail); } .check.warn { border-color: var(--dg-warn); }
+.overall { font-size: 14px; margin-bottom: var(--dg-gap); }

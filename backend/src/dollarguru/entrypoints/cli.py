@@ -1,6 +1,11 @@
-"""Developer commands.
+"""Developer and operator commands.
 
 python -m dollarguru.entrypoints.cli dev-token --user alex_user [--key-out path.pem]
+python -m dollarguru.entrypoints.cli operator grant|revoke --user <uuid> [--note "..."]
+python -m dollarguru.entrypoints.cli operator list
+
+`operator` (M0.8) runs as the owner role (DG_DATABASE_URL_OWNER): it is the only way to make
+someone a console operator, so no web route can (docs/specs/M0.8.md §3.2).
 
 `dev-token` signs a seeded Rivera user in without Apple, on a fresh software device key, and prints
 the token pair as JSON. It refuses unless DG_ENV=dev and the Rivera household is loaded, and the
@@ -11,17 +16,21 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import json
 import os
 import sys
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from dollarguru.contexts.identity.application.sign_in import dev_sign_in
 from dollarguru.contexts.identity.domain.errors import IdentityError
+from dollarguru.contexts.identity.infrastructure import operators
+from dollarguru.core.clock import SystemClock
 from dollarguru.db.engine import make_engine, make_session_factory
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.entrypoints.http.wiring import (
@@ -93,13 +102,53 @@ async def _dev_token(user_key: str, key_out: Path | None) -> dict[str, str]:
     }
 
 
+async def _operator(action: str, user: UUID | None, note: str | None) -> str:
+    db = DatabaseSettings.from_env({**os.environ, "DG_DATABASE_URL": "postgresql://unused"})
+    if db.owner_url is None:
+        raise SystemExit("DG_DATABASE_URL_OWNER is not set (operator commands run as dg_owner)")
+    engine = make_engine(db.owner_url, pool_size=1)
+    by = f"cli:{getpass.getuser()}"[:200]
+    now = SystemClock().now()
+    try:
+        async with make_session_factory(engine)() as session, session.begin():
+            if action == "list":
+                grants = await operators.list_grants(session)
+                return json.dumps(
+                    [{"user_id": str(g.user_id), "granted_at": g.granted_at.isoformat(),
+                      "granted_by": g.granted_by, "note": g.note,
+                      "revoked_at": g.revoked_at.isoformat() if g.revoked_at else None}
+                     for g in grants], indent=2,
+                )  # fmt: skip
+            if user is None:
+                raise SystemExit("--user is required")
+            if action == "grant":
+                try:
+                    changed = await operators.grant(
+                        session, user_id=user, by=by, note=note, now=now
+                    )
+                except LookupError:
+                    raise SystemExit("no user with that id") from None
+                return "granted" if changed else "already an operator"
+            changed = await operators.revoke(session, user_id=user, by=by, now=now)
+            return "revoked" if changed else "not an operator"
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dollarguru")
     sub = parser.add_subparsers(dest="command", required=True)
     dev = sub.add_parser("dev-token", help="dev only: tokens for a seeded Rivera user")
     dev.add_argument("--user", default="alex_user", help="a users[].key in the Rivera seed")
     dev.add_argument("--key-out", type=Path, help="write the device private key here (to refresh)")
+    op = sub.add_parser("operator", help="grant, revoke or list console operators (owner role)")
+    op.add_argument("action", choices=["grant", "revoke", "list"])
+    op.add_argument("--user", type=UUID, help="the app_user id")
+    op.add_argument("--note", help="why (kept with the grant)")
     args = parser.parse_args(argv)
+    if args.command == "operator":
+        sys.stdout.write(asyncio.run(_operator(args.action, args.user, args.note)) + "\n")
+        return 0
     result = asyncio.run(_dev_token(args.user, args.key_out))
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
     return 0

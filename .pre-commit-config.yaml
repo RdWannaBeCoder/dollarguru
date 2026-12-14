@@ -7,9 +7,9 @@ repos:
     rev: v6.0.0
     hooks:
       - id: end-of-file-fixer
-        exclude: ^docs/.*\.(pdf|html)$
+        exclude: ^docs/.*\.(pdf|html)$|/console_ui/static/htmx\.min\.js$
       - id: trailing-whitespace
-        exclude: ^docs/.*\.(pdf|html)$
+        exclude: ^docs/.*\.(pdf|html)$|/console_ui/static/htmx\.min\.js$
       - id: check-added-large-files
         args: [--maxkb=1024]
         exclude: ^docs/

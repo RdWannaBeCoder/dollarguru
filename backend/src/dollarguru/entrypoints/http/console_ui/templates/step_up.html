@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Confirm it's you{% endblock %}
+{% block main %}
+<section class="card narrow">
+  <h1>Confirm it's you</h1>
+  <p>Operator pages need a passkey check in the last 15 minutes.</p>
+  <p><button type="button" id="passkey-step-up" data-next="{{ next }}">Confirm with my passkey</button></p>
+  <p id="status" role="status" class="muted"></p>
+  <p class="muted">No passkey yet? <a href="/console/passkeys">Add one</a> right after signing in with Apple.</p>
+</section>
+{% endblock %}

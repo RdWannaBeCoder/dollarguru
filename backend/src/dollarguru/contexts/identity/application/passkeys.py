@@ -68,6 +68,7 @@ async def login(deps: IdentityDeps, credential: Mapping[str, object]) -> Console
             tx,
             user_id=stored.user_id,
             household_id=await default_household(tx, stored.user_id),
+            via_passkey=True,
         )
         await tx.record.audit(
             actor=f"user:{stored.user_id}",
@@ -157,3 +158,74 @@ async def remove_passkey(deps: IdentityDeps, tx: Tx, *, user_id: UUID, passkey_i
         target_id=str(passkey_id),
         meta={"reason": "removed_by_user"},
     )
+
+
+# ───────────── passkey step-up for operator pages (docs/specs/M0.8.md §3.2)
+
+
+def _binding(session: ResolvedSession) -> bytes:
+    """Ties a step-up challenge to one console session, so login cannot consume it."""
+    return b"step-up:" + session.session_id.bytes
+
+
+async def step_up_options(deps: IdentityDeps, session: ResolvedSession) -> dict[str, object]:
+    if session.kind != "console":
+        raise StepUpRequiredError("step-up is for the web console")
+    issued = await issue_challenge(
+        deps, "webauthn_login", user_id=session.user_id, binding=_binding(session)
+    )
+    return deps.passkeys.authentication_options(challenge=issued.challenge)
+
+
+async def step_up(
+    deps: IdentityDeps, tx: Tx, session: ResolvedSession, credential: Mapping[str, object]
+) -> None:
+    """Re-check a passkey of this session's user and mark the session as freshly verified."""
+    if session.kind != "console":
+        raise StepUpRequiredError("step-up is for the web console")
+    challenge = deps.passkeys.challenge_of(credential)
+    now = deps.clock.now()
+    consumed = await deps.lookup.consume_challenge(
+        purpose="webauthn_login",
+        challenge_hash=hashlib.sha256(challenge).digest(),
+        binding_hash=hashlib.sha256(_binding(session)).digest(),
+        now=now,
+    )
+    if consumed is None or consumed.user_id != session.user_id:
+        raise InvalidCredentialsError("challenge is unknown, expired, used or someone else's")
+    stored = await deps.lookup.passkey(deps.passkeys.credential_id_of(credential))
+    if stored is None or stored.revoked or stored.user_id != session.user_id:
+        raise InvalidCredentialsError("unknown passkey")
+    try:
+        count = deps.passkeys.verify_authentication(
+            credential, challenge=challenge, public_key=stored.public_key,
+            sign_count=stored.sign_count,
+        )  # fmt: skip
+    except SignCountRegressedError:
+        # Its own transaction: the caller's rolls back when this raises.
+        async with deps.scopes.user(stored.user_id) as own:
+            await own.repo.revoke_passkey(stored.id, reason="sign_count_regressed", now=now)
+            await own.record.audit(
+                actor=f"user:{session.user_id}",
+                action="auth.passkey_revoked",
+                target_kind="webauthn_credential",
+                target_id=str(stored.id),
+                meta={"reason": "sign_count_regressed"},
+            )
+        raise
+    await tx.repo.use_passkey(stored.id, count, now)
+    await tx.repo.mark_passkey_step_up(session.session_id, now)
+    await tx.record.audit(
+        actor=f"user:{session.user_id}",
+        action="auth.step_up",
+        target_kind="auth_session",
+        target_id=str(session.session_id),
+        meta={"method": "passkey", "passkey_id": str(stored.id)},
+    )
+
+
+def ops_step_up_fresh(deps: IdentityDeps, session: ResolvedSession) -> bool:
+    """Operator pages need a passkey assertion within `ops_step_up_ttl` (15 minutes)."""
+    if session.kind != "console" or session.passkey_at is None:
+        return False
+    return deps.clock.now() - session.passkey_at <= deps.config.policy.ops_step_up_ttl

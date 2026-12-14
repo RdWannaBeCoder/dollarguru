@@ -23,6 +23,7 @@ class Permission(StrEnum):
     HOUSEHOLD_MANAGE = "household.manage"
     PERSONS_MANAGE = "persons.manage"
     CONSENTS_MANAGE_ANY = "consents.manage_any"  # grant or revoke for any person in the household
+    AUDIT_READ = "audit.read"  # the household's audit chain in the console (M0.8)
 
 
 _GRANTS: dict[Role, frozenset[Permission]] = {

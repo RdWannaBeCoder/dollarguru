@@ -98,7 +98,12 @@ async def issue_app_session(
 
 
 async def issue_console_session(
-    deps: IdentityDeps, tx: Tx, *, user_id: UUID, household_id: UUID | None
+    deps: IdentityDeps,
+    tx: Tx,
+    *,
+    user_id: UUID,
+    household_id: UUID | None,
+    via_passkey: bool = False,
 ) -> ConsoleToken:
     now = deps.clock.now()
     token = _new_token(deps, TokenKind.CONSOLE)
@@ -120,6 +125,7 @@ async def issue_console_session(
             absolute_expires_at=expires,
             step_up_at=now,  # a console session always starts from a fresh sign-in
             now=now,
+            passkey_at=now if via_passkey else None,
         )
     )
     return ConsoleToken(token, expires, session_id)

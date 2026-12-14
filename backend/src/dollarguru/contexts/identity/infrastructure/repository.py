@@ -157,15 +157,16 @@ class SqlIdentityRepository:
         await self._s.execute(
             _q("INSERT INTO auth_session (id, user_id, kind, device_id, household_id, family_id, "
                "parent_id, access_hash, access_expires_at, refresh_hash, refresh_expires_at, "
-               "absolute_expires_at, step_up_at, created_at, last_seen_at) VALUES (:id, :user, "
-               "CAST(:kind AS auth_session_kind), :device, :household, :family, :parent, :ah, "
-               ":aexp, :rh, :rexp, :abs, :step, :now, :now)"),
+               "absolute_expires_at, step_up_at, passkey_at, created_at, last_seen_at) "
+               "VALUES (:id, :user, CAST(:kind AS auth_session_kind), :device, :household, "
+               ":family, :parent, :ah, :aexp, :rh, :rexp, :abs, :step, :pk, :now, :now)"),
             {"id": session.id, "user": session.user_id, "kind": session.kind,
              "device": session.device_id, "household": session.household_id,
              "family": session.family_id, "parent": session.parent_id,
              "ah": session.access_hash, "aexp": session.access_expires_at,
              "rh": session.refresh_hash, "rexp": session.refresh_expires_at,
-             "abs": session.absolute_expires_at, "step": session.step_up_at, "now": session.now},
+             "abs": session.absolute_expires_at, "step": session.step_up_at,
+             "pk": session.passkey_at, "now": session.now},
         )  # fmt: skip
 
     async def lock_session(self, session_id: UUID) -> tuple[datetime | None, datetime | None]:
@@ -347,6 +348,21 @@ class SqlIdentityRepository:
                "WHERE id = :id"),
             {"id": passkey_id, "count": sign_count, "now": now},
         )  # fmt: skip
+
+    async def mark_passkey_step_up(self, session_id: UUID, now: datetime) -> None:
+        await self._s.execute(
+            _q("UPDATE auth_session SET step_up_at = :now, passkey_at = :now "
+               "WHERE id = :id AND kind = 'console' AND revoked_at IS NULL"),
+            {"id": session_id, "now": now},
+        )  # fmt: skip
+
+    async def is_operator(self, user_id: UUID) -> bool:
+        """RLS lets a login read only its own grant (operator_grant, M0.8)."""
+        row = await self._one(
+            "SELECT 1 AS ok FROM operator_grant WHERE user_id = :id AND revoked_at IS NULL",
+            id=user_id,
+        )
+        return row is not None
 
     async def revoke_passkey(self, passkey_id: UUID, *, reason: str, now: datetime) -> bool:
         row = await self._one(

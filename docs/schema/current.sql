@@ -170,6 +170,48 @@ BEGIN
   RETURN NEW;
 END $function$;
 
+CREATE OR REPLACE FUNCTION public.ops_cancel_job(p_job_id bigint, p_actor text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_task text; v_status procrastinate_job_status;
+BEGIN
+  IF p_actor IS NULL OR p_actor !~ '^user:[0-9a-f-]{36}$' THEN
+    RAISE EXCEPTION 'actor must be user:<uuid>' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT task_name, status INTO v_task, v_status FROM procrastinate_jobs
+   WHERE id = p_job_id AND status IN ('todo', 'doing') FOR UPDATE;
+  IF v_task IS NULL THEN RETURN false; END IF;
+  -- todo: cancelled at once; doing: the worker is asked to abort (Procrastinate semantics).
+  PERFORM procrastinate_cancel_job_v1(p_job_id, v_status = 'doing', false);
+  INSERT INTO audit_log (household_id, actor, action, target_kind, target_id, meta)
+  VALUES (NULL, p_actor, 'ops.job_cancelled', 'job', p_job_id::text,
+          jsonb_build_object('task', v_task, 'was', v_status::text));
+  RETURN true;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.ops_retry_job(p_job_id bigint, p_actor text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_task text;
+BEGIN
+  IF p_actor IS NULL OR p_actor !~ '^user:[0-9a-f-]{36}$' THEN
+    RAISE EXCEPTION 'actor must be user:<uuid>' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT task_name INTO v_task FROM procrastinate_jobs
+   WHERE id = p_job_id AND status = 'failed' FOR UPDATE;
+  IF v_task IS NULL THEN RETURN false; END IF;
+  PERFORM procrastinate_retry_job_v2(p_job_id, now(), NULL, NULL, NULL);
+  INSERT INTO audit_log (household_id, actor, action, target_kind, target_id, meta)
+  VALUES (NULL, p_actor, 'ops.job_retried', 'job', p_job_id::text, jsonb_build_object('task', v_task));
+  RETURN true;
+END $function$;
+
 CREATE OR REPLACE FUNCTION public.outbox_notify()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -821,6 +863,7 @@ CREATE TABLE auth_session (
   rotated_at timestamp with time zone,
   revoked_at timestamp with time zone,
   revoke_reason text,
+  passkey_at timestamp with time zone,
   CONSTRAINT auth_session_access_hash_check CHECK ((length(access_hash) = 32)),
   CONSTRAINT auth_session_access_hash_key UNIQUE (access_hash),
   CONSTRAINT auth_session_check CHECK (((kind = 'app'::auth_session_kind) = (device_id IS NOT NULL))),
@@ -829,6 +872,7 @@ CREATE TABLE auth_session (
   CONSTRAINT auth_session_check3 CHECK (((revoked_at IS NULL) = (revoke_reason IS NULL))),
   CONSTRAINT auth_session_device_id_user_id_fkey FOREIGN KEY (device_id, user_id) REFERENCES auth_device(id, user_id) ON DELETE CASCADE,
   CONSTRAINT auth_session_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES auth_session(id) ON DELETE SET NULL,
+  CONSTRAINT auth_session_passkey_console CHECK (((passkey_at IS NULL) OR (kind = 'console'::auth_session_kind))),
   CONSTRAINT auth_session_pkey PRIMARY KEY (id),
   CONSTRAINT auth_session_refresh_hash_check CHECK (((refresh_hash IS NULL) OR (length(refresh_hash) = 32))),
   CONSTRAINT auth_session_refresh_hash_key UNIQUE (refresh_hash),
@@ -1129,6 +1173,23 @@ CREATE TABLE notification (
 ALTER TABLE notification ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE notification FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE operator_grant (
+  user_id uuid NOT NULL,
+  granted_at timestamp with time zone NOT NULL,
+  granted_by text NOT NULL,
+  note text,
+  revoked_at timestamp with time zone,
+  CONSTRAINT operator_grant_check CHECK (((revoked_at IS NULL) OR (revoked_at >= granted_at))),
+  CONSTRAINT operator_grant_granted_by_check CHECK (((length(granted_by) >= 1) AND (length(granted_by) <= 200))),
+  CONSTRAINT operator_grant_note_check CHECK (((note IS NULL) OR (length(note) <= 500))),
+  CONSTRAINT operator_grant_pkey PRIMARY KEY (user_id),
+  CONSTRAINT operator_grant_user_id_fkey FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE
+);
+
+ALTER TABLE operator_grant ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE operator_grant FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE ops_run (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -1549,6 +1610,12 @@ CREATE POLICY hh_isolation ON audit_log AS PERMISSIVE FOR ALL TO public
   USING ((NOT (household_id IS DISTINCT FROM app_household())))
   WITH CHECK ((NOT (household_id IS DISTINCT FROM app_household())));
 
+CREATE POLICY ops_read ON audit_log AS PERMISSIVE FOR SELECT TO dg_ops
+  USING ((household_id IS NULL));
+
+CREATE POLICY ops_system_only ON audit_log AS RESTRICTIVE FOR SELECT TO dg_ops
+  USING ((household_id IS NULL));
+
 CREATE POLICY auth_lookup ON auth_challenge AS PERMISSIVE FOR ALL TO dg_auth
   USING (true)
   WITH CHECK (true);
@@ -1642,8 +1709,18 @@ CREATE POLICY hh_isolation ON notification AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY operator_admin ON operator_grant AS PERMISSIVE FOR ALL TO dg_owner
+  USING (true)
+  WITH CHECK (true);
+
+CREATE POLICY user_isolation ON operator_grant AS PERMISSIVE FOR SELECT TO dg_app
+  USING ((user_id = app_user_id()));
+
 CREATE POLICY ops_run_catch_up ON ops_run AS PERMISSIVE FOR INSERT TO dg_app
   WITH CHECK (((kind = 'catch_up'::text) AND (status <> 'running'::text)));
+
+CREATE POLICY ops_run_console_read ON ops_run AS PERMISSIVE FOR SELECT TO dg_ops
+  USING (true);
 
 CREATE POLICY ops_run_ops_finish ON ops_run AS PERMISSIVE FOR UPDATE TO dg_backup
   USING (true)
@@ -1670,6 +1747,9 @@ CREATE POLICY dispatcher_all ON outbox_event AS PERMISSIVE FOR ALL TO dg_dispatc
 CREATE POLICY hh_isolation ON outbox_event AS PERMISSIVE FOR ALL TO public
   USING ((NOT (household_id IS DISTINCT FROM app_household())))
   WITH CHECK ((NOT (household_id IS DISTINCT FROM app_household())));
+
+CREATE POLICY ops_read ON outbox_event AS PERMISSIVE FOR SELECT TO dg_ops
+  USING (true);
 
 CREATE POLICY hh_isolation ON person AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
@@ -1793,6 +1873,8 @@ GRANT SELECT ON merchant TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON notification TO dg_app;
 
+GRANT SELECT ON operator_grant TO dg_app;
+
 GRANT INSERT, SELECT ON ops_run TO dg_app;
 
 GRANT INSERT, SELECT ON outbox_delivery TO dg_app;
@@ -1841,6 +1923,14 @@ GRANT SELECT ON currency TO dg_fx;
 
 GRANT INSERT, SELECT ON fx_rate TO dg_fx;
 
+GRANT SELECT ON audit_log TO dg_ops;
+
+GRANT SELECT ON procrastinate_events TO dg_ops;
+
+GRANT SELECT ON procrastinate_periodic_defers TO dg_ops;
+
+GRANT SELECT ON procrastinate_workers TO dg_ops;
+
 GRANT DELETE, INSERT, SELECT, UPDATE ON procrastinate_events TO dg_queue;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON procrastinate_jobs TO dg_queue;
@@ -1851,7 +1941,7 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON procrastinate_workers TO dg_queue;
 
 GRANT UPDATE (last_seen_at, name, revoke_reason, revoked_at, sign_count) ON auth_device TO dg_app;
 
-GRANT UPDATE (household_id, last_seen_at, revoke_reason, revoked_at, rotated_at) ON auth_session TO dg_app;
+GRANT UPDATE (household_id, last_seen_at, passkey_at, revoke_reason, revoked_at, rotated_at, step_up_at) ON auth_session TO dg_app;
 
 GRANT UPDATE (delivered_at) ON outbox_delivery TO dg_app;
 
@@ -1876,3 +1966,11 @@ GRANT SELECT (credential_id, id, public_key, revoked_at, sign_count, user_id) ON
 GRANT UPDATE (detail, finished_at, status) ON ops_run TO dg_backup;
 
 GRANT UPDATE (processed_at) ON outbox_event TO dg_dispatcher;
+
+GRANT SELECT (as_of, base, fetched_at, quote, source) ON fx_rate TO dg_ops;
+
+GRANT SELECT (finished_at, host, id, kind, started_at, status) ON ops_run TO dg_ops;
+
+GRANT SELECT (created_at, id, processed_at, type) ON outbox_event TO dg_ops;
+
+GRANT SELECT (attempts, id, priority, queue_name, scheduled_at, status, task_name, worker_id) ON procrastinate_jobs TO dg_ops;

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "macros/forms.html" import form %}
+{% block title %}Household{% endblock %}
+{% block main %}
+<h1>{{ household.name }}</h1>
+<p class="muted">{{ household.base_currency }} · {{ household.home_jurisdiction }} · since {{ household.created_at|dt }}</p>
+<div class="grid">
+  {{ form(rename, csrf, disabled=not can_manage) }}
+  <section class="card">
+    <h3>People</h3>
+    <table>
+      <thead><tr><th>Name</th><th>Relationship</th><th>Birth date</th><th>Tax filer</th></tr></thead>
+      <tbody>
+      {% for p in people %}
+        <tr><td>{{ p.display_name }}</td><td>{{ p.relationship.value }}</td><td>{{ p.birth_date or "" }}</td><td>{{ "yes" if p.is_tax_filer else "no" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% if can_manage %}{{ form(person, csrf) }}{% endif %}
+  <section class="card">
+    <h3>Consents</h3>
+    <table>
+      <thead><tr><th>For</th><th>Consent</th><th>Granted</th><th></th></tr></thead>
+      <tbody>
+      {% for c in consents %}
+        <tr>
+          <td>{{ names.get(c.person_id, "Household") if c.person_id else "Household" }}</td>
+          <td>{{ c.kind.value }}</td>
+          <td>{{ c.granted_at|dt }}</td>
+          <td>{% if c.revoked_at %}<span class="pill">revoked {{ c.revoked_at|dt }}</span>{% else %}<form method="post" action="/console/consents/{{ c.id }}/revoke"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="danger small">Revoke</button></form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {{ form(consent, csrf) }}
+</div>
+{% endblock %}

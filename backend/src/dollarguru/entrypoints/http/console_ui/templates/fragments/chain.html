@@ -1,0 +1,1 @@
+{% if check.ok %}<span class="pill ok">Intact: {{ check.rows_checked }} rows checked {{ checked_at|dt }}</span>{% else %}<span class="pill fail">Broken at row {{ check.first_bad_id }}: {{ check.reason }}</span>{% endif %}

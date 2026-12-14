@@ -1,0 +1,1 @@
+{% if done %}<span class="pill ok">{{ "retry queued" if action == "retry" else "cancel requested" }}</span>{% else %}<span class="pill warn">no longer {{ "failed" if action == "retry" else "waiting or running" }}; reload</span>{% endif %}

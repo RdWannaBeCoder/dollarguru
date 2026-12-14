@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block main %}
+<h1>Hello{% if me.user.display_name %}, {{ me.user.display_name }}{% endif %}</h1>
+<div class="grid">
+  <section class="card">
+    <h2>Household</h2>
+    {% if current %}
+    <p><strong>{{ current.household_name }}</strong> · your role: {{ current.role.value }}</p>
+    <p><a href="/console/household">People and consents</a> · <a href="/console/audit">Audit log</a></p>
+    {% elif me.memberships %}
+    <p>You belong to {{ me.memberships|length }} households. Choose one in the app.</p>
+    {% else %}
+    <p>You are not in a household yet. Create one in the app.</p>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Security</h2>
+    <p><a href="/console/passkeys">Passkeys</a> · <a href="/console/devices">Signed-in phones</a></p>
+  </section>
+  {% if is_operator %}
+  <section class="card">
+    <h2>Operations</h2>
+    <p><a href="/console/ops/health">Health</a> · <a href="/console/ops/jobs">Jobs</a> · <a href="/console/ops/audit">System audit</a></p>
+    <p class="muted">These pages ask for your passkey every 15 minutes.</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
