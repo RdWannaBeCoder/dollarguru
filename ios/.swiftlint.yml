@@ -5,9 +5,16 @@ excluded:
 opt_in_rules:
   - force_unwrapping
   - implicitly_unwrapped_optional
+disabled_rules:
+  - trailing_comma  # Swift 6 style: trailing commas keep diffs to one line
 line_length:
   warning: 120
   error: 140
+identifier_name:
+  # Short names are fine in closures and GRDB/OpenAPI idioms (db, t, ok, id); clarity is reviewed.
+  min_length:
+    warning: 1
+    error: 1
 custom_rules:
   no_floating_money:
     name: "No floating point for money or rates"

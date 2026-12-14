@@ -9,7 +9,7 @@ import Testing
         let date = Date(timeIntervalSince1970: 1_797_195_600)  // 2026-12-13T21:00:00Z
         let data = SessionManager.refreshClientData(
             deviceId: "0193B6A2-0000-7000-8000-000000000001", refreshToken: "dgr_example", at: date)
-        let text = String(decoding: data, as: UTF8.self)
+        let text = String(bytes: data, encoding: .utf8)
         #expect(
             text
                 == "dg-refresh-v1|0193b6a2-0000-7000-8000-000000000001|"

@@ -1,2 +1,3 @@
 disabled_rules:
   - force_unwrapping
+  - large_tuple
