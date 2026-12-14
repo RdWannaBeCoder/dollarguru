@@ -105,6 +105,12 @@ class TestDatabaseSettingsFromSecrets:
         s = DatabaseSettings.from_secrets(FileSecretStore(tmp_path), {})
         assert s.app_url == s.backup_url == "postgresql://dg_backup:b@postgres:5432/dollarguru"
 
+    def test_console_ops_roles(self, tmp_path: Path) -> None:
+        _write(tmp_path, dg_app_password="a", dg_ops_password="o", dg_jobctl_password="j")
+        s = DatabaseSettings.from_secrets(FileSecretStore(tmp_path), {})
+        assert s.ops_url == "postgresql://dg_ops:o@postgres:5432/dollarguru"
+        assert s.jobctl_url == "postgresql://dg_jobctl:j@postgres:5432/dollarguru"
+
     def test_owner_url(self, tmp_path: Path) -> None:
         _write(tmp_path, dg_owner_password="o")
         env = {"DG_SECRET_STORE": "files", "DG_SECRET_DIR": str(tmp_path)}
