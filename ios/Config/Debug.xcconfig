@@ -1,0 +1,4 @@
+#include "Shared.xcconfig"
+// Simulator against `make dev`. ATS allows plain HTTP to localhost only (project.yml).
+DG_SERVER_URL = http:/$()/localhost:8000
+DG_APP_ATTEST_ENV = development

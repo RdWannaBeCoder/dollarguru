@@ -1,0 +1,5 @@
+#include "Shared.xcconfig"
+DG_APP_ATTEST_ENV = production
+// Release.local.xcconfig (git-ignored) sets DG_SERVER_URL to your tailnet URL from M0.6.
+DG_SERVER_URL =
+#include? "Release.local.xcconfig"

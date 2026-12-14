@@ -213,8 +213,9 @@ async def test_drill_checks_notice_a_missing_row(drill_db: DrillDb) -> None:
     finally:
         with psycopg.connect(urls.admin) as conn:
             conn.execute("DELETE FROM person WHERE id = %s", (pid,))
-    assert [p.check for p in problems] == ["row_counts"]
-    assert "person" in problems[0].message
+    # The insert also appends to M0.7's sync_change log, so two tables differ.
+    assert {p.check for p in problems} == {"row_counts"}
+    assert any(p.message.startswith("person:") for p in problems)
 
 
 async def test_drill_checks_notice_a_broken_isolation_policy(drill_db: DrillDb) -> None:

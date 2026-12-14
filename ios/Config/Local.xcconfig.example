@@ -1,0 +1,2 @@
+// Copy to Local.xcconfig (git-ignored). Your team id is on developer.apple.com → Membership.
+DEVELOPMENT_TEAM = ABCDE12345

@@ -49,7 +49,7 @@
 
 | ID | Milestone | Key outputs | PRD refs |
 |---|---|---|---|
-| M1.1 | Connectivity framework | `SourceAdapter` protocol, Connection/SyncRun/RawRecord, idempotent ingest, projection pipeline, dedupe, pending→posted, sync scheduling, Connection Health Center (API + console + iOS) From M0.6: `KeyProvider` (wrap/unwrap data keys with the vault's `kek_v1`) and `BlobStore` over the `blobs` volume, both already created and backed up. | FR-001–010, Module 16 (FR-320–326), NFR-033/034 |
+| M1.1 | Connectivity framework | `SourceAdapter` protocol, Connection/SyncRun/RawRecord, idempotent ingest, projection pipeline, dedupe, pending→posted, sync scheduling, Connection Health Center (API + console + iOS) From M0.6: `KeyProvider` (wrap/unwrap data keys with the vault's `kek_v1`) and `BlobStore` over the `blobs` volume, both already created and backed up. From M0.7: add `txn`/`balance_observation` to `/v1/sync` (trigger registry) and the `sync_change` compaction job with its narrow role. | FR-001–010, Module 16 (FR-320–326), NFR-033/034 |
 | M1.2 | File import adapter | CSV/OFX profiles and PDF statement parsers for **RBC (first, as the Plaid fallback), Scotiabank, Tangerine and Sun Life**, built from your exports, OFX/QFX via ofxtools, PDF statement parsers (your banks), unknown-PDF → Claude vision extraction with review queue; manual account, balance and transaction entry forms in the console on the M0.8 form layer (deferred from M0.8) | FR-005/006, FR-253 |
 | M1.3 | Plaid adapter | Plaid Link in iOS, Trial-plan production team; connect Scotiabank, Tangerine (separate Item), RBC and try Sun Life; `/transactions/sync` cursors, balances, liabilities (mortgages), investments (bank TFSA/RESP, Sun Life RRSP where returned), webhook optional; Item budget tracker (Trial cap 10) | FR-001–004 |
 | M1.4 | Bank investment accounts | Map Plaid investment holdings for Scotiabank/RBC/Tangerine TFSA and RESP accounts; statement parsers for fund holdings and GIC confirmations; flag GICs for M2.3 detail capture | FR-100 (prep), ADR-006 |
@@ -60,9 +60,9 @@
 | M1.9 | Budgets | Budget/Line/Period, views over transactions (overlap without double counting), rollover, pace projection, pay-cycle & zero-based methods (Should), iOS Budgets screens | FR-040–052, FR-443/444 |
 | M1.10 | **REA-2** Recurring/subscription behaviour study | `docs/re/recurring-detection.md`: how leading apps handle variable amounts, annual renewals, price changes, cancellations (observable behaviour only) | ADR-016 |
 | M1.11 | Recurring & subscriptions | Recurring engine (cadence fit, tolerance, price history), suspected→active flow, renewals, duplicate household subscriptions, historical spend | FR-060–070 |
-| M1.12 | Household sharing | Invites, roles, private/shared visibility, member budgets, split/allocation, activity history | FR-080–092 |
-| M1.13 | Timeline & rule-based insights | FinancialEvent timeline, detector framework, first detectors (bill_due, price_increase, duplicate_charge, unusual_txn, budget_pace, connection_stale, balance_drift, scam_pattern rules), template narration, insight feed, APNs with notification budget & quiet hours From M0.6: push when a backup, offsite copy or drill fails. | FR-283 (rules), Module 20 (partial), Module 26 (FR-420–422, 425) |
-| M1.14 | Basic net worth | Daily snapshot (accounts only), history chart, liquid vs illiquid | FR-190–194 |
+| M1.12 | Household sharing | Invites, roles, private/shared visibility (also filters private accounts out of `/v1/sync`, deferred from M0.7), member budgets, split/allocation, activity history | FR-080–092 |
+| M1.13 | Timeline & rule-based insights | FinancialEvent timeline, detector framework, first detectors (bill_due, price_increase, duplicate_charge, unusual_txn, budget_pace, connection_stale, balance_drift, scam_pattern rules), template narration, insight feed, APNs with notification budget & quiet hours From M0.6: push when a backup, offsite copy or drill fails. From M0.7: iOS background refresh of the sync cache. | FR-283 (rules), Module 20 (partial), Module 26 (FR-420–422, 425) |
+| M1.14 | Basic net worth | Daily snapshot (accounts only), history chart, liquid vs illiquid; first widget reading the App Group cache (decide its file-protection class, deferred from M0.7) | FR-190–194 |
 | M1.15 | **MCP server (read)** | Streamable HTTP in the tailnet + stdio shim; tools: accounts, transactions, spending, budgets, recurring, events, insights, net worth; consent + audit From M0.6: add the `mcp` container and its Serve route to `infra/compose.prod.yaml` and `infra/tailscale/serve.json`. | Module 27 (pulled forward), ADR-015 |
 | M1.16 | Export & deletion | Full export, account disconnect keeping history, household delete with crypto-shred, user account deletion that also revokes the user's Sign in with Apple tokens (authorization-code exchange with the `.p8` key from `SecretStore`; App Store guideline 5.1.1(v); deferred from M0.4) | NFR-009, NFR-012, NFR-035 |
 
@@ -154,6 +154,8 @@
 ---
 
 ## Distribution Gate (between Phase 4 and any public release)
+
+Carried in from M0.7: automate TestFlight/App Store uploads (App Store Connect API key in `SecretStore`, fastlane or Xcode Cloud).
 
 See ADR-020. This is a project of its own (infra migration, commercial connectors, privacy program, legal review of the advice perimeter, filing path, business model). It is planned only after the Phase 4 exit test passes.
 

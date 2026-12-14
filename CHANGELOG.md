@@ -109,3 +109,15 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - The AI agent and orchestrator are renamed **Guru** (formerly "AI CFO" / "CFO orchestrator") in the docs, README, CLAUDE.md and PRD v2.2 (v2.1 archived).
 - Fast spend signals (ADR-022): Apple Wallet taps via the Shortcuts *Transaction* automation are primary; bank-alert email is optional and configured per person (`EmailRoute`: forwarding address by default, own-mailbox IMAP optional). `data_source` gains `wallet_tap` in `docs/schema/001_core.sql`.
 - Deployment modes (ADR-023, `docs/10-deployment-modes.md`): local Mac (default) and AWS `ca-central-1`, with monthly cost estimates; optional milestone M0.9.
+
+### Added — M0.7 iOS shell (`docs/specs/M0.7.md`)
+- `GET /v1/sync`: the app's change feed. Full snapshot (paged by key) without a cursor, then incremental pages; rows are typed per entity (household, person, membership, account, account_ownership, consent, currency, institution, category, fx_rate) and deletes are key objects. The cursor is an xid8 watermark below the snapshot's xmin, so out-of-order commits are never skipped; an epoch (row + cluster `system_identifier`) makes restored servers answer `410 sync_reset_required`.
+- Migration `0007_sync` (reversible): append-only `sync_change` log written only by `sync_log` triggers (SECURITY DEFINER), RLS to the caller's household plus system rows; `sync_epoch` and `sync_rotate_epoch()` (owner only).
+- Tests: cursor and paging unit tests, a Hypothesis model of concurrent transactions proving the replayed cache always equals the server, integration tests for scoping, isolation, append-only log, out-of-order commits and stale cursors.
+
+- iOS app `ios/` (XcodeGen, iOS 26, Swift 6 strict): DGKit packages `DGDesign` (tokens from the PRD + checked dark palette, cards, empty states, privacy cover), `DGModels` (`Money` as Int64 minor units with exact decimal-string parsing; Decimal rates), `DGAPI` (client generated from a generator-compatible copy of `openapi/openapi.json` that `make openapi` writes and `make openapi-check` verifies; bearer middleware with one serialized refresh on 401; ephemeral URLSession), `DGStore` (GRDB cache with file protection `complete`, atomic page apply, 410 → wipe and resync), `DGAuth` (Sign in with Apple, App Attest registration and refresh assertions, simulator software key in Debug only, Keychain refresh token behind `.biometryCurrentSet`, Face ID with no passcode fallback, 60 s re-lock), `DGFeatures` (sign in, lock, five tabs, Home with USD/CAD rate and offline banner, Settings with device sign-out).
+- Swift Testing suites (money parsing, contrast, sync engine, refresh client data matching the server byte for byte) and snapshot tests for Home, placeholders, lock and privacy cover (light, dark, accessibility size).
+- CI workflow `ios` (tokens and INV-10 scan on Linux; build, SwiftLint and tests on `macos-26`; never signs). `tools/check_ios_inv10.sh`. Runbook `docs/runbooks/ios-release.md`.
+
+### Changed — M0.7
+- `DG_APPLE_BUNDLE_ID` is now `app.dollarguru.ios` (domain dollarguru.app); web Services ID `app.dollarguru.web`.

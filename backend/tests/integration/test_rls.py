@@ -19,6 +19,7 @@ GLOBAL_TABLES = {
     "merchant",
     "rule_set_version",
     "ops_run",  # M0.6: backup, drill, deploy and catch-up records (no household data)
+    "sync_epoch",
     # Procrastinate's job queue (M0.5): no household_id, no RLS. Job args carry ids only
     # (contexts/platform/domain/jobs.py) and dg_app can insert jobs but not read them.
     "procrastinate_events",
@@ -60,6 +61,7 @@ HOUSEHOLD_TABLES = [
     "provider_account_link",
     "raw_record",
     "rule",
+    "sync_change",
     "sync_run",
     "transfer_link",
     "txn",
@@ -67,7 +69,7 @@ HOUSEHOLD_TABLES = [
     "txn_split",
 ]
 # Tables that also hold rows every household can read (household_id IS NULL).
-SHARED_ROWS = {"category"}
+SHARED_ROWS = {"category", "sync_change"}
 
 
 def test_catalogue_every_table_is_global_or_protected(urls: Urls) -> None:

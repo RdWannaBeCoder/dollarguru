@@ -683,6 +683,41 @@ CREATE OR REPLACE FUNCTION public.refdata_key_ok(k text)
  IMMUTABLE PARALLEL SAFE
 AS $function$ SELECT k ~ '^[a-z0-9]+(_[a-z0-9]+)*(\.[a-z0-9]+(_[a-z0-9]+)*)*$' $function$;
 
+CREATE OR REPLACE FUNCTION public.sync_log()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  hh_col text := TG_ARGV[1];
+  key_cols text[] := TG_ARGV[2:];
+  r jsonb;
+  k jsonb;
+  prev jsonb := NULL;
+BEGIN
+  FOREACH r IN ARRAY CASE TG_OP
+      WHEN 'INSERT' THEN ARRAY[to_jsonb(NEW)]
+      WHEN 'DELETE' THEN ARRAY[to_jsonb(OLD)]
+      ELSE ARRAY[to_jsonb(OLD), to_jsonb(NEW)] END LOOP
+    SELECT jsonb_object_agg(c, r -> c) INTO k FROM unnest(key_cols) AS c;
+    -- An update that keeps the key logs it once.
+    IF prev IS NULL OR k <> prev THEN
+      INSERT INTO sync_change (household_id, entity, entity_key)
+      VALUES (CASE WHEN hh_col = '' THEN NULL ELSE (r ->> hh_col)::uuid END, TG_ARGV[0], k);
+    END IF;
+    prev := k;
+  END LOOP;
+  RETURN NULL;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.sync_rotate_epoch()
+ RETURNS uuid
+ LANGUAGE sql
+AS $function$
+  UPDATE sync_epoch SET epoch = gen_random_uuid() RETURNING epoch
+$function$;
+
 CREATE OR REPLACE FUNCTION public.txn_split_category_check()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1383,6 +1418,29 @@ CREATE TABLE rule_set_version (
   CONSTRAINT rule_set_version_pkey PRIMARY KEY (id)
 );
 
+CREATE TABLE sync_change (
+  id bigint NOT NULL,
+  household_id uuid,
+  entity text NOT NULL,
+  entity_key jsonb NOT NULL,
+  change_xid xid8 NOT NULL DEFAULT pg_current_xact_id(),
+  changed_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT sync_change_entity_check CHECK ((entity ~ '^[a-z_]+$'::text)),
+  CONSTRAINT sync_change_entity_key_check CHECK ((jsonb_typeof(entity_key) = 'object'::text)),
+  CONSTRAINT sync_change_pkey PRIMARY KEY (id)
+);
+
+ALTER TABLE sync_change ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE sync_change FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE sync_epoch (
+  singleton boolean NOT NULL DEFAULT true,
+  epoch uuid NOT NULL,
+  CONSTRAINT sync_epoch_pkey PRIMARY KEY (singleton),
+  CONSTRAINT sync_epoch_singleton_check CHECK (singleton)
+);
+
 CREATE TABLE sync_run (
   id uuid NOT NULL,
   household_id uuid NOT NULL,
@@ -1581,6 +1639,10 @@ CREATE INDEX procrastinate_periodic_defers_job_id_fkey_v1 ON public.procrastinat
 
 CREATE INDEX idx_procrastinate_workers_last_heartbeat ON public.procrastinate_workers USING btree (last_heartbeat);
 
+CREATE INDEX sync_change_household_xid ON public.sync_change USING btree (household_id, change_xid);
+
+CREATE INDEX sync_change_system_xid ON public.sync_change USING btree (change_xid) WHERE (household_id IS NULL);
+
 CREATE INDEX txn_account_date ON public.txn USING btree (account_id, posted_on DESC);
 
 CREATE INDEX txn_dedupe ON public.txn USING btree (household_id, dedupe_key);
@@ -1767,6 +1829,12 @@ CREATE POLICY hh_isolation ON rule AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY sync_change_log ON sync_change AS PERMISSIVE FOR INSERT TO dg_owner
+  WITH CHECK (true);
+
+CREATE POLICY sync_change_read ON sync_change AS PERMISSIVE FOR SELECT TO dg_app
+  USING (((household_id = app_household()) OR (household_id IS NULL)));
+
 CREATE POLICY hh_isolation ON sync_run AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -1796,6 +1864,10 @@ CREATE POLICY user_isolation ON webauthn_credential AS PERMISSIVE FOR ALL TO dg_
   WITH CHECK ((user_id = app_user_id()));
 
 -- ───────────── triggers
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.account FOR EACH ROW EXECUTE FUNCTION sync_log('account', 'household_id', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.account_ownership FOR EACH ROW EXECUTE FUNCTION sync_log('account_ownership', 'household_id', 'account_id', 'person_id');
+
 CREATE TRIGGER audit_log_chain BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNCTION audit_log_chain();
 
 CREATE TRIGGER audit_log_guard BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION audit_log_guard();
@@ -1804,13 +1876,29 @@ CREATE TRIGGER audit_log_guard_truncate BEFORE TRUNCATE ON public.audit_log FOR 
 
 CREATE TRIGGER category_parent_check BEFORE INSERT OR UPDATE OF parent_id, household_id ON public.category FOR EACH ROW EXECUTE FUNCTION category_parent_check();
 
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.category FOR EACH ROW EXECUTE FUNCTION sync_log('category', 'household_id', 'id');
+
 CREATE TRIGGER consent_revoke_only BEFORE UPDATE ON public.consent FOR EACH ROW EXECUTE FUNCTION consent_revoke_only();
 
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.consent FOR EACH ROW EXECUTE FUNCTION sync_log('consent', 'household_id', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.currency FOR EACH ROW EXECUTE FUNCTION sync_log('currency', '', 'code');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.fx_rate FOR EACH ROW EXECUTE FUNCTION sync_log('fx_rate', '', 'base', 'quote', 'as_of', 'source');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.household FOR EACH ROW EXECUTE FUNCTION sync_log('household', 'id', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.institution FOR EACH ROW EXECUTE FUNCTION sync_log('institution', '', 'id');
+
 CREATE CONSTRAINT TRIGGER membership_keeps_an_owner AFTER DELETE OR UPDATE ON public.membership DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION membership_keeps_an_owner();
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.membership FOR EACH ROW EXECUTE FUNCTION sync_log('membership', 'household_id', 'user_id', 'household_id');
 
 CREATE TRIGGER merchant_category_check BEFORE INSERT OR UPDATE OF default_category_id ON public.merchant FOR EACH ROW EXECUTE FUNCTION merchant_category_check();
 
 CREATE TRIGGER outbox_notify AFTER INSERT ON public.outbox_event FOR EACH STATEMENT EXECUTE FUNCTION outbox_notify();
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.person FOR EACH ROW EXECUTE FUNCTION sync_log('person', 'household_id', 'id');
 
 CREATE TRIGGER procrastinate_jobs_notify_queue_job_aborted_v1 AFTER UPDATE OF abort_requested ON public.procrastinate_jobs FOR EACH ROW WHEN (((old.abort_requested = false) AND (new.abort_requested = true) AND (new.status = 'doing'::procrastinate_job_status))) EXECUTE FUNCTION procrastinate_notify_queue_abort_job_v1();
 
@@ -1894,6 +1982,10 @@ GRANT INSERT, SELECT ON raw_record TO dg_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON rule TO dg_app;
 
 GRANT SELECT ON rule_set_version TO dg_app;
+
+GRANT SELECT ON sync_change TO dg_app;
+
+GRANT SELECT ON sync_epoch TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON sync_run TO dg_app;
 

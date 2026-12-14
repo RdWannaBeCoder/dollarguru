@@ -1,0 +1,78 @@
+# iOS gates (spec M0.7 §5): tokens + INV-10 on Linux, then build and test on a macOS runner.
+# Runs only when the app or the API contract changes (macOS minutes cost 10x on private repos).
+# CI never signs or uploads; TestFlight uploads are manual (docs/runbooks/ios-release.md).
+name: ios
+
+on:
+  pull_request:
+    paths: ["ios/**", "openapi/openapi.json", ".github/workflows/ios.yml", "tools/check_ios_inv10.sh"]
+  push:
+    branches: [main]
+    paths: ["ios/**", "openapi/openapi.json", ".github/workflows/ios.yml", "tools/check_ios_inv10.sh"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash  # -eo pipefail: `xcodebuild … | tail` must fail when xcodebuild fails
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 ios/tools/gen_tokens.py --check
+      - run: tools/check_ios_inv10.sh
+      # The backend CI's `make openapi-check` proves this copy matches the contract.
+      - name: iOS client copy of the contract exists
+        run: test -s ios/Packages/DGKit/Sources/DGAPI/openapi.json
+
+  build-test:
+    needs: static
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Tools
+        run: brew install xcodegen swiftlint
+      - name: SwiftLint
+        working-directory: ios  # so ios/.swiftlint.yml is the root config (excluded paths apply)
+        run: swiftlint lint --strict
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+      - name: DGKit tests (unit + snapshots)
+        working-directory: ios/Packages/DGKit
+        run: >
+          xcodebuild test -scheme DGKit-Package
+          -destination 'platform=iOS Simulator,name=iPhone 17'
+          -skipPackagePluginValidation -skipMacroValidation
+          CODE_SIGNING_ALLOWED=NO | tail -200
+      - name: App builds (simulator, unsigned)
+        if: success() || failure()
+        working-directory: ios
+        run: >
+          xcodebuild build -project DollarGuru.xcodeproj -scheme DollarGuru
+          -destination 'generic/platform=iOS Simulator'
+          -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO | tail -100
+      # Snapshot references are recorded on a CI simulator (spec M0.7 §4.5): when a reference is
+      # missing the test records it and fails, and this artifact carries it back for review.
+      - name: Upload recorded snapshots and resolved packages
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-recorded
+          path: |
+            ios/Packages/DGKit/Tests/DGFeaturesTests/__Snapshots__/
+            ios/Packages/DGKit/Package.resolved
+            ios/DollarGuru.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          if-no-files-found: warn
+          retention-days: 7

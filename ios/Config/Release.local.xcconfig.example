@@ -1,0 +1,2 @@
+// Copy to Release.local.xcconfig (git-ignored) and set your M0.6 tailnet URL.
+DG_SERVER_URL = https:/$()/dollarguru.your-tailnet.ts.net

@@ -1,0 +1,7 @@
+// Settings shared by every configuration (spec M0.7 §4.1). Secrets never go in xcconfigs.
+PRODUCT_BUNDLE_IDENTIFIER = app.dollarguru.ios
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+// Your Apple Developer team id goes in Local.xcconfig (git-ignored), e.g. DEVELOPMENT_TEAM = ABCDE12345
+#include? "Local.xcconfig"
