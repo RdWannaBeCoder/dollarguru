@@ -7,3 +7,5 @@ xcuserdata/
 DerivedData/
 .build/
 *.xcresult
+# Written by xcodegen from project.yml (info.properties)
+DollarGuru/Info.plist
