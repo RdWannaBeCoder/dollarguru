@@ -237,42 +237,57 @@ async def test_drill_checks_notice_a_broken_isolation_policy(drill_db: DrillDb) 
 # ------------------------------------------------------------------------- catch-up
 
 
-async def _queue_app(urls: Urls, cron: str) -> tuple[procrastinate.App, list[int]]:
-    bp = procrastinate.Blueprint()
+async def _queue_app(
+    urls: Urls, cron: str
+) -> tuple[procrastinate.App, procrastinate.App, list[int]]:
+    """An app with the periodic task (for CatchUpLoop) and a worker app without it.
+
+    A Procrastinate worker always starts its own periodic deferrer on the real clock, so a worker
+    built from the periodic app also defers the current real slot when CI happens to run within
+    ten minutes after it. The worker app registers the same task with no schedule.
+    """
     ran: list[int] = []
 
-    @bp.periodic(cron=cron, periodic_id="test")
-    @bp.task(name="tick", queue="catchup_test", queueing_lock="catchup_test_tick")
     async def tick(timestamp: int = 0) -> None:
         ran.append(timestamp)
 
-    return build_app(urls.queue, {"catchup": bp}), ran
+    bp = procrastinate.Blueprint()
+    bp.periodic(cron=cron, periodic_id="test")(
+        bp.task(name="tick", queue="catchup_test", queueing_lock="catchup_test_tick")(tick)
+    )
+    worker_bp = procrastinate.Blueprint()
+    worker_bp.task(name="tick", queue="catchup_test", queueing_lock="catchup_test_tick")(tick)
+    return (
+        build_app(urls.queue, {"catchup": bp}),
+        build_app(urls.queue, {"catchup": worker_bp}),
+        ran,
+    )
 
 
 async def test_catch_up_defers_the_latest_missed_slot_once(
     urls: Urls, households: Households
 ) -> None:
     del households
-    app, ran = await _queue_app(urls, "7 * * * *")
+    app, worker_app, ran = await _queue_app(urls, "7 * * * *")
     recorded: list[Mapping[str, object]] = []
 
     async def record(detail: Mapping[str, object]) -> None:
         recorded.append(detail)
 
     woke = datetime(2026, 12, 14, 13, 30, tzinfo=UTC)
-    async with app.open_async():
+    async with app.open_async(), worker_app.open_async():
         loop = CatchUpLoop(app, FixedClock(woke), record=record)
         first = await loop.tick()
         again = await loop.tick()  # same slot: nothing more
         # Another worker (or Procrastinate's own deferrer) racing for the slot: no duplicate.
         other = await CatchUpLoop(app, FixedClock(woke)).tick()
-        await app.run_worker_async(
+        await worker_app.run_worker_async(
             wait=False, install_signal_handlers=False, queues=["catchup_test"]
         )
         # Eight hours of "sleep" later: one run for the latest slot, the seven before are coalesced.
         later = CatchUpLoop(app, FixedClock(woke + timedelta(hours=8)), record=record)
         after_sleep = await later.tick()
-        await app.run_worker_async(
+        await worker_app.run_worker_async(
             wait=False, install_signal_handlers=False, queues=["catchup_test"]
         )
     slot = int(datetime(2026, 12, 14, 13, 7, tzinfo=UTC).timestamp())
@@ -285,13 +300,13 @@ async def test_catch_up_defers_the_latest_missed_slot_once(
 
 
 async def test_catch_up_skips_when_a_run_is_already_waiting(urls: Urls) -> None:
-    app, _ = await _queue_app(urls, "*/5 * * * *")
+    app, worker_app, _ = await _queue_app(urls, "*/5 * * * *")
     t = datetime(2026, 12, 15, 9, 1, tzinfo=UTC)
-    async with app.open_async():
+    async with app.open_async(), worker_app.open_async():
         assert len(await CatchUpLoop(app, FixedClock(t)).tick()) == 1
         # Not run yet; a newer slot finds the queueing lock taken and defers nothing.
         assert await CatchUpLoop(app, FixedClock(t + timedelta(minutes=10))).tick() == []
-        await app.run_worker_async(
+        await worker_app.run_worker_async(
             wait=False, install_signal_handlers=False, queues=["catchup_test"]
         )
 
