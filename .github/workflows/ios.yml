@@ -39,8 +39,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Select Xcode 26
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      # Snapshot references are recorded with Xcode 27.2 and the iOS 27.2 iPhone 17 simulator
+      # (Rahul's Mac, 2026-12-14); another major Xcode/iOS renders text differently.
+      - name: Select Xcode 27
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          test -n "$xcode" || { echo "::error::no Xcode 27 on this runner image"; exit 1; }
+          sudo xcode-select -s "$xcode"
       - name: Tools
         run: brew install xcodegen swiftlint
       - name: SwiftLint

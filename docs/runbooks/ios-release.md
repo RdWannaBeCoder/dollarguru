@@ -67,6 +67,9 @@ cd ios && xcodegen generate && open DollarGuru.xcodeproj
   Attest, so it registers a software key, which the server accepts only with `DG_ENV=dev`.
 - **Tests:** `cd ios/Packages/DGKit && xcodebuild test -scheme DGKit-Package -destination 'platform=iOS Simulator,name=iPhone 17'`.
   Snapshot references are recorded on the first run; review the PNGs in `Tests/DGFeaturesTests/__Snapshots__/` and commit them.
+  The references are tied to one toolchain: **Xcode 27.2 with the iOS 27.2 iPhone 17 simulator** (CI selects Xcode 27).
+  After a major Xcode or iOS upgrade every snapshot fails on font rendering: delete the PNGs, run the tests twice
+  (record, then pass), review the images and commit them together with the CI Xcode change.
 - **Design tokens:** edit `ios/tokens.json`, then `python3 ios/tools/gen_tokens.py` (fails on a WCAG AA miss).
 
 ## TestFlight upload
