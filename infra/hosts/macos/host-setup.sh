@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time Mac setup (docs/runbooks/first-deploy.md): checks, data folder, LaunchAgents.
+# One-time Mac setup (docs/runbooks/mac-server-setup.md): checks, data folder, LaunchAgents.
 #   host-setup.sh            install      host-setup.sh --disable     remove the LaunchAgents
 source "$(dirname "$0")/../../scripts/lib.sh"
 load_profile
@@ -21,7 +21,12 @@ fdesetup status | grep -q "FileVault is On" || die "turn FileVault on first (Sys
 /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate | grep -q enabled \
   || say "WARNING: the macOS firewall is off (System Settings > Network > Firewall). Nothing listens on the LAN anyway."
 docker info >/dev/null 2>&1 || die "start Docker Desktop (and set it to start at login)"
-command -v gh >/dev/null || say "WARNING: install the GitHub CLI (brew install gh) to verify image attestations"
+# launchd jobs cannot read the privacy-protected folders without a Full Disk Access grant, so
+# the login start and nightly backup would fail there (docs/runbooks/mac-server-setup.md §2).
+case "$DG_REPO/" in
+  "$HOME/Documents/"*|"$HOME/Desktop/"*|"$HOME/Downloads/"*|"$HOME/Library/Mobile Documents/"*)
+    say "WARNING: the repo is in a privacy-protected folder ($DG_REPO); launchd jobs may get 'Operation not permitted'. Move it to ~/src/dollarguru (docs/runbooks/mac-server-setup.md §2)" ;;
+esac
 install -d -m 0700 "$DG_DATA_DIR" "$DG_BACKUP_DIR" "$LOGS"
 echo "$HOST" > "$DG_REPO/.dg-host"
 
@@ -48,5 +53,5 @@ Mac ready for DollarGuru ($HOST). Things this script does not change:
 $(pmset -g 2>/dev/null | sed 's/^/      /' | head -20)
   * FileVault disables automatic login, so after a power cut the stack waits until you log in
     (the Healthchecks.io heartbeat tells you). For planned restarts use: sudo fdesetup authrestart
-Next: make secrets-init, then make prod-deploy (docs/runbooks/first-deploy.md).
+Next: make secrets-init, then make prod-deploy (docs/runbooks/mac-server-setup.md).
 MSG

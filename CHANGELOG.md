@@ -4,6 +4,14 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed — Runbooks by situation
+- `docs/runbooks/README.md` is the "what to do when" index. New: `routine-update.md` (check a PR on the Mac, redeploy the server, ship a TestFlight build with a build-number bump), `iphone-setup.md` (new iPhone, household member: Tailscale, TestFlight, sign-in), `restart-and-recovery.md` (power cut, FileVault login, sleep, "Offline", Docker reset), `troubleshooting.md` (every failure seen on the first deploy and TestFlight install). `first-deploy.md` is now `mac-server-setup.md`; `ios-release.md`, `host-migration.md` (replacement Mac, old Mac gone) and `backup-and-restore.md` (external drive copy, listing snapshots) rewritten. Every command was checked against the Makefile and scripts.
+- `make host-setup` warns when the repo is in Documents, Desktop, Downloads or iCloud (launchd jobs can't read those folders without Full Disk Access), and no longer asks for the GitHub CLI.
+
+### Fixed
+- `make stack-test` refuses to run on a machine that hosts the real stack: it uses the `dollarguru-prod` project name and its cleanup ran `down -v`, which would have deleted the production database.
+- `restore.sh` (also the last step of `make migrate-host-import`) records the restored deploy before starting the stack, so when the tailnet login fails on a new host (the restored vault holds the old, used auth key) `make secrets-set NAME=ts_authkey` and `make prod-up` finish the job; it now says so.
+
 ### Changed — Host-built images
 - Hosts build the server images themselves from a clean checkout (`DG_IMAGE_SOURCE=local`, the default; `make prod-deploy` and `make secrets-init` refuse uncommitted or untracked changes). CI's `images` job now builds and scans each image (linux/amd64) and publishes nothing: GitHub build attestations are unavailable for user-owned private repositories, so every main push had failed at the attest step, and Actions minutes are scarce. `DG_IMAGE_SOURCE=registry` keeps the attestation-checked GHCR path for later. The first-deploy runbook no longer needs the GitHub CLI or a registry login.
 

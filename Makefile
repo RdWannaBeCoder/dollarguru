@@ -112,7 +112,7 @@ schema-check: ## Fail if docs/schema/current.sql is stale
 
 # ---------------------------------------------------------------- production host (M0.6)
 # Every target runs the same on macOS and Linux; the host profile is HOST=<mac|macmini|vm>
-# (remembered in .dg-host by host-setup). See docs/runbooks/first-deploy.md.
+# (remembered in .dg-host by host-setup). See docs/runbooks/README.md.
 S := infra/scripts
 HOST_OS := $(if $(filter Darwin,$(shell uname -s)),macos,linux)
 
