@@ -104,7 +104,8 @@ ensure_backup_dir() {
   fi
 }
 
-has_identity() { read_identity >/dev/null 2>&1; }
+# A subshell: read_identity calls die (exit 1) when there is none, which must not end the caller.
+has_identity() { (read_identity) >/dev/null 2>&1; }
 
 # ------------------------------------------------------------------------------ images
 DG_REGISTRY="${DG_REGISTRY:-ghcr.io/rdwannabecoder}"

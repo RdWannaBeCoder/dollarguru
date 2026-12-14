@@ -63,8 +63,19 @@ jobs:
         working-directory: ios
         run: >
           xcodebuild build -project DollarGuru.xcodeproj -scheme DollarGuru
-          -destination 'generic/platform=iOS Simulator'
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd
           -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO | tail -100
+      # App Store Connect rejects an upload without CFBundleIconName and the compiled icons.
+      - name: Built app carries its icon
+        working-directory: ios
+        run: |
+          app=build/dd/Build/Products/Debug-iphonesimulator/DollarGuru.app
+          plutil -p "$app/Info.plist" | grep -A6 CFBundleIcons || true
+          # actool writes the name under CFBundleIcons.CFBundlePrimaryIcon on iOS.
+          name=$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" \
+            || plutil -extract CFBundleIconName raw "$app/Info.plist")
+          test "$name" = AppIcon
+          ls "$app"/AppIcon60x60@2x.png
       # Snapshot references are recorded on a CI simulator (spec M0.7 §4.5): when a reference is
       # missing the test records it and fails, and this artifact carries it back for review.
       - name: Upload recorded snapshots and resolved packages
