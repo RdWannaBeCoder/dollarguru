@@ -9,8 +9,9 @@ Pydantic writes an optional field as `anyOf: [{type: T, ...}, {type: "null"}]`. 
 swift-openapi-generator does not support a bare `{type: "null"}` schema and silently drops
 the whole field or parameter, so the generated client would lose it. OpenAPI 3.1 has an
 equivalent spelling it does support: `type: [T, "null"]`. A `$ref` that may be null cannot use
-a type array, so it becomes `anyOf: [{$ref}]` with no null branch; such a field is never
-required, and the generated Swift decoder already maps JSON `null` to `nil`.
+a type array, so it becomes the bare `$ref` (a one-branch anyOf would generate a wrapper
+struct); such a field is never required, and the generated Swift decoder maps JSON `null` to
+`nil`. Its title and default are dropped: a `$ref` takes no siblings in the generator.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ def _collapse(schema: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(kind, str):
         return {**other, **rest, "type": [kind, "null"]}
     if "$ref" in other:
-        return {**rest, "anyOf": [other]}
+        return dict(other)
     return None
 
 

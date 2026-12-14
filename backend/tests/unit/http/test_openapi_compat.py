@@ -14,8 +14,9 @@ def test_nullable_scalar_becomes_type_array_keeping_constraints() -> None:
 
 
 def test_nullable_ref_drops_null_branch() -> None:
-    schema = {"anyOf": [{"$ref": "#/components/schemas/MeOut"}, {"type": "null"}]}
-    assert nullable_as_type_arrays(schema) == {"anyOf": [{"$ref": "#/components/schemas/MeOut"}]}
+    ref = {"$ref": "#/components/schemas/MeOut"}
+    schema = {"anyOf": [ref, {"type": "null"}], "default": None}
+    assert nullable_as_type_arrays(schema) == ref
 
 
 def test_other_unions_and_nested_nodes() -> None:

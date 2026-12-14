@@ -4223,11 +4223,7 @@
             "title": "Device Id"
           },
           "me": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MeOut"
-              }
-            ]
+            "$ref": "#/components/schemas/MeOut"
           }
         },
         "additionalProperties": false,
