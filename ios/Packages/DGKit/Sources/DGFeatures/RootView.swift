@@ -22,6 +22,13 @@ public struct RootView: View {
                 SignInView(model: model)
             case .locked:
                 LockView { Task { await model.unlock() } }
+            case .needsHousehold:
+                CreateHouseholdView(
+                    suggestedName: model.suggestedName ?? "", isBusy: model.isCreatingHousehold,
+                    errorMessage: model.errorMessage
+                ) { name, myName in
+                    Task { await model.createHousehold(name: name, myName: myName) }
+                }
             case .ready:
                 MainTabView(model: model)
             }
@@ -107,5 +114,72 @@ struct LockView: View {
             }
         }
         .onAppear(perform: unlock)
+    }
+}
+
+/// First run after sign-in: the user has no household yet (spec M0.7 exit test: "see an empty
+/// household"). Currency and province use the server defaults until onboarding (M1.12).
+struct CreateHouseholdView: View {
+    let isBusy: Bool
+    let errorMessage: String?
+    let create: (String, String) -> Void
+    @State private var name = ""
+    @State private var myName: String
+
+    init(
+        suggestedName: String, isBusy: Bool, errorMessage: String?,
+        create: @escaping (String, String) -> Void
+    ) {
+        self.isBusy = isBusy
+        self.errorMessage = errorMessage
+        self.create = create
+        _myName = State(initialValue: suggestedName)
+    }
+
+    private var canCreate: Bool {
+        !isBusy && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DGSpace.l) {
+            Text("Set up your household").font(.largeTitle.weight(.bold)).foregroundStyle(DGColor.ink)
+            Text("Everything in DollarGuru belongs to a household. You can add people later.")
+                .font(.body).foregroundStyle(DGColor.ink2)
+            VStack(alignment: .leading, spacing: DGSpace.s) {
+                Text("Household name").font(.subheadline.weight(.semibold)).foregroundStyle(DGColor.ink)
+                TextField("e.g. Rivera household", text: $name)
+                    .textContentType(.organizationName)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.next)
+            }
+            VStack(alignment: .leading, spacing: DGSpace.s) {
+                Text("Your name").font(.subheadline.weight(.semibold)).foregroundStyle(DGColor.ink)
+                TextField("How you appear to others", text: $myName)
+                    .textContentType(.givenName)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.done)
+                    .onSubmit { if canCreate { create(name, myName) } }
+            }
+            Text("Amounts are in Canadian dollars, with Ontario tax rules.")
+                .font(.footnote).foregroundStyle(DGColor.muted)
+            if let errorMessage {
+                Text(errorMessage).font(.footnote).foregroundStyle(DGColor.negative)
+            }
+            Spacer()
+            Button {
+                create(name, myName)
+            } label: {
+                Group {
+                    if isBusy { ProgressView() } else { Text("Create household") }
+                }
+                .foregroundStyle(DGColor.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(DGColor.accent)
+            .disabled(!canCreate)
+        }
+        .padding(DGSpace.xl)
+        .background(DGColor.bg.ignoresSafeArea())
     }
 }

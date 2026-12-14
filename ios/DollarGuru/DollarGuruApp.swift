@@ -36,7 +36,9 @@ struct DollarGuruApp: App {
             let keychain = Keychain()
             let session = await SessionManager(
                 environment: environment, keychain: keychain, deviceKey: Self.deviceKey(keychain))
-            model = AppModel(session: session, store: store, sync: LiveSyncAPI(client: session.client))
+            model = AppModel(
+                session: session, store: store, sync: LiveSyncAPI(client: session.client),
+                households: LiveHouseholdAPI(client: session.client))
         } catch {
             failure = "Could not open the local cache."
         }

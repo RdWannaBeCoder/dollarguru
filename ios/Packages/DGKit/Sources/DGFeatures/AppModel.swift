@@ -13,6 +13,8 @@ public final class AppModel {
         case launching
         case signedOut
         case locked
+        /// Signed in, but the user has no household yet: ask for one before the tabs.
+        case needsHousehold
         case ready
     }
 
@@ -28,13 +30,23 @@ public final class AppModel {
     private let store: CacheStore
     private let engine: SyncEngine
     private let gate: BiometricGate
+    private let households: any HouseholdAPI
     private var backgroundedAt: Date?
+    /// One key per create attempt, kept across retries so a timeout never creates two households.
+    private var householdKey = UUID().uuidString
+    /// Apple shares the name only on the first sign-in; it pre-fills "Your name".
+    public private(set) var suggestedName: String?
+    public private(set) var isCreatingHousehold = false
     private var lastSyncAttempt: Date?
 
-    public init(session: SessionManager, store: CacheStore, sync: any SyncAPI, gate: BiometricGate = .init()) {
+    public init(
+        session: SessionManager, store: CacheStore, sync: any SyncAPI, households: any HouseholdAPI,
+        gate: BiometricGate = .init()
+    ) {
         self.session = session
         self.store = store
         self.engine = SyncEngine(api: sync, store: store)
+        self.households = households
         self.gate = gate
     }
 
@@ -66,6 +78,7 @@ public final class AppModel {
             _ = try await session.signIn(
                 identityToken: identityToken, challenge: challenge, givenName: givenName,
                 familyName: familyName, deviceName: "iPhone")
+            suggestedName = givenName
             phase = .ready
             // The Apple sheet made the scene inactive, which raised the cover while still signed out.
             showsPrivacyCover = false
@@ -89,6 +102,27 @@ public final class AppModel {
             phase = .signedOut
         } catch {
             // Cancelled or failed Face ID: stay locked; the cached data stays hidden.
+        }
+    }
+
+    public func createHousehold(name: String, myName: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let myName = myName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !isCreatingHousehold else { return }
+        isCreatingHousehold = true
+        defer { isCreatingHousehold = false }
+        do {
+            try await households.create(
+                name: String(name.prefix(200)), myDisplayName: myName.isEmpty ? nil : String(myName.prefix(200)),
+                idempotencyKey: householdKey)
+            householdKey = UUID().uuidString
+            errorMessage = nil
+            phase = .ready
+            await refresh()
+        } catch HouseholdError.signedOut {
+            phase = .signedOut
+        } catch {
+            errorMessage = String(localized: "Couldn't create the household. Please try again.")
         }
     }
 
@@ -142,6 +176,9 @@ public final class AppModel {
             isOffline = false
         } catch SyncError.signedOut {
             phase = .signedOut
+        } catch SyncError.householdRequired {
+            isOffline = false
+            phase = .needsHousehold
         } catch {
             isOffline = true  // Home keeps showing the cache with an offline banner
         }
