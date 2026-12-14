@@ -191,3 +191,25 @@ def test_systemd_units_point_at_real_scripts(unit: Path) -> None:
         assert "Persistent=true" in text
     if unit.suffix == ".service":
         assert "LoadCredentialEncrypted=vault-identity:" in text
+
+
+def test_has_identity_returns_false_instead_of_exiting(tmp_path: Path) -> None:
+    """On a fresh Mac read_identity dies (exit 1); has_identity must contain that in a subshell,
+    or `secrets.sh init` exits silently before creating the vault (first deploy, 2026-12-14)."""
+    import subprocess  # noqa: PLC0415 - only this test runs a shell
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool, body in {"uname": "echo Darwin", "security": "exit 44"}.items():
+        script = bin_dir / tool
+        script.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        script.chmod(0o755)
+    probe = f'source "{INFRA}/scripts/lib.sh"; if has_identity; then echo yes; else echo no; fi'
+    result = subprocess.run(  # noqa: S603 - fixed argv, test-only
+        ["/bin/bash", "-c", probe],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.returncode, result.stdout) == (0, "no\n")

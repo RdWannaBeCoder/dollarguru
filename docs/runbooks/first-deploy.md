@@ -95,7 +95,8 @@ printf 'DG_TAILNET_DNS=%s\nDG_APPLE_TEAM_ID=%s\nDG_APPLE_BUNDLE_ID=app.dollargur
   "<tailnet>.ts.net" "<Team ID>" > infra/hosts/mac.local.env     # git-ignored
 make host-setup HOST=mac
 ```
-`<Team ID>` is on developer.apple.com → Membership. `host-setup` checks FileVault and Docker,
+`mac.local.env` holds only these three lines (it is read after `mac.env` and overrides it); do not
+copy `mac.env` into it. `<Team ID>` is on developer.apple.com → Membership. `host-setup` checks FileVault and Docker,
 creates `~/Library/DollarGuru` (data, backups) and installs per-user LaunchAgents (start at login,
 nightly backup 03:30, monthly drill). It ends with "Mac ready for DollarGuru (mac)".
 
