@@ -41,10 +41,12 @@ def render(tokens: dict) -> str:
         "public enum DGColor {",
     ]
     for name, v in tokens["color"].items():
-        lines.append(
-            f"    public static let {name} = Color.dynamic(light: .rgb({_rgb(v['light'])}), "
-            f"dark: .rgb({_rgb(v['dark'])}))"
-        )
+        lines += [
+            f"    public static let {name} = Color.dynamic(",
+            f"        light: .rgb({_rgb(v['light'])}),",
+            f"        dark: .rgb({_rgb(v['dark'])})",
+            "    )",
+        ]
     lines += ["}", "", "public enum DGSpace {"]
     lines += [f"    public static let {k}: CGFloat = {v}" for k, v in tokens["space"].items()]
     lines += ["}", "", "public enum DGRadius {"]

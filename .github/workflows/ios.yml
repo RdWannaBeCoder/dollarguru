@@ -38,7 +38,9 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - name: Tools
         run: brew install xcodegen swiftlint
-      - run: swiftlint lint --strict ios
+      - name: SwiftLint
+        working-directory: ios  # so ios/.swiftlint.yml is the root config (excluded paths apply)
+        run: swiftlint lint --strict
       - name: Generate project
         working-directory: ios
         run: xcodegen generate
