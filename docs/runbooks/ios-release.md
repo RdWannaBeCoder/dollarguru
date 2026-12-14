@@ -18,11 +18,14 @@ Connect key in the repo or CI). Bundle id `app.dollarguru.ios`, App Group `group
    - **4a. One-time admin step** (in Terminal, as your user; `su` asks for the admin's password,
      `sudo` asks again):
      ```bash
-     su <admin-short-name> -c 'sudo xcodebuild -license accept && sudo xcodebuild -runFirstLaunch \
+     su <admin-short-name> -c 'sudo xcode-select -s /Applications/Xcode.app/Contents/Developer \
+       && sudo xcodebuild -license accept && sudo xcodebuild -runFirstLaunch \
        && sudo xcodebuild -downloadPlatform iOS \
        && sudo dseditgroup -o edit -a '"$USER"' -t user _developer'
      ```
-     License, first-launch components, the iOS platform (SDK + simulator), and membership of
+     Point the Mac at full Xcode (if the Command Line Tools were installed first, `xcodebuild`
+     otherwise fails with "requires Xcode, but active developer directory ... is a command line
+     tools instance"), then the license, first-launch components, the iOS platform (SDK + simulator), and membership of
      `_developer` so Xcode can run builds on your phone without asking for an admin. Repeat the
      first three after a major Xcode update.
    - **4b. XcodeGen and SwiftLint in your home folder** (no Homebrew, which needs an admin).
