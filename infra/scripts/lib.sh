@@ -111,37 +111,63 @@ has_identity() { (read_identity) >/dev/null 2>&1; }
 DG_REGISTRY="${DG_REGISTRY:-ghcr.io/rdwannabecoder}"
 DG_GITHUB_REPO="RdWannaBeCoder/dollarguru"
 
-# Sets NEW_IMAGE and NEW_OPS_IMAGE: explicit IMAGE/OPS_IMAGE, a local build (BUILD=local), or the
-# CI-built images from GHCR (CHANNEL=main by default), pinned by digest and attestation-checked.
+# Sets NEW_IMAGE and NEW_OPS_IMAGE: explicit IMAGE/OPS_IMAGE, or by DG_IMAGE_SOURCE (host profile,
+# default local; BUILD=local also forces it):
+#   local     built on this machine from a clean checkout, so the host runs exactly the code you
+#             pulled and trusts no registry. CI builds and scans the same Dockerfile on every PR.
+#   registry  GHCR images (CHANNEL=main), pinned by digest and attestation-checked. Needs CI to
+#             publish them, which is off: GitHub attestations need a public or organization repo
+#             (decided 2026-12-14, docs/runbooks/first-deploy.md).
 resolve_images() {
+  local source="${DG_IMAGE_SOURCE:-local}"
+  [[ "${BUILD:-}" == "local" ]] && source=local
   if [[ -n "${IMAGE:-}" ]]; then
     NEW_IMAGE="$IMAGE"
     NEW_OPS_IMAGE="${OPS_IMAGE:?OPS_IMAGE must be given with IMAGE}"
-  elif [[ "${BUILD:-}" == "local" ]]; then
-    local target id
-    for target in app ops; do
-      say "building the $target image locally"
-      # shellcheck disable=SC2086 # DG_BUILD_ARGS is a word list on purpose (proxy settings)
-      docker build ${DG_BUILD_ARGS:-} --target "$target" \
-        --build-arg GIT_COMMIT="$(git -C "$DG_REPO" rev-parse HEAD 2>/dev/null || echo unknown)" \
-        -t "dollarguru-$target:local" "$DG_REPO" >&2
-      id="$(docker image inspect -f '{{.Id}}' "dollarguru-$target:local")"
-      docker tag "dollarguru-$target:local" "dollarguru-$target:local-${id:7:12}"
-      if [[ "$target" == app ]]; then NEW_IMAGE="dollarguru-app:local-${id:7:12}"
-      else NEW_OPS_IMAGE="dollarguru-ops:local-${id:7:12}"; fi
-    done
-  else
+  elif [[ "$source" == "local" ]]; then
+    build_local_images
+  elif [[ "$source" == "registry" ]]; then
     local channel="${CHANNEL:-main}" name ref digest
     for name in dollarguru dollarguru-ops; do
       ref="$DG_REGISTRY/$name:$channel"
       say "pulling $ref"
-      docker pull -q "$ref" >/dev/null || die "cannot pull $ref (docker login ghcr.io, see docs/runbooks/first-deploy.md)"
+      docker pull -q "$ref" >/dev/null || die "cannot pull $ref (docker login ghcr.io)"
       digest="$(docker image inspect -f '{{index .RepoDigests 0}}' "$ref")"
       verify_attestation "$digest"
       if [[ "$name" == dollarguru ]]; then NEW_IMAGE="$digest"; else NEW_OPS_IMAGE="$digest"; fi
     done
+  else
+    die "DG_IMAGE_SOURCE must be local or registry, not '$source'"
   fi
   export NEW_IMAGE NEW_OPS_IMAGE
+}
+
+# A production image must match a commit: refuse uncommitted or untracked changes (ignored files
+# such as mac.local.env do not count). Test stacks (DG_ENV_TEST=1) build whatever is checked out.
+require_clean_checkout() {
+  [[ "${DG_ENV_TEST:-}" == "1" ]] && return 0
+  git -C "$DG_REPO" rev-parse --git-dir >/dev/null 2>&1 || die "$DG_REPO is not a git checkout"
+  [[ -z "$(git -C "$DG_REPO" status --porcelain)" ]] \
+    || die "uncommitted changes in $DG_REPO (git status); commit or stash them, then deploy again"
+}
+
+build_local_images() {
+  require_clean_checkout
+  local commit branch target id
+  commit="$(git -C "$DG_REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
+  branch="$(git -C "$DG_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  say "building images from $branch @ ${commit:0:12} (a few minutes the first time)"
+  [[ "$branch" == main || "${DG_ENV_TEST:-}" == "1" ]] || say "note: $branch is not main"
+  for target in app ops; do
+    say "building the $target image"
+    # shellcheck disable=SC2086 # DG_BUILD_ARGS is a word list on purpose (proxy settings)
+    docker build ${DG_BUILD_ARGS:-} --target "$target" --build-arg GIT_COMMIT="$commit" \
+      -t "dollarguru-$target:local" "$DG_REPO" >&2
+    id="$(docker image inspect -f '{{.Id}}' "dollarguru-$target:local")"
+    docker tag "dollarguru-$target:local" "dollarguru-$target:local-${id:7:12}"
+    if [[ "$target" == app ]]; then NEW_IMAGE="dollarguru-app:local-${id:7:12}"
+    else NEW_OPS_IMAGE="dollarguru-ops:local-${id:7:12}"; fi
+  done
 }
 
 # The image must carry a GitHub build-provenance attestation from this repository's CI.
@@ -154,7 +180,7 @@ verify_attestation() {
 # A one-off container that may write the vault file (init, set, rekey...). No network.
 vault_cli() {
   local image="${DG_IMAGE:-${NEW_IMAGE:-}}"
-  [[ -n "$image" ]] || die "no image yet: run with BUILD=local, IMAGE=..., or after make prod-pull"
+  [[ -n "$image" ]] || die "no image yet: deploy first (make prod-deploy) or pass IMAGE=... OPS_IMAGE=..."
   install -d -m 0700 "$DG_DATA_DIR/vault"
   docker run --rm -i --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \

@@ -4,6 +4,12 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed — Host-built images
+- Hosts build the server images themselves from a clean checkout (`DG_IMAGE_SOURCE=local`, the default; `make prod-deploy` and `make secrets-init` refuse uncommitted or untracked changes). CI's `images` job now builds and scans each image (linux/amd64) and publishes nothing: GitHub build attestations are unavailable for user-owned private repositories, so every main push had failed at the attest step, and Actions minutes are scarce. `DG_IMAGE_SOURCE=registry` keeps the attestation-checked GHCR path for later. The first-deploy runbook no longer needs the GitHub CLI or a registry login.
+
+### Fixed
+- `make secrets-init` exited silently on a host with no vault identity yet (`has_identity` let `read_identity`'s exit end the script).
+
 ### Changed — Postgres 19
 - Postgres 17 → 19 (image `postgres:19`, digest-pinned) in the dev, prod and drill Compose files and the integration tests. The Postgres 18+ image keeps its data in `/var/lib/postgresql/<major>/docker`, so the `pgdata` volume is now mounted at `/var/lib/postgresql`.
 - `deploy.sh` and `prod.sh up` refuse to start a Postgres image on a data volume from another major version and change nothing; the upgrade is a backup + restore (`docs/runbooks/backup-and-restore.md`, "Upgrading Postgres to a new major version"). An existing dev database must be recreated (`down -v`, `make dev`).

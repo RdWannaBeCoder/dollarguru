@@ -32,29 +32,12 @@ Open Docker from Applications (skip the Docker account sign-in). In Settings:
 
 Check: `docker info --format '{{.ServerVersion}}'` prints a version.
 
-## 2. GitHub CLI (verifies the server images were built by this repo's CI)
-```bash
-mkdir -p ~/.cache/dg-tools && cd ~/.cache/dg-tools
-curl -fsSLo gh.zip https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_arm64.zip
-echo '91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe  gh.zip' | shasum -a 256 -c
-unzip -oq gh.zip && cp gh_2.107.0_macOS_arm64/bin/gh ~/.local/bin/
-```
-Token: github.com → Settings → Developer settings → Personal access tokens → **Fine-grained** →
-Generate. Repository access: *Only select repositories* → `dollarguru`. Permissions: **Attestations:
-Read** (Metadata: Read is added automatically). Expiry: 1 year. Then:
-```bash
-gh auth login --with-token     # no prompt is shown: paste the token, press Return, then Ctrl-D
-gh auth status                 # "Logged in to github.com account RdWannaBeCoder"
-```
-
-## 3. Registry login (the server images are private)
-GitHub's container registry does not accept fine-grained tokens. Create a **classic** token:
-Personal access tokens → **Tokens (classic)** → Generate new token (classic). Scope: only
-**read:packages**. Expiry: 1 year. Then:
-```bash
-docker login ghcr.io -u RdWannaBeCoder     # paste the classic token at "Password:"
-```
-Expect `Login Succeeded`. Docker Desktop keeps it in your Keychain.
+## 2–3. (No GitHub CLI or registry login needed)
+The Mac builds the server images itself from your checkout (`DG_IMAGE_SOURCE=local`, the default),
+so it trusts no registry and needs no GitHub token. CI builds and scans the same Dockerfile on every
+PR. Images used to come from GHCR with GitHub build attestations, but GitHub offers those only for
+public or organization repositories (decided 2026-12-14). If you already created the tokens for
+these steps, you can delete them, and `docker logout ghcr.io`.
 
 ## 4. Tailscale (admin console, login.tailscale.com)
 1. **DNS** page: note the **Tailnet name** (e.g. `tail1a2b3c.ts.net`). Turn on **MagicDNS** and,
@@ -104,7 +87,8 @@ nightly backup 03:30, monthly drill). It ends with "Mac ready for DollarGuru (ma
 ```bash
 make secrets-init
 ```
-It pulls the server images (and verifies their attestation, steps 2–3), creates an encryption
+It builds the two server images from your checkout (5–10 minutes the first time; it refuses if
+`git status` shows uncommitted changes), creates an encryption
 identity in your Keychain and an encrypted vault with generated database and backup passwords,
 then prints **two lines once**: `vault identity: AGE-SECRET-KEY-1…` and `restic password: …`.
 Save both now in your password manager as one note, "DollarGuru recovery kit"
@@ -125,7 +109,8 @@ make secrets-list                            # names only, never values
 make prod-deploy
 make ops-status
 ```
-`prod-deploy` pulls the images by digest, checks their attestations, starts Postgres, runs the
+`prod-deploy` builds the images from your checkout (cached, so quick after step 7), backs up,
+starts Postgres, runs the
 migrations and reference data, starts the API, worker, dispatcher and Tailscale, and rolls back on
 failure. The first run takes a few minutes. `ops-status` should list every container as healthy.
 
@@ -138,8 +123,8 @@ single-use; you can delete it.
 ## If a step fails
 | Message | Fix |
 |---|---|
-| `cannot pull ghcr.io/...` | Step 3 (`docker login ghcr.io`), or the token lacks `read:packages`. |
-| `has no valid build attestation` | Step 2: `gh auth status`; the token needs Attestations: Read on this repo. |
+| `uncommitted changes in ...` | `git status`; commit, stash or `git checkout -- <file>` the changes, then run the step again. |
+| A `docker build` step fails | Docker Desktop → Settings → Resources: give it at least 4 GB memory; then run the step again. |
 | `start Docker Desktop` | Open Docker and wait for "Engine running". |
 | `turn FileVault on first` | Step 6. |
 | `/readyz` does not load on the phone | Tailscale app on? `make prod-logs SVC=tailscale`; HTTPS Certificates on (4.1)? |
