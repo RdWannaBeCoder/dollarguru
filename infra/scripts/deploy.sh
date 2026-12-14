@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy, and roll back on failure (docs/specs/M0.6.md §4.9).
-#   deploy.sh                      the CI-built images from GHCR (CHANNEL=main), attestation-checked
-#   BUILD=local deploy.sh          images built on this machine
+#   deploy.sh                      images built here from a clean checkout (DG_IMAGE_SOURCE=local,
+#                                  the default), or GHCR images when the profile says registry
 #   IMAGE=.. OPS_IMAGE=.. deploy.sh
 #   deploy.sh --rollback           back to the previous images (schema downgraded first)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"

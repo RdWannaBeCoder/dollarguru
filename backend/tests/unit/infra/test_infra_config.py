@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import plistlib
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
@@ -196,8 +197,6 @@ def test_systemd_units_point_at_real_scripts(unit: Path) -> None:
 def test_has_identity_returns_false_instead_of_exiting(tmp_path: Path) -> None:
     """On a fresh Mac read_identity dies (exit 1); has_identity must contain that in a subshell,
     or `secrets.sh init` exits silently before creating the vault (first deploy, 2026-12-14)."""
-    import subprocess  # noqa: PLC0415 - only this test runs a shell
-
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for tool, body in {"uname": "echo Darwin", "security": "exit 44"}.items():
@@ -213,3 +212,44 @@ def test_has_identity_returns_false_instead_of_exiting(tmp_path: Path) -> None:
         check=False,
     )
     assert (result.returncode, result.stdout) == (0, "no\n")
+
+
+def _run_in_copy(repo: Path, probe: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed argv, test-only
+        ["/bin/bash", "-c", f'source "{repo}/infra/scripts/lib.sh"; {probe}'],
+        env={"PATH": "/usr/bin:/bin", "HOME": str(repo), **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.fixture
+def repo_copy(tmp_path: Path) -> Path:
+    """A throwaway git checkout holding lib.sh, so DG_REPO points at it."""
+    scripts = tmp_path / "infra" / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "lib.sh").write_text((INFRA / "scripts/lib.sh").read_text(encoding="utf-8"))
+    (tmp_path / ".gitignore").write_text("*.local.env\n", encoding="utf-8")
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "init"]):
+        subprocess.run([*git, *args], check=True, capture_output=True)  # noqa: S603
+    return tmp_path
+
+
+def test_local_build_needs_a_clean_checkout(repo_copy: Path) -> None:
+    probe = "require_clean_checkout && echo ok"
+    assert _run_in_copy(repo_copy, probe).stdout == "ok\n"
+    (repo_copy / "infra" / "mac.local.env").write_text("DG_TAILNET_DNS=x\n", encoding="utf-8")
+    assert _run_in_copy(repo_copy, probe).stdout == "ok\n"  # ignored files do not count
+    (repo_copy / "stray.py").write_text("print()\n", encoding="utf-8")
+    refused = _run_in_copy(repo_copy, probe)
+    assert refused.returncode == 1
+    assert "uncommitted changes" in refused.stderr
+    assert _run_in_copy(repo_copy, probe, DG_ENV_TEST="1").stdout == "ok\n"
+
+
+def test_unknown_image_source_is_refused(repo_copy: Path) -> None:
+    result = _run_in_copy(repo_copy, "resolve_images", DG_IMAGE_SOURCE="dockerhub")
+    assert result.returncode == 1
+    assert "must be local or registry" in result.stderr

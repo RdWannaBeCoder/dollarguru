@@ -139,7 +139,7 @@ secrets-list: ## Vault entry names
 	$(S)/secrets.sh list
 secrets-rotate: ## Rotate a database role password: make secrets-rotate ROLE=dg_app
 	$(S)/secrets.sh rotate-db-password $(ROLE)
-prod-deploy: ## Deploy GHCR images (CHANNEL=main), or BUILD=local; rolls back on failure
+prod-deploy: ## Build the images from this clean checkout and deploy; rolls back on failure
 	$(S)/deploy.sh
 prod-up: ## Unlock and start the deployed stack
 	$(S)/prod.sh up

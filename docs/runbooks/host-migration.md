@@ -4,7 +4,7 @@ Applies to: Mac → Mac, Mac → Mac mini, Mac → Linux VM, and back. Design: A
 Expected downtime: about 15–30 minutes. Data loss: none (the final backup is taken by `migrate-host-export`, which then stops the stack).
 
 ## 0. Before you start
-- New host has: Docker Desktop (macOS) or Docker Engine (Linux, `infra/hosts/linux/cloud-init.yaml` for a VM), git, `make`, the GitHub CLI (`gh`, to verify image attestations) and `docker login ghcr.io` done (`docs/runbooks/first-deploy.md` §2). **Tailscale is not needed on the host**: the stack runs its own Tailscale node.
+- New host has: Docker Desktop (macOS) or Docker Engine (Linux, `infra/hosts/linux/cloud-init.yaml` for a VM), git and `make`, with the repo cloned (it builds its own images from a clean checkout). **Tailscale is not needed on the host**: the stack runs its own Tailscale node.
 - You have the **recovery kit** from your password manager: the vault identity (`AGE-SECRET-KEY-1…`) and the restic password (`docs/runbooks/recovery-kit.md`).
 - Pick the host profile: `infra/hosts/mac.env`, `macmini.env` or `vm.env`. Machine-specific values (tailnet DNS name, offsite repo) go in the git-ignored `infra/hosts/<profile>.local.env`.
 

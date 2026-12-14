@@ -301,7 +301,7 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 7. Business model decided (subscription; no data selling, per NFR-014).
 8. Sign in with Apple server-to-server notifications endpoint live (email relay changes, consent revoked, account deleted), now that public ingress exists (deferred from M0.4).
 9. Shared rate limiter for sign-in, refresh and challenge routes (Postgres or Redis) once more than one API process serves traffic; M0.4 limits per process in memory (deferred from M0.4). M0.6 enforces one API process at startup (`WEB_CONCURRENCY` must be 1) until this exists.
-10. Keyless image signing (cosign/Sigstore) on top of the GitHub build attestations that `deploy.sh` verifies today (deferred from M0.6).
+10. Registry images for hosts that cannot build (e.g. AWS mode): CI publishing with keyless signing (cosign/Sigstore) or GitHub attestations (needs an organization or public repo). Since 2026-12-14 every host builds its own images from a clean checkout and CI only builds and scans (deferred from M0.6).
 11. Point-in-time recovery: WAL archiving or RDS PITR, replacing nightly + pre-deploy dumps as the recovery point (deferred from M0.6; RDS provides it in AWS mode).
 
 ---
