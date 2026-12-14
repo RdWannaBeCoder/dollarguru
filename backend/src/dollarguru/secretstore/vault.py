@@ -47,6 +47,8 @@ DB_ROLES = (
     "dg_fx",
     "dg_queue",
     "dg_backup",
+    "dg_ops",  # M0.8: console operator pages (read only)
+    "dg_jobctl",  # M0.8: console job Retry/Cancel
 )
 
 
