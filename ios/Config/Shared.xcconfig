@@ -3,5 +3,10 @@ PRODUCT_BUNDLE_IDENTIFIER = app.dollarguru.ios
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 SWIFT_VERSION = 6.0
 SWIFT_STRICT_CONCURRENCY = complete
+// App Store version and build number. Kept here, not in project.yml, because project.yml target
+// settings would override Local.xcconfig. Each TestFlight upload needs a higher build number: set
+// CURRENT_PROJECT_VERSION = <n> in Local.xcconfig (or bump it here in a commit).
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
 // Your Apple Developer team id goes in Local.xcconfig (git-ignored), e.g. DEVELOPMENT_TEAM = ABCDE12345
 #include? "Local.xcconfig"

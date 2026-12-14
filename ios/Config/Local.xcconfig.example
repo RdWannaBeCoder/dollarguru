@@ -1,2 +1,4 @@
 // Copy to Local.xcconfig (git-ignored). Your team id is on developer.apple.com → Membership.
 DEVELOPMENT_TEAM = ABCDE12345
+// Raise for each TestFlight upload (App Store Connect rejects a build number it has seen).
+// CURRENT_PROJECT_VERSION = 2

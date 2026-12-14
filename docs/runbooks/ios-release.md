@@ -71,7 +71,9 @@ cd ios && xcodegen generate && open DollarGuru.xcodeproj
 
 ## TestFlight upload
 
-1. Bump the build number (Xcode → target → General → Build).
+1. Version and build come from `ios/Config/Shared.xcconfig` (0.1.0, build 1). For every later
+   upload set a higher `CURRENT_PROJECT_VERSION = <n>` in `ios/Config/Local.xcconfig`, then
+   `xcodegen generate` (edits in Xcode's General tab are lost on the next generate).
 2. Select *Any iOS Device (arm64)*, Product → **Archive** (Release: App Attest `production`, your tailnet URL).
 3. Organizer → **Distribute App** → TestFlight Internal Only → Upload.
 4. Encryption export: the app declares `ITSAppUsesNonExemptEncryption = NO` (HTTPS only).
