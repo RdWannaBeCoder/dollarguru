@@ -3,8 +3,28 @@
 Your one-time steps for M0.6 (`docs/specs/M0.6.md` §9). About 45 minutes. Nothing here needs real financial data; the stack starts empty.
 
 ## 1. Accounts and apps
-1. **Docker Desktop** for Apple silicon; Settings → General → "Start Docker Desktop when you sign in". Give it at least 4 GB of memory.
-2. **GitHub CLI**: `brew install gh && gh auth login` (used to verify that images were built by this repo's CI).
+Everything runs as your everyday macOS user, which need not be an admin (as for the iOS setup,
+`docs/runbooks/ios-release.md` step 4). Only the Docker Desktop install needs an admin, once.
+
+1. **Docker Desktop** for Apple silicon. Download `Docker.dmg` from docker.com into `~/Downloads`,
+   then, as your user (`su` asks for the admin's password, `sudo` asks again):
+   ```bash
+   su <admin-short-name> -c "sudo hdiutil attach $HOME/Downloads/Docker.dmg \
+     && sudo /Volumes/Docker/Docker.app/Contents/MacOS/install --accept-license --user $USER \
+     && sudo hdiutil detach /Volumes/Docker"
+   ```
+   `--user` does the privileged setup during install, so Docker Desktop then runs for your user
+   without asking for an admin. Open it, then Settings → General → "Start Docker Desktop when you
+   sign in", and Resources → at least 4 GB of memory.
+2. **GitHub CLI** in `~/.local/bin` (no Homebrew), used to verify that images were built by this
+   repo's CI:
+   ```bash
+   cd ~/.cache/dg-tools
+   curl -fsSLo gh.zip https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_arm64.zip
+   echo '91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe  gh.zip' | shasum -a 256 -c
+   unzip -oq gh.zip && cp gh_2.107.0_macOS_arm64/bin/gh ~/.local/bin/ && gh --version
+   gh auth login --with-token     # paste a fine-grained token: this repo only, Attestations read
+   ```
 3. **Tailscale admin console** (tailnet settings):
    - DNS: enable MagicDNS and HTTPS certificates.
    - Access controls: add `"tagOwners": {"tag:dollarguru": ["autogroup:admin"]}` and a rule that lets only your devices reach `tag:dollarguru:443`.
@@ -16,15 +36,20 @@ Your one-time steps for M0.6 (`docs/specs/M0.6.md` §9). About 45 minutes. Nothi
    - Integrations: Email (on by default) and **ntfy** (install the ntfy iPhone app and subscribe to a long random topic name) for pushes.
 
 ## 2. Registry login (once)
-Create a fine-grained GitHub token with **read:packages** only, then:
+GitHub's container registry does not accept fine-grained tokens, so create a **classic** token
+with only the **read:packages** scope (and an expiry), then:
 ```bash
 docker login ghcr.io -u RdWannaBeCoder      # paste the token; Docker Desktop stores it in the Keychain
 ```
 
 ## 3. Host setup and vault
 ```bash
-cd ~/Developer/dollarguru                   # your clone
-cp infra/hosts/mac.env infra/hosts/mac.local.env   # then edit: keep only DG_TAILNET_DNS=<your-tailnet>.ts.net
+cd ~/src/dollarguru                         # your clone
+cat > infra/hosts/mac.local.env <<'EOF'          # git-ignored; your values
+DG_TAILNET_DNS=<your-tailnet>.ts.net
+DG_APPLE_TEAM_ID=<Team ID>
+DG_APPLE_BUNDLE_ID=app.dollarguru.ios
+EOF
 make host-setup HOST=mac                    # checks FileVault/Docker, creates ~/Library/DollarGuru, LaunchAgents
 make secrets-init                           # creates the vault; PRINTS THE RECOVERY KIT ONCE
 ```
