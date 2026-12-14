@@ -1,0 +1,19 @@
+# SwiftLint for the app and DGKit (spec M0.7 §4.1). Generated OpenAPI code is not linted.
+excluded:
+  - Packages/DGKit/.build
+  - DollarGuru.xcodeproj
+opt_in_rules:
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+line_length:
+  warning: 120
+  error: 140
+custom_rules:
+  no_floating_money:
+    name: "No floating point for money or rates"
+    message: "Money is Int64 minor units and rates are Decimal (CLAUDE.md #1)."
+    regex: '\b(amount|money|balance|rate|price|minorUnits)\w*\s*:\s*(Double|Float|CGFloat)\b'
+    severity: error
+# Tests may force-unwrap fixtures.
+force_unwrapping:
+  severity: error

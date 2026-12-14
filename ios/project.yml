@@ -1,0 +1,58 @@
+# XcodeGen spec (spec M0.7 §4.1): `xcodegen generate` writes DollarGuru.xcodeproj, which is not
+# committed. Bundle id app.dollarguru.ios, App Group group.dollarguru.app.
+name: DollarGuru
+options:
+  bundleIdPrefix: app.dollarguru
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+packages:
+  DGKit:
+    path: Packages/DGKit
+targets:
+  DollarGuru:
+    type: application
+    platform: iOS
+    sources: [DollarGuru]
+    dependencies:
+      - package: DGKit
+        product: DGFeatures
+      - package: DGKit
+        product: DGAuth
+      - package: DGKit
+        product: DGAPI
+      - package: DGKit
+        product: DGStore
+    entitlements:
+      path: DollarGuru/DollarGuru.entitlements
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: DollarGuru
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "DollarGuru uses Face ID to keep your financial information private."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+    info:
+      path: DollarGuru/Info.plist
+      properties:
+        DGServerURL: $(DG_SERVER_URL)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
+          NSExceptionDomains:
+            localhost:
+              NSExceptionAllowsInsecureHTTPLoads: true
+schemes:
+  DollarGuru:
+    build:
+      targets:
+        DollarGuru: all
+    test:
+      gatherCoverageData: true
+      testPlans: []

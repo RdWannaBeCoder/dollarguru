@@ -1,0 +1,57 @@
+# iOS gates (spec M0.7 §5): tokens + INV-10 on Linux, then build and test on a macOS runner.
+# Runs only when the app or the API contract changes (macOS minutes cost 10x on private repos).
+# CI never signs or uploads; TestFlight uploads are manual (docs/runbooks/ios-release.md).
+name: ios
+
+on:
+  pull_request:
+    paths: ["ios/**", "openapi/openapi.json", ".github/workflows/ios.yml", "tools/check_ios_inv10.sh"]
+  push:
+    branches: [main]
+    paths: ["ios/**", "openapi/openapi.json", ".github/workflows/ios.yml", "tools/check_ios_inv10.sh"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 ios/tools/gen_tokens.py --check
+      - run: tools/check_ios_inv10.sh
+      - name: openapi.json symlink points at the contract
+        run: test "$(readlink ios/Packages/DGKit/Sources/DGAPI/openapi.json)" = "../../../../../openapi/openapi.json" && test -s ios/Packages/DGKit/Sources/DGAPI/openapi.json
+
+  build-test:
+    needs: static
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Tools
+        run: brew install xcodegen swiftlint
+      - run: swiftlint lint --strict ios
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+      - name: DGKit tests (unit + snapshots)
+        working-directory: ios/Packages/DGKit
+        run: >
+          xcodebuild test -scheme DGKit-Package
+          -destination 'platform=iOS Simulator,name=iPhone 17'
+          -skipPackagePluginValidation -skipMacroValidation
+          CODE_SIGNING_ALLOWED=NO | tail -200
+      - name: App builds (simulator, unsigned)
+        working-directory: ios
+        run: >
+          xcodebuild build -project DollarGuru.xcodeproj -scheme DollarGuru
+          -destination 'generic/platform=iOS Simulator'
+          -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO | tail -100

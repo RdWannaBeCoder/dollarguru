@@ -114,7 +114,9 @@ def test_incremental_upsert_update_delete_and_isolation(
     with psycopg.connect(urls.admin, autocommit=True) as conn:
         conn.execute("DELETE FROM person WHERE id = %s", (pid,))
     body, cursor = _drain(api, cursor)
-    assert body["deletes"]["person"] == [{"id": str(pid)}]
+    assert [{k: v for k, v in d.items() if v is not None} for d in body["deletes"]["person"]] == [
+        {"id": str(pid)}
+    ]
     assert "person" not in body["changes"]
 
     # Household B saw none of it.

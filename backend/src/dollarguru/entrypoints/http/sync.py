@@ -146,20 +146,34 @@ class SyncChanges(_Row):
     consent: list[SyncConsent] = []
 
 
-class SyncDeletes(_Row):
-    """Keys of rows that no longer exist (or are no longer visible), by entity. Each key object
-    holds the entity's key columns as strings (for example `{"id": "…"}`)."""
+class SyncKey(_Row):
+    """The key of a deleted row: only the entity's key columns are set (as strings)."""
 
-    currency: list[dict[str, str]] = []
-    institution: list[dict[str, str]] = []
-    category: list[dict[str, str]] = []
-    fx_rate: list[dict[str, str]] = []
-    household: list[dict[str, str]] = []
-    person: list[dict[str, str]] = []
-    membership: list[dict[str, str]] = []
-    account: list[dict[str, str]] = []
-    account_ownership: list[dict[str, str]] = []
-    consent: list[dict[str, str]] = []
+    id: str | None = None
+    code: str | None = None
+    user_id: str | None = None
+    household_id: str | None = None
+    account_id: str | None = None
+    person_id: str | None = None
+    base: str | None = None
+    quote: str | None = None
+    as_of: str | None = None
+    source: str | None = None
+
+
+class SyncDeletes(_Row):
+    """Keys of rows that no longer exist (or are no longer visible), by entity."""
+
+    currency: list[SyncKey] = []
+    institution: list[SyncKey] = []
+    category: list[SyncKey] = []
+    fx_rate: list[SyncKey] = []
+    household: list[SyncKey] = []
+    person: list[SyncKey] = []
+    membership: list[SyncKey] = []
+    account: list[SyncKey] = []
+    account_ownership: list[SyncKey] = []
+    consent: list[SyncKey] = []
 
 
 class SyncResponse(_Row):

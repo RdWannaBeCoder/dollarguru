@@ -3945,10 +3945,7 @@
         "properties": {
           "currency": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Currency",
@@ -3956,10 +3953,7 @@
           },
           "institution": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Institution",
@@ -3967,10 +3961,7 @@
           },
           "category": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Category",
@@ -3978,10 +3969,7 @@
           },
           "fx_rate": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Fx Rate",
@@ -3989,10 +3977,7 @@
           },
           "household": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Household",
@@ -4000,10 +3985,7 @@
           },
           "person": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Person",
@@ -4011,10 +3993,7 @@
           },
           "membership": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Membership",
@@ -4022,10 +4001,7 @@
           },
           "account": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Account",
@@ -4033,10 +4009,7 @@
           },
           "account_ownership": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Account Ownership",
@@ -4044,10 +4017,7 @@
           },
           "consent": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/SyncKey"
             },
             "type": "array",
             "title": "Consent",
@@ -4057,7 +4027,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SyncDeletes",
-        "description": "Keys of rows that no longer exist (or are no longer visible), by entity. Each key object\nholds the entity's key columns as strings (for example `{\"id\": \"…\"}`)."
+        "description": "Keys of rows that no longer exist (or are no longer visible), by entity."
       },
       "SyncFxRate": {
         "properties": {
@@ -4195,6 +4165,124 @@
           "routing"
         ],
         "title": "SyncInstitution"
+      },
+      "SyncKey": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "household_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Household Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          },
+          "base": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SyncKey",
+        "description": "The key of a deleted row: only the entity's key columns are set (as strings)."
       },
       "SyncMembership": {
         "properties": {
