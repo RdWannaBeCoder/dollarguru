@@ -12,7 +12,41 @@ Connect key in the repo or CI). Bundle id `app.dollarguru.ios`, App Group `group
    - App Group `group.dollarguru.app`, assigned to the App ID.
 3. **App Store Connect** → Apps → New App: iOS, name DollarGuru, bundle id `app.dollarguru.ios`,
    SKU `dollarguru-ios`. TestFlight → Internal Testing: add your household's Apple IDs.
-4. **Mac tools:** Xcode 26 (App Store), then `brew install xcodegen swiftlint`.
+4. **Mac tools.** Everything below runs as your everyday macOS user, which need not be an
+   admin. Only step 4a touches the system, because Xcode's device and simulator services are
+   system-wide; it needs an admin's name and password once.
+   - **4a. One-time admin step** (in Terminal, as your user; `su` asks for the admin's password,
+     `sudo` asks again):
+     ```bash
+     su <admin-short-name> -c 'sudo xcodebuild -license accept && sudo xcodebuild -runFirstLaunch \
+       && sudo xcodebuild -downloadPlatform iOS \
+       && sudo dseditgroup -o edit -a '"$USER"' -t user _developer'
+     ```
+     License, first-launch components, the iOS platform (SDK + simulator), and membership of
+     `_developer` so Xcode can run builds on your phone without asking for an admin. Repeat the
+     first three after a major Xcode update.
+   - **4b. XcodeGen and SwiftLint in your home folder** (no Homebrew, which needs an admin).
+     Pinned versions, checked against these SHA-256 sums (computed 2026-12-14 from the GitHub releases):
+     ```bash
+     mkdir -p ~/.local/bin ~/.cache/dg-tools && cd ~/.cache/dg-tools
+     curl -fsSLo xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+     curl -fsSLo swiftlint.zip https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip
+     shasum -a 256 -c <<'SUMS'
+     85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip
+     c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  swiftlint.zip
+     SUMS
+     unzip -oq xcodegen.zip && ./xcodegen/install.sh ~/.local   # bin/ + share/xcodegen presets
+     unzip -oq swiftlint.zip swiftlint -d ~/.local/bin
+     grep -q '.local/bin' ~/.zprofile 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+     export PATH="$HOME/.local/bin:$PATH"; xcodegen --version; swiftlint version
+     ```
+   - **4c. Apple ID in Xcode:** Xcode → Settings → Accounts → + → Apple ID. Signing certificates
+     and profiles then live in your user's keychain and `~/Library`, created automatically
+     (`CODE_SIGN_STYLE: Automatic`).
+   - **4d. The repo:** `git` comes with Xcode. Clone into your home folder, e.g.
+     `git clone https://github.com/RdWannaBeCoder/dollarguru.git ~/src/dollarguru`. For the password
+     use a fine-grained GitHub token limited to this repository (Contents: read and write); git
+     keeps it in your user's keychain.
 5. **Local config** (both git-ignored):
    - `cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig` and set `DEVELOPMENT_TEAM`.
    - `cp ios/Config/Release.local.xcconfig.example ios/Config/Release.local.xcconfig` and set
