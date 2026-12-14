@@ -129,9 +129,8 @@ async def table_counts(session: AsyncSession) -> dict[str, int]:
     for name in names:
         # Table names come from pg_class, quoted as identifiers.
         quoted = '"' + name.replace('"', '""') + '"'
-        counts[name] = int(
-            (await session.execute(text(f"SELECT count(*) FROM {quoted}"))).scalar_one()  # noqa: S608
-        )
+        sql = f"SELECT count(*) FROM {quoted}"  # noqa: S608  # nosec B608 - quoted identifier
+        counts[name] = int((await session.execute(text(sql))).scalar_one())
     return counts
 
 
@@ -226,18 +225,16 @@ async def household_row_counts(session: AsyncSession, table: str) -> dict[uuid.U
     """Rows per household in one household table (dg_backup), for the isolation probe."""
     await _no_rls(session)
     quoted = '"' + table.replace('"', '""') + '"'
-    rows = (
-        await session.execute(
-            text(f"SELECT household_id, count(*) FROM {quoted} GROUP BY household_id")  # noqa: S608
-        )
-    ).all()
+    sql = f"SELECT household_id, count(*) FROM {quoted} GROUP BY household_id"  # noqa: S608  # nosec B608 - quoted identifier
+    rows = (await session.execute(text(sql))).all()
     return {r[0]: int(r[1]) for r in rows}
 
 
 async def visible_rows(session: AsyncSession, table: str) -> int:
     """Rows of `table` this (dg_app, household-scoped) session can see."""
     quoted = '"' + table.replace('"', '""') + '"'
-    return int((await session.execute(text(f"SELECT count(*) FROM {quoted}"))).scalar_one())  # noqa: S608
+    sql = f"SELECT count(*) FROM {quoted}"  # noqa: S608  # nosec B608 - quoted identifier
+    return int((await session.execute(text(sql))).scalar_one())
 
 
 async def reference_problems(session: AsyncSession) -> list[DrillProblem]:

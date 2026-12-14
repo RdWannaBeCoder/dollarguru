@@ -96,7 +96,8 @@ store_identity() {
 # The backup folder belongs to the ops container's user (uid 10001). Docker Desktop on macOS
 # maps ownership itself; on Linux the folder is chowned once (it holds only restic ciphertext).
 ensure_backup_dir() {
-  install -d -m 0700 "$DG_BACKUP_DIR"
+  # Create it once; after the chown below the host user can no longer chmod it (Linux).
+  [[ -d "$DG_BACKUP_DIR" ]] || install -d -m 0700 "$DG_BACKUP_DIR"
   if [[ "$(uname -s)" == "Linux" && "$(stat -c %u "$DG_BACKUP_DIR")" != "10001" ]]; then
     if [[ "$(id -u)" == 0 ]]; then chown 10001:10001 "$DG_BACKUP_DIR"
     else sudo chown 10001:10001 "$DG_BACKUP_DIR"; fi

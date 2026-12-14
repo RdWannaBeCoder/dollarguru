@@ -34,9 +34,9 @@ RUN --mount=type=secret,id=build_ca,required=false \
 # restic, pinned and checked against the release's SHA256SUMS.
 FROM ${PYTHON_IMAGE} AS restic
 ARG TARGETARCH
-ARG RESTIC_VERSION=0.19.0
-ARG RESTIC_SHA256_amd64=13176fe6d89d4357947a2cd107218ab2873a5f9d8e1ac2d4cd1c8e07e6839c21
-ARG RESTIC_SHA256_arm64=e522ce6bf748d753fee8093e8ec59359972cf5b6bc65fc7c7cf38ae952351d91
+ARG RESTIC_VERSION=0.20.0
+ARG RESTIC_SHA256_amd64=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
+ARG RESTIC_SHA256_arm64=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef
 ADD https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${TARGETARCH}.bz2 /tmp/restic.bz2
 RUN set -eu; \
     case "${TARGETARCH}" in amd64) sum="${RESTIC_SHA256_amd64}";; arm64) sum="${RESTIC_SHA256_arm64}";; *) exit 1;; esac; \
