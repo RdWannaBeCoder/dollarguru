@@ -106,6 +106,8 @@ class DatabaseSettings:
             fx_url=url("dg_fx"),
             queue_url=url("dg_queue"),
             backup_url=backup_url,
+            ops_url=url("dg_ops"),
+            jobctl_url=url("dg_jobctl"),
         )
 
     @staticmethod
