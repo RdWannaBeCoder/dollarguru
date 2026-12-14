@@ -19,3 +19,4 @@ filter:
     - revokeDevice
     - getFxRate
     - sync
+    - createHousehold
