@@ -17,6 +17,10 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash  # -eo pipefail: `xcodebuild … | tail` must fail when xcodebuild fails
+
 jobs:
   static:
     runs-on: ubuntu-latest
@@ -57,3 +61,9 @@ jobs:
           xcodebuild build -project DollarGuru.xcodeproj -scheme DollarGuru
           -destination 'generic/platform=iOS Simulator'
           -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO | tail -100
+      - name: Show generated OpenAPI types on failure
+        if: failure()
+        run: |
+          f=$(find ~/Library/Developer/Xcode/DerivedData -path '*OpenAPIGenerator*' -name Types.swift | head -1)
+          echo "$f"
+          grep -nE "struct (SyncKey|SyncPerson|Query)\b|public var (id|since|userId|limit)\b|init\(" "$f" | head -80 || true
