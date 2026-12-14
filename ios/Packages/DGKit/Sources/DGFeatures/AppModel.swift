@@ -67,6 +67,8 @@ public final class AppModel {
                 identityToken: identityToken, challenge: challenge, givenName: givenName,
                 familyName: familyName, deviceName: "iPhone")
             phase = .ready
+            // The Apple sheet made the scene inactive, which raised the cover while still signed out.
+            showsPrivacyCover = false
             await refresh()
         } catch {
             errorMessage = String(localized: "Sign in didn't work. Please try again.")
@@ -115,7 +117,12 @@ public final class AppModel {
 
     public func willEnterForeground(at now: Date = Date()) async {
         defer { backgroundedAt = nil }
-        guard phase == .ready else { return }
+        // Not ready (signed out, locked, or mid sign-in behind the Apple sheet): nothing to hide, and
+        // a cover left up here would stay over the tabs once sign-in finishes.
+        guard phase == .ready else {
+            showsPrivacyCover = false
+            return
+        }
         if let since = backgroundedAt, now.timeIntervalSince(since) >= BiometricGate.relockAfter {
             await session.lock()
             phase = .locked
