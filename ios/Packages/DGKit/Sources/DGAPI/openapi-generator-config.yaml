@@ -1,5 +1,7 @@
-# swift-openapi-generator build plugin (spec M0.7 §4.4). openapi.json is a symlink to the
-# repo's contract, so the client can never drift from the server.
+# swift-openapi-generator build plugin (spec M0.7 §4.4). openapi.json here is written by
+# `make openapi` from the same render as openapi/openapi.json, with nullable fields spelled
+# `type: [T, "null"]` (the generator drops `anyOf` with a null branch). `make openapi-check`
+# fails if either copy is stale, so the client can never drift from the server.
 generate:
   - types
   - client

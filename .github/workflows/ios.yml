@@ -29,8 +29,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 ios/tools/gen_tokens.py --check
       - run: tools/check_ios_inv10.sh
-      - name: openapi.json symlink points at the contract
-        run: test "$(readlink ios/Packages/DGKit/Sources/DGAPI/openapi.json)" = "../../../../../openapi/openapi.json" && test -s ios/Packages/DGKit/Sources/DGAPI/openapi.json
+      # The backend CI's `make openapi-check` proves this copy matches the contract.
+      - name: iOS client copy of the contract exists
+        run: test -s ios/Packages/DGKit/Sources/DGAPI/openapi.json
 
   build-test:
     needs: static
@@ -64,6 +65,6 @@ jobs:
       - name: Show generated OpenAPI types on failure
         if: failure()
         run: |
-          f=$(find ~/Library/Developer/Xcode/DerivedData -path '*OpenAPIGenerator*' -name Types.swift | head -1)
+          f=$(find ~/Library/Developer/Xcode/DerivedData -path '*PluginIntermediates*' -path '*DGAPI*' -name Types.swift | head -1)
           echo "$f"
           grep -nE "struct (SyncKey|SyncPerson|Query)\b|public var (id|since|userId|limit)\b|init\(" "$f" | head -80 || true
