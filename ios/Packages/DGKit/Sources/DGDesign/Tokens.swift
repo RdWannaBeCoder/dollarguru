@@ -35,6 +35,10 @@ public enum DGColor {
         light: .rgb(red: 226, green: 239, blue: 234),
         dark: .rgb(red: 23, green: 58, blue: 51)
     )
+    public static let onAccent = Color.dynamic(
+        light: .rgb(red: 255, green: 255, blue: 255),
+        dark: .rgb(red: 15, green: 20, blue: 24)
+    )
     public static let accentMid = Color.dynamic(
         light: .rgb(red: 156, green: 203, blue: 190),
         dark: .rgb(red: 47, green: 110, blue: 96)

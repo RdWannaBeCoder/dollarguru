@@ -98,6 +98,7 @@ struct LockView: View {
                 Spacer()
                 Button(action: unlock) {
                     Label("Unlock with Face ID", systemImage: "faceid")
+                        .foregroundStyle(DGColor.onAccent)  // white on dark-mode accent is only 2.1:1
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
