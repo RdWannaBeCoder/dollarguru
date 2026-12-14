@@ -253,3 +253,38 @@ def test_unknown_image_source_is_refused(repo_copy: Path) -> None:
     result = _run_in_copy(repo_copy, "resolve_images", DG_IMAGE_SOURCE="dockerhub")
     assert result.returncode == 1
     assert "must be local or registry" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("has_key", "logged_in", "ok"),
+    [(True, False, True), (False, True, True), (False, False, False)],
+)
+def test_tailnet_needs_an_auth_key_or_a_past_login(
+    tmp_path: Path, has_key: bool, logged_in: bool, ok: bool
+) -> None:
+    """Without either, the sidecar restart-loops (first deploy, 2026-12-14): refuse instead."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f'  *"exec -T vault test -s"*) exit {0 if has_key else 1} ;;\n'
+        '  *"volume inspect"*) exit 0 ;;\n'
+        f'  *"run --rm"*) exit {0 if logged_in else 1} ;;\n'
+        "esac\nexit 3\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    result = subprocess.run(  # noqa: S603 - fixed argv, test-only
+        ["/bin/bash", "-c", f'source "{INFRA}/scripts/lib.sh"; check_tailnet_login && echo ok'],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "DG_IMAGE": "img"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if ok:
+        assert result.stdout == "ok\n"
+    else:
+        assert result.returncode == 1
+        assert "make secrets-set NAME=ts_authkey" in result.stderr

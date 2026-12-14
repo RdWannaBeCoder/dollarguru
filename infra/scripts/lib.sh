@@ -237,6 +237,21 @@ notify() {
   printf 'dollarguru: %s\n' "$msg" >&2
 }
 
+# The Tailscale sidecar logs in once with the single-use ts_authkey and then keeps its node key in
+# the tsstate volume. With neither it restart-loops and the phone cannot reach the API, so refuse
+# to start instead. Needs the vault unlocked.
+check_tailnet_login() {
+  [[ -n "$(profiles)" ]] || return 0
+  if prod exec -T vault test -s /run/dg-secrets/tailscale/ts_authkey; then return 0; fi
+  if docker volume inspect dollarguru-prod_tsstate >/dev/null 2>&1 \
+    && docker run --rm --network none --read-only --cap-drop ALL --user 0 --entrypoint sh \
+      -v dollarguru-prod_tsstate:/s:ro "$DG_IMAGE" -c 'grep -q _current-profile /s/tailscaled.state' \
+      2>/dev/null; then
+    return 0
+  fi
+  die "the tailnet node has never logged in and the vault has no ts_authkey: run make secrets-set NAME=ts_authkey (docs/runbooks/first-deploy.md step 8), then this again"
+}
+
 profiles() {
   # The tailnet sidecar runs everywhere except the CI stack test.
   if [[ "${DG_NO_TAILNET:-}" == "1" ]]; then echo ""; else echo "--profile tailnet"; fi
