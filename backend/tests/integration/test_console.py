@@ -294,6 +294,17 @@ class TestJobControl:
                 "AND action LIKE 'ops.job_%%' ORDER BY id", (f"user:{uid}",))]  # fmt: skip
         assert actions == ["ops.job_retried", "ops.job_cancelled"]
 
+    def test_filters(self, w: World) -> None:
+        operator_with_passkey(w, "000000.console.0042")
+        failed, todo = add_job(w, "failed"), add_job(w, "todo")
+        only_failed = w.client.get("/console/ops/jobs?status=failed&queue=maintenance").text
+        assert f"/console/ops/jobs/{failed}/retry" in only_failed
+        assert f"/console/ops/jobs/{todo}/cancel" not in only_failed
+        assert w.client.get("/console/ops/jobs?status=bogus").status_code == 200
+        page = w.client.get("/console/ops/audit?action=ops.view").text
+        assert "ops.view" in page
+        assert "ops.job_retried" not in page
+
     def test_job_actions_need_csrf_and_step_up(self, w: World) -> None:
         operator_with_passkey(w, "000000.console.0041")
         job = add_job(w, "failed")

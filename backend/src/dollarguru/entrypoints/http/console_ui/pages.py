@@ -308,7 +308,8 @@ async def household_page(request: Request, user: User) -> HTMLResponse:
 @router.post("/household/rename")
 async def rename(request: Request, user: User) -> Response:
     async def act(tx: Tx, actor: Actor, model: BaseModel) -> None:
-        assert isinstance(model, RenameIn)  # noqa: S101 - narrowing for the type checker
+        if not isinstance(model, RenameIn):
+            raise TypeError(type(model).__name__)
         await svc.rename_household(tx, actor, model.name)
 
     return await _submit(request, user, RENAME, act)
@@ -317,7 +318,8 @@ async def rename(request: Request, user: User) -> Response:
 @router.post("/persons")
 async def add_person(request: Request, user: User) -> Response:
     async def act(tx: Tx, actor: Actor, model: BaseModel) -> None:
-        assert isinstance(model, PersonIn)  # noqa: S101 - narrowing for the type checker
+        if not isinstance(model, PersonIn):
+            raise TypeError(type(model).__name__)
         await svc.add_person(
             user.deps, tx, actor,
             display_name=model.display_name, birth_date=model.birth_date,
@@ -330,7 +332,8 @@ async def add_person(request: Request, user: User) -> Response:
 @router.post("/consents")
 async def grant_consent(request: Request, user: User) -> Response:
     async def act(tx: Tx, actor: Actor, model: BaseModel) -> None:
-        assert isinstance(model, ConsentIn)  # noqa: S101 - narrowing for the type checker
+        if not isinstance(model, ConsentIn):
+            raise TypeError(type(model).__name__)
         await svc.grant_consent(
             user.deps, tx, actor, person_id=model.person_id, kind=ConsentKind(model.kind)
         )

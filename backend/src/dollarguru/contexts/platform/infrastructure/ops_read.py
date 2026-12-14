@@ -32,6 +32,28 @@ PERIODIC_INTERVALS: Mapping[str, timedelta] = {
     # Weekdays at 17:15 Toronto: Friday's run must last until Monday, so allow three days.
     "platform:fx_refresh_boc": timedelta(days=3),
 }
+_JOBS = text(
+    "SELECT j.id, j.task_name, j.queue_name, j.status::text AS status, j.attempts, "
+    "j.scheduled_at, e.at AS last_event_at FROM procrastinate_jobs j "
+    "LEFT JOIN LATERAL (SELECT max(at) AS at FROM procrastinate_events "
+    "WHERE job_id = j.id) e ON true "
+    "WHERE (CAST(:status AS text) IS NULL OR j.status::text = CAST(:status AS text)) "
+    "AND (CAST(:queue AS text) IS NULL OR j.queue_name = CAST(:queue AS text)) "
+    "AND (CAST(:task AS text) IS NULL OR j.task_name = CAST(:task AS text)) "
+    "AND (CAST(:before AS bigint) IS NULL OR j.id < CAST(:before AS bigint)) "
+    "ORDER BY j.id DESC LIMIT :limit"
+)
+_AUDIT_PAGE = text(
+    "SELECT id, at, actor, action, target_kind, target_id, meta FROM audit_log "
+    "WHERE household_id IS NOT DISTINCT FROM app_household() "
+    "AND (CAST(:action AS text) IS NULL OR action = CAST(:action AS text)) "
+    "AND (CAST(:actor AS text) IS NULL OR actor = CAST(:actor AS text)) "
+    "AND (CAST(:tk AS text) IS NULL OR target_kind = CAST(:tk AS text)) "
+    "AND (CAST(:since AS timestamptz) IS NULL OR at >= CAST(:since AS timestamptz)) "
+    "AND (CAST(:until AS timestamptz) IS NULL OR at < CAST(:until AS timestamptz)) "
+    "AND (CAST(:before AS bigint) IS NULL OR id < CAST(:before AS bigint)) "
+    "ORDER BY id DESC LIMIT :limit"
+)
 _WINDOWS = {"1h": timedelta(hours=1), "24h": timedelta(hours=24), "7d": timedelta(days=7)}
 
 
@@ -116,30 +138,12 @@ class SqlOpsReader:
 
     async def jobs(self, flt: JobFilter, now: datetime) -> JobsView:
         s = self._s
-        where = ["true"]
-        params: dict[str, Any] = {"limit": flt.limit + 1}
-        if flt.status:
-            where.append("j.status = CAST(:status AS procrastinate_job_status)")
-            params["status"] = flt.status
-        if flt.queue:
-            where.append("j.queue_name = :queue")
-            params["queue"] = flt.queue
-        if flt.task:
-            where.append("j.task_name = :task")
-            params["task"] = flt.task
-        if flt.before_id is not None:
-            where.append("j.id < :before")
-            params["before"] = flt.before_id
-        # Only fixed fragments are joined; every value is a bound parameter.
-        # Only fixed fragments are joined into the SQL; every value is a bound parameter.
-        sql = (
-            "SELECT j.id, j.task_name, j.queue_name, j.status::text AS status, j.attempts, "  # noqa: S608
-            "j.scheduled_at, e.at AS last_event_at FROM procrastinate_jobs j "
-            "LEFT JOIN LATERAL (SELECT max(at) AS at FROM procrastinate_events "
-            "WHERE job_id = j.id) e ON true "
-            f"WHERE {' AND '.join(where)} ORDER BY j.id DESC LIMIT :limit"
-        )
-        rows = (await s.execute(text(sql), params)).all()
+        # One static statement: an unset filter is a NULL parameter, so no SQL is built at runtime.
+        params: dict[str, Any] = {
+            "status": flt.status, "queue": flt.queue, "task": flt.task,
+            "before": flt.before_id, "limit": flt.limit + 1,
+        }  # fmt: skip
+        rows = (await s.execute(_JOBS, params)).all()
         more = len(rows) > flt.limit
         rows = rows[: flt.limit]
         counts: dict[str, dict[str, int]] = {}
@@ -190,31 +194,12 @@ class SqlAuditReader:
         self._s = session
 
     async def page(self, flt: AuditFilter) -> AuditPage:
-        where = ["household_id IS NOT DISTINCT FROM app_household()"]
-        params: dict[str, Any] = {"limit": flt.limit + 1}
-        if flt.action:
-            where.append("action = :action")
-            params["action"] = flt.action
-        if flt.actor:
-            where.append("actor = :actor")
-            params["actor"] = flt.actor
-        if flt.target_kind:
-            where.append("target_kind = :tk")
-            params["tk"] = flt.target_kind
-        if flt.since:
-            where.append("at >= :since")
-            params["since"] = flt.since
-        if flt.until:
-            where.append("at < :until")
-            params["until"] = flt.until
-        if flt.before_id is not None:
-            where.append("id < :before")
-            params["before"] = flt.before_id
-        sql = (
-            "SELECT id, at, actor, action, target_kind, target_id, meta FROM audit_log "  # noqa: S608
-            f"WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT :limit"
-        )
-        rows = (await self._s.execute(text(sql), params)).all()
+        params: dict[str, Any] = {
+            "action": flt.action, "actor": flt.actor, "tk": flt.target_kind,
+            "since": flt.since, "until": flt.until, "before": flt.before_id,
+            "limit": flt.limit + 1,
+        }  # fmt: skip
+        rows = (await self._s.execute(_AUDIT_PAGE, params)).all()
         more = len(rows) > flt.limit
         rows = rows[: flt.limit]
         return AuditPage(

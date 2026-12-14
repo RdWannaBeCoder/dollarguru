@@ -22,12 +22,14 @@ def _redirect(request: Request, location: str) -> Response:
 
 
 async def _to_sign_in(request: Request, exc: Exception) -> Response:
-    assert isinstance(exc, RedirectToSignIn)  # noqa: S101 - registered for this type only
+    if not isinstance(exc, RedirectToSignIn):
+        raise TypeError(type(exc).__name__)
     return _redirect(request, sign_in_url(exc.next_path))
 
 
 async def _to_step_up(request: Request, exc: Exception) -> Response:
-    assert isinstance(exc, RedirectToStepUp)  # noqa: S101 - registered for this type only
+    if not isinstance(exc, RedirectToStepUp):
+        raise TypeError(type(exc).__name__)
     return _redirect(request, step_up_url(exc.next_path))
 
 
