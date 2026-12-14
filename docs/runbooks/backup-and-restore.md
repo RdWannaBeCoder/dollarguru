@@ -1,6 +1,30 @@
 # Runbook · Backups, restores and the drill
 
-Design: `docs/specs/M0.6.md` §4.7–4.8.
+Design: `docs/specs/M0.6.md` §4.7–4.8. Commands run from `~/src/dollarguru`.
+
+## What is protected, and where
+
+| Copy | Where | Protects against |
+|---|---|---|
+| Nightly restic backup (encrypted) | `~/Library/DollarGuru/backup/restic` on the **same Mac** | Mistakes, a bad deploy, a broken database, a Docker reset |
+| External drive copy (optional, below) | `/Volumes/<drive>/DollarGuru/restic` | A dead, lost or stolen Mac, if the drive lives elsewhere |
+| S3 copy (optional, [backup-offsite-s3.md](backup-offsite-s3.md)) | AWS `ca-central-1` | Same, plus fire or theft at home |
+
+**Until one of the optional copies exists, losing the Mac loses the data.** Every copy is
+ciphertext: reading it needs the restic password from the recovery kit ([recovery-kit.md](recovery-kit.md)).
+
+## Copies off the Mac: an external drive
+
+Any drive works, in any format, because the backup is already encrypted. Give it a simple name
+with no spaces in Disk Utility, for example `DGBackup`. Then:
+```bash
+cd ~/src/dollarguru
+echo 'DG_BACKUP_DRIVE=DGBackup' >> infra/hosts/mac.local.env
+make host-setup HOST=mac          # installs ca.dollarguru.backup-copy
+```
+Every time that drive is plugged in, the Mac mirrors the backup to `/Volumes/DGBackup/DollarGuru/restic`
+and shows a notification ("Backup copied to DGBackup"). Plug it in weekly, wait for the notification,
+eject it, and keep it away from the Mac. The log is `~/Library/Logs/DollarGuru/ca.dollarguru.backup-copy.log`.
 
 ## What runs by itself
 | When | What | Alert |
@@ -24,7 +48,15 @@ make drill [FROM=primary]         # restore drill in the isolated dollarguru-dri
 ```bash
 make restore SNAPSHOT=latest [FROM=offsite]
 ```
-Order: fetches the snapshot first (so `latest` means before this restore), backs up what is there now (`pre-restore`), replaces the database and blobs, runs the drill checks against the backup's manifest, migrates, starts. `ops_run` rows written after the snapshot are lost with the rest of the replaced data. Snapshot ids are in each backup run's `detail.snapshot` (`make ops-status` shows the runs).
+It asks you to type `restore`. Order: fetches the snapshot first (so `latest` means before this restore), backs up what is there now (`pre-restore`), replaces the database and blobs, runs the drill checks against the backup's manifest, migrates, starts. `ops_run` rows written after the snapshot are lost with the rest of the replaced data.
+
+To restore an older snapshot, list the recent backups with their snapshot ids (needs Postgres running):
+```bash
+docker exec -u postgres dollarguru-prod-postgres-1 psql -d dollarguru -c \
+  "SELECT started_at, status, detail->>'tag' AS tag, detail->>'snapshot' AS snapshot
+     FROM ops_run WHERE kind = 'backup' ORDER BY started_at DESC LIMIT 15"
+make restore SNAPSHOT=<snapshot id>
+```
 
 ## Upgrading Postgres to a new major version
 Postgres cannot open a data directory from an older major version, so a new major (for example 17 to 19, when a Dependabot bump of the `postgres` image merges) is a backup on the old version and a restore on the new one. `deploy.sh` and `prod.sh up` check this first and stop, changing nothing, if the prod volume's version differs from the image in `compose.prod.yaml`.

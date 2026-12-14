@@ -54,8 +54,12 @@ prod exec -T -u postgres postgres psql -X -q -d dollarguru -c \
      detail = detail || '{\"note\": \"closed by restore: in progress when the snapshot was taken\"}'
    WHERE status = 'running'" >/dev/null
 prod run --rm --no-deps -T migrate
-# shellcheck disable=SC2046
-prod $(profiles) up -d --wait --wait-timeout 180
+# Record the deploy before starting the rest: the data is in place now. If the start fails (on a
+# new host usually the tailnet login: the restored vault holds the old, already used ts_authkey),
+# `make secrets-set NAME=ts_authkey` and `make prod-up` can then finish without a redeploy.
 printf '%s\n%s\n%s\n' "$DG_IMAGE" "$DG_OPS_IMAGE" "$(db_revision)" > "$STATE_DIR/current"
+# shellcheck disable=SC2046
+prod $(profiles) up -d --wait --wait-timeout 180 \
+  || die "data restored, but the stack did not come up. On a new host: new Tailscale auth key (make secrets-set NAME=ts_authkey), then make prod-up. Logs: make prod-logs SVC=tailscale"
 prod --profile ops run --rm --no-deps -T --entrypoint sh ops -c 'rm -rf /restore/* /restore/.[!.]*' >/dev/null 2>&1 || true
 say "restored snapshot $snapshot; stack is up"

@@ -117,7 +117,7 @@ DG_GITHUB_REPO="RdWannaBeCoder/dollarguru"
 #             pulled and trusts no registry. CI builds and scans the same Dockerfile on every PR.
 #   registry  GHCR images (CHANNEL=main), pinned by digest and attestation-checked. Needs CI to
 #             publish them, which is off: GitHub attestations need a public or organization repo
-#             (decided 2026-12-14, docs/runbooks/first-deploy.md).
+#             (decided 2026-12-14, docs/runbooks/mac-server-setup.md).
 resolve_images() {
   local source="${DG_IMAGE_SOURCE:-local}"
   [[ "${BUILD:-}" == "local" ]] && source=local
@@ -249,7 +249,7 @@ check_tailnet_login() {
       2>/dev/null; then
     return 0
   fi
-  die "the tailnet node has never logged in and the vault has no ts_authkey: run make secrets-set NAME=ts_authkey (docs/runbooks/first-deploy.md step 8), then this again"
+  die "the tailnet node has never logged in and the vault has no ts_authkey: run make secrets-set NAME=ts_authkey (docs/runbooks/mac-server-setup.md step 8), then this again"
 }
 
 profiles() {

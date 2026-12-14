@@ -9,7 +9,7 @@
 | `research/notes/` | The research notes behind that report |
 | `00-overview.md` … `10-deployment-modes.md` | Engineering Foundations: domain model, architecture, ADRs, tech and infra, AI agent, security, phase plan, REA playbook, testing |
 | `10-deployment-modes.md` | Local Mac and AWS deployment modes, with monthly costs |
-| `runbooks/host-migration.md` | Lift-and-shift runbook: move the self-hosted stack to another Mac, a Mac mini or a cloud VM |
+| `runbooks/README.md` | Owner runbooks by situation: set up the Mac server, add an iPhone, deploy after code changes, restarts, backups, moving hosts, troubleshooting |
 | `schema/001_core.sql` | Starter PostgreSQL DDL for the Phase 0–1 core |
 | `DollarGuru Engineering Foundations v1.2.pdf` | The engineering docs rendered as one PDF with diagrams (v1.2; the Markdown files are v1.3 and are the source of truth) |
 

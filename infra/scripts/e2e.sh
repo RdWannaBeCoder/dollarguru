@@ -9,6 +9,11 @@ export DG_CI_ROOT="${DG_CI_ROOT:-$(mktemp -d)}"
 export DG_TEST_IDENTITY_FILE="$DG_CI_ROOT/identity"
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 S="$DG_REPO/infra/scripts"
+# This test uses the real project names (dollarguru-prod) and its cleanup runs `down -v`, so on
+# a machine that hosts the real stack it would delete the production database. Refuse there.
+if docker volume inspect dollarguru-prod_pgdata >/dev/null 2>&1; then
+  die "this machine runs the real DollarGuru stack (volume dollarguru-prod_pgdata); the stack test would delete it. Run it on another machine or in CI"
+fi
 step() { printf '\n######## %s\n' "$*" >&2; }
 cleanup() {
   [[ "${KEEP:-}" == 1 ]] && return
