@@ -59,7 +59,7 @@ flowchart TB
         MCP["mcp — MCP server<br/>(read-only tools)"]
         WRK["worker — Procrastinate<br/>sync, projection, detectors, snapshots"]
         SCH["periodic jobs + catch-up<br/>(inside worker run)"]
-        PG[("PostgreSQL 17<br/>RLS, pgcrypto")]
+        PG[("PostgreSQL 19<br/>RLS, pgcrypto")]
         FS[("Document store<br/>encrypted files")]
         VAULT[("Secrets vault<br/>age-encrypted")]
     end
@@ -85,7 +85,7 @@ flowchart TB
 | **mcp** | Read-only MCP tools over the same application services (Module 27, pulled forward) | Official MCP Python SDK, streamable HTTP; stdio shim for Claude Desktop |
 | **worker** | Background jobs: connector syncs, raw-to-ledger projection, categorization, recurring detection, budget/forecast recompute, insight detectors, snapshots, price/FX fetch, email polling, document extraction, notification dispatch | Procrastinate (Postgres-backed queue), same codebase |
 | **scheduler** | Cron-like periodic tasks | Procrastinate periodic tasks, run inside the worker (`worker run`); each periodic job computes what is missing from data, so a host that slept catches up (M0.5) |
-| **PostgreSQL** | System of record. RLS by `household_id`; JSONB for raw payloads; optional pgvector later for document search | PostgreSQL 17 |
+| **PostgreSQL** | System of record. RLS by `household_id`; JSONB for raw payloads; optional pgvector later for document search | PostgreSQL 19 |
 | **Document store** | Original documents and statements, encrypted per file | Local volume behind a `BlobStore` interface (S3 in AWS mode, ADR-023) |
 | **Secrets vault** | Provider tokens (Plaid access tokens), API keys | age-encrypted file + in-memory decryption; `SecretStore` interface (Secrets Manager + KMS in AWS mode, ADR-023) |
 | **iOS app** | All PRD screens; local read cache; capture; notifications; widgets | Swift 6, SwiftUI, Swift Charts, GRDB, swift-openapi-generator client, VisionKit/Vision |

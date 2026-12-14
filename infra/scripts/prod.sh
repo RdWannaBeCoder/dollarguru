@@ -11,6 +11,7 @@ cmd="${1:-}"; shift || true
 case "$cmd" in
   up)
     [[ -n "$DG_IMAGE" ]] || die "nothing deployed yet (make prod-deploy)"
+    check_pg_major
     unlock_vault
     # shellcheck disable=SC2046
     prod $(profiles) up -d --wait --wait-timeout 300

@@ -56,7 +56,7 @@ Each record gives the decision, why, what was rejected, and **when to revisit**.
 
 ## ADR-003 · PostgreSQL for everything
 
-**Decision.** PostgreSQL 17 is the system of record **and** the job queue (Procrastinate), the cache (materialized tables), the tenancy boundary (RLS) and, later, vector search (pgvector). No Redis, Kafka or separate search engine.
+**Decision.** PostgreSQL (19 since December 2026; it was 17 at M0.3) is the system of record **and** the job queue (Procrastinate), the cache (materialized tables), the tenancy boundary (RLS) and, later, vector search (pgvector). No Redis, Kafka or separate search engine.
 
 **Why.** Fewer moving parts and one backup. Transactional outbox and job enqueueing happen in the same transaction as the data change, which removes a whole class of "event lost" bugs.
 

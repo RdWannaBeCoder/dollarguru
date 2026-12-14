@@ -4,6 +4,10 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed — Postgres 19
+- Postgres 17 → 19 (image `postgres:19`, digest-pinned) in the dev, prod and drill Compose files and the integration tests. The Postgres 18+ image keeps its data in `/var/lib/postgresql/<major>/docker`, so the `pgdata` volume is now mounted at `/var/lib/postgresql`.
+- `deploy.sh` and `prod.sh up` refuse to start a Postgres image on a data volume from another major version and change nothing; the upgrade is a backup + restore (`docs/runbooks/backup-and-restore.md`, "Upgrading Postgres to a new major version"). An existing dev database must be recreated (`down -v`, `make dev`).
+
 ### Added — M0.8 Web console shell (`docs/specs/M0.8.md`)
 - Server-rendered console (Jinja2 + vendored, pinned htmx 2.0.11 with SRI; strict CSP, no inline script or style): sign-in, step-up, home, household settings, people, consents, devices, passkeys and the household audit log (owners), with **Verify the hash chain**.
 - Generic form layer (Pydantic model + field metadata, inline errors, one-time idempotency key per form) used by the household forms; it calls the same application services as `/v1`.
