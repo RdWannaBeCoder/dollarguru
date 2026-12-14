@@ -2,6 +2,7 @@
 excluded:
   - Packages/DGKit/.build
   - DollarGuru.xcodeproj
+  - Packages/DGKit/Sources/DGDesign/Tokens.swift  # generated from tokens.json
 opt_in_rules:
   - force_unwrapping
   - implicitly_unwrapped_optional
