@@ -101,6 +101,7 @@ struct LockView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(DGColor.accent)  // also set at the root; explicit so the lock screen is brand-coloured on its own
                 .padding(DGSpace.xl)
             }
         }
