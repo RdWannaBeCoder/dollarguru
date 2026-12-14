@@ -31,7 +31,7 @@ Maps to PRD NFR-001…NFR-018 and the risk register. The scope is personal use (
 
 | NFR | Control | Phase |
 |---|---|---|
-| 001 encryption | TLS (Caddy/Tailscale), LUKS/provider disk encryption, envelope encryption for payloads and documents | 0 |
+| 001 encryption | TLS (Tailscale Serve sidecar, M0.6), LUKS/provider disk encryption, envelope encryption for payloads and documents | 0 |
 | 002/003 auth + MFA | SIWA + device-bound tokens + Face ID; passkeys on the console | 0 |
 | 004/005 household isolation | RLS on every table; INV-07 tests | 0 |
 | 006 audit | Hash-chained `audit_log`; agent tool calls logged | 0 |

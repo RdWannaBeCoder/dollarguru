@@ -1,0 +1,8 @@
+#cloud-config
+# A throwaway Ubuntu 24.04 VM for the host-migration rehearsal (docs/runbooks/host-migration.md).
+# Docker Engine from Ubuntu's archive; no Tailscale on the host (the stack runs its own node).
+package_update: true
+packages: [docker.io, docker-compose-v2, git, make, rsync, gh]
+runcmd:
+  - systemctl enable --now docker
+  - usermod -aG docker ubuntu

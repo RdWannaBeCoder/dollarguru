@@ -13,7 +13,7 @@ import os
 import secrets
 import sys
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -38,6 +38,7 @@ PASSWORDS = {
     "dg_auth": "auth-test-only-pw",
     "dg_fx": "fx-test-only-pw",
     "dg_queue": "queue-test-only-pw",
+    "dg_backup": "backup-test-only-pw",
     "dg_ops": "ops-test-only-pw",
     "dg_jobctl": "jobctl-test-only-pw",
 }
@@ -83,7 +84,7 @@ def create_database(server: str) -> str:
     name = f"dg_test_{secrets.token_hex(4)}"
     with psycopg.connect(server, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" OWNER dg_owner')  # type: ignore[arg-type]
-        roles = "dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue, dg_ops, dg_jobctl"
+        roles = "dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue, dg_ops, dg_jobctl, dg_backup"
         conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO {roles}')  # type: ignore[arg-type]
     admin = with_login(server, *_admin_login(server), dbname=name)
     with psycopg.connect(admin, autocommit=True) as conn:
@@ -111,6 +112,7 @@ def urls_for(server: str, dbname: str) -> Urls:
         auth=with_login(server, "dg_auth", PASSWORDS["dg_auth"], dbname),
         fx=with_login(server, "dg_fx", PASSWORDS["dg_fx"], dbname),
         queue=with_login(server, "dg_queue", PASSWORDS["dg_queue"], dbname),
+        backup=with_login(server, "dg_backup", PASSWORDS["dg_backup"], dbname),
         ops=with_login(server, "dg_ops", PASSWORDS["dg_ops"], dbname),
         jobctl=with_login(server, "dg_jobctl", PASSWORDS["dg_jobctl"], dbname),
     )
@@ -156,6 +158,17 @@ def _rivera_module() -> ModuleType:
 @pytest.fixture(scope="session")
 def households(urls: Urls) -> Households:
     """Rivera (household A) and a Rivera clone under other ids (household B)."""
+    return load_households(urls)
+
+
+@pytest.fixture(scope="session")
+def household_loader() -> Callable[[Urls], Households]:
+    """For tests that need Rivera A and B in a database of their own."""
+    return load_households
+
+
+def load_households(urls: Urls) -> Households:
+    """Load reference data, rulesets and the two Rivera households into `urls`' database."""
     # System reference data first: the fixture's transactions use system category keys.
     asyncio.run(load_refdata(urls.owner))
     asyncio.run(load_rulesets(urls.owner))

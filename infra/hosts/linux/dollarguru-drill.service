@@ -1,0 +1,16 @@
+# DollarGuru monthly restore drill (docs/specs/M0.6.md §4.7-4.8). Idempotent: exits early if already done.
+[Unit]
+Description=DollarGuru monthly restore drill
+Requires=dollarguru-stack.service
+After=dollarguru-stack.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@GROUP@
+Environment=HOST=@HOST@
+# The vault identity, TPM2-sealed by `make secrets-import` (systemd-creds); read_identity uses it.
+LoadCredentialEncrypted=vault-identity:/etc/dollarguru/vault-identity.cred
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/infra/scripts/drill.sh --if-due
+TimeoutStartSec=3h

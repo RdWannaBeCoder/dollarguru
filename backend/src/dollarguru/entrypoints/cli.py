@@ -61,7 +61,7 @@ async def _dev_token(user_key: str, key_out: Path | None) -> dict[str, str]:
         raise SystemExit(
             "sign-in is not configured: set DG_APPLE_TEAM_ID, DG_APPLE_BUNDLE_ID, DG_WEB_ORIGIN"
         )
-    db = DatabaseSettings.from_env()
+    db = DatabaseSettings.load()
     if db.auth_url is None:
         raise SystemExit("DG_DATABASE_URL_AUTH is not set")
     key = ec.generate_private_key(ec.SECP256R1())

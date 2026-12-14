@@ -1,11 +1,8 @@
--- Reverses 0005_console.up.sql.
+-- Reverses 0006_console.up.sql.
 DROP FUNCTION IF EXISTS ops_retry_job(bigint, text);
 DROP FUNCTION IF EXISTS ops_cancel_job(bigint, text);
-DO $$ BEGIN
-  IF to_regclass('public.ops_run') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON ops_run FROM dg_ops';
-  END IF;
-END $$;
+DROP POLICY IF EXISTS ops_run_console_read ON ops_run;
+REVOKE ALL ON ops_run FROM dg_ops;
 REVOKE ALL ON fx_rate FROM dg_ops;
 REVOKE ALL ON procrastinate_jobs, procrastinate_events, procrastinate_workers,
   procrastinate_periodic_defers FROM dg_ops;

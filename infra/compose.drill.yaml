@@ -1,0 +1,96 @@
+# Restore drill (docs/specs/M0.6.md §4.8). Project `dollarguru-drill`, started only by
+# infra/scripts/drill.sh. A restored copy of the database on an internal network with NO egress
+# and no worker, API or dispatcher, so a drill can never call a bank, the Bank of Canada or Apple.
+# The vault comes from the backup itself, which proves the recovery-kit identity still opens it.
+# The backup files are fetched into prod's `restore` volume by `ops fetch` before this starts.
+name: dollarguru-drill
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+  restart: "no"
+
+x-app-env: &app-env
+  DG_ENV: prod
+  DG_SECRET_STORE: files
+  DG_SECRET_DIR: /run/dg-secrets
+  DG_DB_HOST: postgres
+  DG_DB_NAME: dollarguru
+  DG_HOST_NAME: drill
+  TZ: ${TZ:-America/Toronto}
+
+services:
+  vault:
+    <<: *hardening
+    image: ${DG_IMAGE:?}
+    user: "0:0"
+    command: [python, -m, dollarguru.entrypoints.vault, hold, --dir, /run/dg-secrets]
+    network_mode: none
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    volumes:
+      - dg-secrets:/run/dg-secrets
+      - restore:/restore:ro
+      - ./secrets-manifest.yaml:/etc/dollarguru/secrets-manifest.yaml:ro
+
+  postgres:
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    command: [postgres, -c, hba_file=/etc/postgresql/pg_hba.conf, -c, password_encryption=scram-sha-256]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TZ: UTC
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 256mb
+    networks: [drill]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - {type: volume, source: dg-secrets, target: /run/secrets, read_only: true, volume: {subpath: postgres}}
+      - ./postgres/init/10-dollarguru.sh:/docker-entrypoint-initdb.d/10-dollarguru.sh:ro
+      - ./postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql.in:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/restore.sh:/usr/local/bin/dg-restore:ro
+      - restore:/restore:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dollarguru"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # Alembic only (no reference-data load: the drill checks what the backup holds).
+  migrate:
+    <<: *hardening
+    image: ${DG_IMAGE:?}
+    tmpfs: [/tmp]
+    command: [alembic, -c, /app/backend/alembic.ini, upgrade, head]
+    environment: *app-env
+    networks: [drill]
+    volumes:
+      - {type: volume, source: dg-secrets, target: /run/dg-secrets, read_only: true, volume: {subpath: migrate}}
+
+  ops:
+    <<: *hardening
+    image: ${DG_OPS_IMAGE:?}
+    user: "10001:10001"
+    tmpfs: [/tmp]
+    environment: *app-env
+    networks: [drill]
+    volumes:
+      - {type: volume, source: dg-secrets, target: /run/dg-secrets, read_only: true, volume: {subpath: ops}}
+      - restore:/restore:ro
+
+networks:
+  drill: {internal: true}
+
+volumes:
+  pgdata:
+  # Filled by prod's `ops fetch`; shared read-only with the drill.
+  restore:
+    external: true
+    name: dollarguru-prod_restore
+  dg-secrets:
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,mode=0711"}

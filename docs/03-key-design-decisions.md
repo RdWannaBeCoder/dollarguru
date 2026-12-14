@@ -196,9 +196,9 @@ Details in `05-ai-agent-design.md`.
 ## ADR-012 · Secrets, encryption, backups
 
 **Decision.**
-- Secrets (Plaid access tokens, my Sun Life session material if an export helper is used, the Anthropic key, the APNs key) live in an **age-encrypted vault file**. On a Mac host the master identity is stored in the **macOS Keychain** and read by the launchd start script; on a Linux host it is held in root-only tmpfs, entered at deploy from your password manager. Access goes through the `SecretStore` interface (AWS KMS / Secrets Manager adapter later).
+- Secrets (Plaid access tokens, my Sun Life session material if an export helper is used, the Anthropic key, the APNs key) live in an **age-encrypted vault file**. On a Mac host the age identity is stored in the **macOS Keychain**; on a Linux host it is a TPM2-sealed systemd credential. Host scripts pipe it (stdin only) into the `vault` container, which decrypts the vault into a **RAM-only tmpfs volume**, one read-only folder per service listing only that service's entries (`infra/secrets-manifest.yaml`). Inside containers the `SecretStore` adapter is always `files`; "Keychain" and "TPM" describe where the host keeps the identity, not separate adapters (corrected in M0.6). AWS Secrets Manager is the adapter in AWS mode.
 - Raw payloads and documents use per-object envelope encryption (libsodium secretbox, a random data key wrapped by the master key).
-- Backups: restic (encrypted client-side) to local external drives, with a rotated offsite drive; a cloud bucket is opt-in only. Monthly automated restore drills (ADR-021).
+- Backups (M0.6, decided by Rahul): restic (encrypted client-side) to a repository on the host's internal disk nightly and before each deploy, then `restic copy` to S3 `ca-central-1` (versioned bucket, an access key that cannot delete data) once the bucket exists; external drives are optional extra copies. A dedicated `dg_backup` role (the only `BYPASSRLS` role, read-only sessions) takes the dump. The recovery kit is the vault identity plus the restic password. Monthly automated restore drills (ADR-021).
 
 ---
 
@@ -300,7 +300,9 @@ Before anyone outside your household uses DollarGuru, all of these must be true:
 6. Tax filing path chosen (certification vs partner) and Quebec plan.
 7. Business model decided (subscription; no data selling, per NFR-014).
 8. Sign in with Apple server-to-server notifications endpoint live (email relay changes, consent revoked, account deleted), now that public ingress exists (deferred from M0.4).
-9. Shared rate limiter for sign-in, refresh and challenge routes (Postgres or Redis) once more than one API process serves traffic; M0.4 limits per process in memory (deferred from M0.4).
+9. Shared rate limiter for sign-in, refresh and challenge routes (Postgres or Redis) once more than one API process serves traffic; M0.4 limits per process in memory (deferred from M0.4). M0.6 enforces one API process at startup (`WEB_CONCURRENCY` must be 1) until this exists.
+10. Keyless image signing (cosign/Sigstore) on top of the GitHub build attestations that `deploy.sh` verifies today (deferred from M0.6).
+11. Point-in-time recovery: WAL archiving or RDS PITR, replacing nightly + pre-deploy dumps as the recovery point (deferred from M0.6; RDS provides it in AWS mode).
 
 ---
 

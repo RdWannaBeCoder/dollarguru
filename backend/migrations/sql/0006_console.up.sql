@@ -1,4 +1,4 @@
--- M0.8 web console shell (docs/specs/M0.8.md §3.2, §3.3, §5). Runs as dg_owner.
+-- M0.8 web console shell (after M0.6 0005_ops) (docs/specs/M0.8.md §3.2, §3.3, §5). Runs as dg_owner.
 -- The dg_ops role must exist first (infra/postgres/roles.sql).
 
 -- ───────────── operator (staff) grants. User-scoped (CLAUDE.md #6): keyed by user_id, RLS on
@@ -44,13 +44,10 @@ GRANT SELECT ON procrastinate_events, procrastinate_workers, procrastinate_perio
 
 GRANT SELECT (base, quote, as_of, source, fetched_at) ON fx_rate TO dg_ops;
 
--- M0.6's ops_run (backups, drills, deploys) when it exists; whichever of the two migrations
--- runs second makes this grant (docs/specs/M0.8.md §9).
-DO $$ BEGIN
-  IF to_regclass('public.ops_run') IS NOT NULL THEN
-    EXECUTE 'GRANT SELECT ON ops_run TO dg_ops';
-  END IF;
-END $$;
+-- M0.6's ops_run (backups, copies, drills, deploys, catch-ups): run records, not household data.
+-- `detail` is left out; the health page needs only kind, status and times.
+GRANT SELECT (id, kind, status, started_at, finished_at, host) ON ops_run TO dg_ops;
+CREATE POLICY ops_run_console_read ON ops_run FOR SELECT TO dg_ops USING (true);
 
 -- ───────────── jobs Retry / Cancel (Rahul's Q4 choice). dg_jobctl has no table rights; it can only
 -- run these two functions, which check the job's state, use Procrastinate's own functions and

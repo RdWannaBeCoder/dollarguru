@@ -1,0 +1,138 @@
+# Container images and the end-to-end stack test (docs/specs/M0.6.md §4.1, §7).
+#   stack   every PR and main: build both images, run infra/scripts/e2e.sh (deploy, backup,
+#           drill, a broken deploy that must roll back, restore) on the real Compose stack.
+#   images  every PR: build linux/amd64 + linux/arm64 and scan. On main: push to GHCR with
+#           SBOM + provenance and a GitHub build attestation that deploy.sh verifies.
+# The vulnerability scan uses Grype: Trivy's GitHub Action and releases were compromised in
+# March 2026 (CVE-2026-33634), so it is not used here.
+name: images
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_APP: ghcr.io/rdwannabecoder/dollarguru
+  IMAGE_OPS: ghcr.io/rdwannabecoder/dollarguru-ops
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build app image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: app
+          load: true
+          tags: dollarguru-app:ci
+          build-args: GIT_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+      - name: Build ops image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ops
+          load: true
+          tags: dollarguru-ops:ci
+          build-args: GIT_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=app
+      - name: Compose files are valid
+        run: |
+          DG_IMAGE=x DG_OPS_IMAGE=x DG_DATA_DIR=/tmp/d DG_BACKUP_DIR=/tmp/b \
+            docker compose -f infra/compose.prod.yaml --profile tailnet --profile ops config -q
+          DG_IMAGE=x DG_OPS_IMAGE=x docker compose -f infra/compose.drill.yaml config -q
+      - name: End-to-end stack test
+        run: IMAGE=dollarguru-app:ci OPS_IMAGE=dollarguru-ops:ci infra/scripts/e2e.sh
+      - name: systemd units verify
+        run: |
+          mkdir -p /tmp/units
+          for u in infra/hosts/linux/dollarguru-*; do
+            sed -e "s#@REPO@#$PWD#g" -e "s#@HOST@#ci#g" -e "s#@USER@#$(id -un)#g" \
+                -e "s#@GROUP@#$(id -gn)#g" "$u" > "/tmp/units/$(basename "$u")"
+          done
+          systemd-analyze verify /tmp/units/*.service /tmp/units/*.timer
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write        # push to GHCR (main only)
+      id-token: write        # sign the build attestation
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: app, image: ghcr.io/rdwannabecoder/dollarguru}
+          - {target: ops, image: ghcr.io/rdwannabecoder/dollarguru-ops}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build for scanning (amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          load: true
+          tags: scan:${{ matrix.target }}
+          cache-from: type=gha,scope=${{ matrix.target }}-multi
+      - name: Vulnerability scan (fail on fixable high/critical)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: scan:${{ matrix.target }}
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ${{ matrix.image }}
+          tags: |
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,format=long
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build both architectures (push on main)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: GIT_COMMIT=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.target }}-multi
+          cache-to: type=gha,scope=${{ matrix.target }}-multi,mode=max
+      - name: Build attestation (checked by infra/scripts/deploy.sh)
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ matrix.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

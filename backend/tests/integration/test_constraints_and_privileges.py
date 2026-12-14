@@ -105,7 +105,7 @@ class TestRoles:
         with pytest.raises(errors.InsufficientPrivilege), psycopg.connect(urls.app) as conn:
             conn.execute("UPDATE fx_rate SET rate = rate")
 
-    def test_no_role_bypasses_rls(self, urls: Urls) -> None:
+    def test_only_the_backup_role_bypasses_rls(self, urls: Urls) -> None:
         with psycopg.connect(urls.admin) as conn:
             rows = conn.execute(
                 "SELECT rolname, rolbypassrls, rolsuper FROM pg_roles WHERE rolname LIKE 'dg\\_%'"
@@ -117,10 +117,13 @@ class TestRoles:
             "dg_auth",
             "dg_fx",
             "dg_queue",
+            "dg_backup",
             "dg_ops",
             "dg_jobctl",
         }
-        assert not any(bypass or superuser for _, bypass, superuser in rows)
+        assert not any(superuser for _, _, superuser in rows)
+        # M0.6: pg_dump needs to see every household, so dg_backup is the one exception.
+        assert {name for name, bypass, _ in rows if bypass} == {"dg_backup"}
 
     def test_dispatcher_sees_only_the_outbox(self, urls: Urls, households: Households) -> None:
         with psycopg.connect(urls.dispatcher) as conn:

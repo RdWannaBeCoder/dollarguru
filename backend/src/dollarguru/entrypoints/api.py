@@ -5,7 +5,8 @@ Run with any ASGI server, e.g. `uvicorn --factory dollarguru.entrypoints.api:cre
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import os
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -46,6 +47,16 @@ class Readiness(BaseModel):
     schema_revision: str
 
 
+def refuse_several_processes(env: Mapping[str, str]) -> None:
+    """The sign-in rate limiter lives in process memory (M0.4), so N processes would allow N times
+    the attempts. Until the shared limiter (ADR-020 item 9) exists, run one API process."""
+    workers = env.get("WEB_CONCURRENCY", "1")
+    if not workers.isdigit() or int(workers) != 1:
+        raise RuntimeError(
+            "run a single API process: the sign-in rate limiter is per process (ADR-020 item 9)"
+        )
+
+
 def create_app(
     settings: DatabaseSettings | None = None, *, identity: IdentitySetup | None = None
 ) -> FastAPI:
@@ -54,7 +65,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         redaction.install()
-        db = settings or DatabaseSettings.from_env()
+        refuse_several_processes(os.environ)
+        db = settings or DatabaseSettings.load()
         engine = make_engine(db.app_url)
         app.state.session_factory = make_session_factory(engine)
         auth_engine = make_engine(db.auth_url, pool_size=2) if db.auth_url else None

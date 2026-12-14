@@ -60,6 +60,11 @@ def _check_meta(value: object, path: str) -> None:
             _check_meta(item, path)
 
 
+def check_safe_meta(value: Mapping[str, object]) -> None:
+    """Refuse secret-looking keys anywhere in `value` (also used for ops run details, M0.6)."""
+    _check_meta(value, "")
+
+
 @dataclass(frozen=True, slots=True)
 class AuditEntry:
     """One audited action. `actor` is 'user:<id>', 'system:<job>', 'agent:<session>' or similar."""

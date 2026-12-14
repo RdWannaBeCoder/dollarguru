@@ -18,6 +18,7 @@ GLOBAL_TABLES = {
     "institution",
     "merchant",
     "rule_set_version",
+    "ops_run",  # M0.6: backup, drill, deploy and catch-up records (no household data)
     # Procrastinate's job queue (M0.5): no household_id, no RLS. Job args carry ids only
     # (contexts/platform/domain/jobs.py) and dg_app can insert jobs but not read them.
     "procrastinate_events",

@@ -21,8 +21,8 @@ TODAY = NOW.date()
 def snap(**changes: object) -> HealthSnapshot:
     base: dict[str, object] = {
         "server_version": "17.12",
-        "revision": "0005_console",
-        "expected_revision": "0005_console",
+        "revision": "0006_console",
+        "expected_revision": "0006_console",
         "worker_heartbeats": [NOW - timedelta(seconds=30)],
         "todo_count": 0,
         "oldest_todo_at": None,
@@ -125,7 +125,8 @@ def test_overall_takes_the_worst() -> None:
     assert overall(evaluate(snap(failed_24h=2), NOW, TODAY)) is Status.WARN
     assert overall(evaluate(snap(), NOW, TODAY)) is Status.UNKNOWN  # backups not set up
     ok = OpsRun("backup", "ok", NOW, NOW)
-    assert overall(evaluate(snap(ops_runs={"backup": ok, "drill": ok}), NOW, TODAY)) is Status.OK
+    every = dict.fromkeys(("backup", "backup_copy", "drill", "deploy", "catch_up"), ok)
+    assert overall(evaluate(snap(ops_runs=every), NOW, TODAY)) is Status.OK
     assert overall([]) is Status.OK
 
 
@@ -134,3 +135,16 @@ def test_age_wording() -> None:
         c.summary for c in evaluate(snap(worker_heartbeats=[NOW - timedelta(days=3)]), NOW, TODAY)
     ]
     assert any("3 days" in t for t in texts)
+
+
+def test_optional_copy_and_informational_runs() -> None:
+    ok = OpsRun("backup", "ok", NOW, NOW)
+    result = by_key(snap(ops_runs={"backup": ok, "drill": ok}))
+    assert result["backup_copy"] is Status.UNKNOWN  # offsite copy not configured
+    assert result["deploy"] is Status.UNKNOWN
+    old_copy = OpsRun("backup_copy", "ok", NOW - timedelta(days=4), NOW - timedelta(days=4))
+    assert by_key(snap(ops_runs={"backup_copy": old_copy}))["backup_copy"] is Status.FAIL
+    bad_deploy = OpsRun("deploy", "failed", NOW - timedelta(hours=1), NOW)
+    assert by_key(snap(ops_runs={"deploy": bad_deploy}))["deploy"] is Status.FAIL
+    catch_up = OpsRun("catch_up", "ok", NOW - timedelta(hours=1), NOW - timedelta(hours=1))
+    assert by_key(snap(ops_runs={"catch_up": catch_up}))["catch_up"] is Status.OK

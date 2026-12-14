@@ -32,6 +32,7 @@ class HealthPolicy:
     fx_fail_business_days: int = 5
     backup_fail: timedelta = timedelta(hours=26)  # nightly, with slack for a late wake
     drill_fail: timedelta = timedelta(days=35)  # monthly
+    copy_fail: timedelta = timedelta(days=3)  # M0.6 alerts when the offsite copy is 3 days old
     periodic_grace: float = 1.5  # an interval and a half without a run is a miss
 
 
@@ -201,6 +202,25 @@ def _run(
     return Check(kind, title, status, f"last ok {_age(now, when)} ago")
 
 
+def _optional_run(
+    runs: Mapping[str, OpsRun], kind: str, title: str, now: datetime, limit: timedelta
+) -> Check:
+    """The offsite copy is optional (M0.6): never run means not configured, not a warning."""
+    if kind not in runs:
+        return Check(kind, title, Status.UNKNOWN, "not configured")
+    return _run(runs, kind, title, now, limit)
+
+
+def _info_run(runs: Mapping[str, OpsRun], kind: str, title: str, now: datetime) -> Check:
+    """Deploys and catch-ups have no schedule: show the last one; only a failure is red."""
+    run = runs.get(kind)
+    if run is None:
+        return Check(kind, title, Status.UNKNOWN, "none recorded")
+    when = run.finished_at or run.started_at
+    status = Status.FAIL if run.status == "failed" else Status.OK
+    return Check(kind, title, status, f"{run.status} {_age(now, when)} ago")
+
+
 def evaluate(
     s: HealthSnapshot, now: datetime, today: date, policy: HealthPolicy | None = None
 ) -> list[Check]:
@@ -220,7 +240,10 @@ def evaluate(
         )
     else:
         checks.append(_run(s.ops_runs, "backup", "Backup", now, p.backup_fail))
+        checks.append(_optional_run(s.ops_runs, "backup_copy", "Offsite copy", now, p.copy_fail))
         checks.append(_run(s.ops_runs, "drill", "Restore drill", now, p.drill_fail))
+        checks.append(_info_run(s.ops_runs, "deploy", "Last deploy", now))
+        checks.append(_info_run(s.ops_runs, "catch_up", "Last catch-up after sleep", now))
     return checks
 
 

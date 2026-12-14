@@ -1,0 +1,22 @@
+# DollarGuru stack (docs/specs/M0.6.md §4.10). Installed by infra/hosts/linux/host-setup.sh.
+[Unit]
+Description=DollarGuru stack (unlock vault, compose up)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=@USER@
+Group=@GROUP@
+Environment=HOST=@HOST@
+# The vault identity, TPM2-sealed by `make secrets-import` (systemd-creds); read_identity uses it.
+LoadCredentialEncrypted=vault-identity:/etc/dollarguru/vault-identity.cred
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/infra/scripts/prod.sh up
+ExecStop=@REPO@/infra/scripts/prod.sh stop
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target
