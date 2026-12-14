@@ -2418,6 +2418,16 @@
               }
             }
           },
+          "409": {
+            "description": "household_required: this user has no household yet (create one with createHousehold) or has several and must select one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "410": {
             "description": "The cursor can no longer be continued (server restored, schema changed): drop the local cache and sync again without a cursor",
             "content": {

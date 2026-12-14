@@ -18,6 +18,8 @@ public struct LiveSyncAPI: SyncAPI {
             throw SyncError.resetRequired
         case .unauthorized:
             throw SyncError.signedOut
+        case .conflict:
+            throw SyncError.householdRequired
         case .badRequest:
             throw SyncError.resetRequired  // a cursor this server never issued: start over
         default:

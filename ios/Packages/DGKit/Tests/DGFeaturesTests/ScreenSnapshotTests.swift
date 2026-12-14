@@ -69,6 +69,12 @@ struct ScreenSnapshotTests {
             named: "money")
     }
 
+    @Test func createHousehold() {
+        assertScreens(
+            CreateHouseholdView(suggestedName: "Alex", isBusy: false, errorMessage: nil) { _, _ in },
+            named: "create-household")
+    }
+
     @Test func lockAndPrivacyCover() {
         assertScreens(LockView(unlock: {}), named: "lock")
         assertScreens(DGPrivacyCover(), named: "privacy-cover")

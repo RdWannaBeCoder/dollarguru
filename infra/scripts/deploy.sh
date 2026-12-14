@@ -31,6 +31,11 @@ done
 first=0; [[ -z "$OLD_IMAGE" ]] && first=1
 if [[ $first == 1 && $mode == rollback ]]; then die "nothing deployed"; fi
 check_pg_major
+# The tailnet node must be able to log in. On a first deploy the vault runs on the new image.
+if [[ $first == 1 ]]; then export DG_IMAGE="$NEW_IMAGE" DG_OPS_IMAGE="$NEW_OPS_IMAGE"; fi
+unlock_vault
+check_tailnet_login
+export DG_IMAGE="$OLD_IMAGE" DG_OPS_IMAGE="$OLD_OPS_IMAGE"
 
 record() { # status detail-json; best effort, the deploy result does not depend on it
   ops record deploy "$1" --detail "$2" >/dev/null 2>&1 || say "(could not record the deploy run)"

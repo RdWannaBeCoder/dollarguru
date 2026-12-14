@@ -13,6 +13,7 @@ case "$cmd" in
     [[ -n "$DG_IMAGE" ]] || die "nothing deployed yet (make prod-deploy)"
     check_pg_major
     unlock_vault
+    check_tailnet_login
     # shellcheck disable=SC2046
     prod $(profiles) up -d --wait --wait-timeout 300
     say "stack up ($DG_IMAGE)"

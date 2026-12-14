@@ -189,6 +189,11 @@ class SyncResponse(_Row):
     operation_id="sync",
     responses={
         400: {"model": Problem, "description": "The cursor was not issued by this server"},
+        409: {
+            "model": Problem,
+            "description": "household_required: this user has no household yet (create one with "
+            "createHousehold) or has several and must select one",
+        },
         410: {
             "model": Problem,
             "description": "The cursor can no longer be continued (server restored, schema "
