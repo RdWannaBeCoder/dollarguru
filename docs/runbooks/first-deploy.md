@@ -6,10 +6,11 @@ Your one-time steps for M0.6 (`docs/specs/M0.6.md` §9). About 45 minutes. Nothi
 Everything runs as your everyday macOS user, which need not be an admin (as for the iOS setup,
 `docs/runbooks/ios-release.md` step 4). Only the Docker Desktop install needs an admin, once.
 
-1. **Docker Desktop** for Apple silicon. Download `Docker.dmg` from docker.com into `~/Downloads`,
-   then, as your user (`su` asks for the admin's password, `sudo` asks again):
+1. **Docker Desktop** for Apple silicon. Download it to `/tmp` (the admin account cannot read your
+   Downloads folder), then, as your user (`su` asks for the admin's password, `sudo` asks again):
    ```bash
-   su <admin-short-name> -c "sudo hdiutil attach $HOME/Downloads/Docker.dmg \
+   curl -fL -o /tmp/Docker.dmg https://desktop.docker.com/mac/main/arm64/Docker.dmg
+   su <admin-short-name> -c "sudo hdiutil attach /tmp/Docker.dmg \
      && sudo /Volumes/Docker/Docker.app/Contents/MacOS/install --accept-license --user $USER \
      && sudo hdiutil detach /Volumes/Docker"
    ```
