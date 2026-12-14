@@ -76,3 +76,11 @@ jobs:
             ios/DollarGuru.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
           if-no-files-found: warn
           retention-days: 7
+      # TEMPORARY (removed with the first committed references): the cloud session that wrote
+      # this PR cannot download artifacts, so it reads the recorded files from the log.
+      - name: Dump recorded files to the log
+        if: failure()
+        run: |
+          tar -czf /tmp/rec.tgz ios/Packages/DGKit/Tests/DGFeaturesTests/__Snapshots__ \
+            $(ls ios/Packages/DGKit/Package.resolved ios/DollarGuru.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved 2>/dev/null)
+          echo "BEGIN-REC"; base64 -i /tmp/rec.tgz | fold -w 4000; echo "END-REC"
