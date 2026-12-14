@@ -61,9 +61,9 @@ async def sync_page(store: SyncStore, cursor: SyncCursor | None, limit: int) -> 
 
 
 async def _full(store: SyncStore, cursor: SyncCursor, limit: int) -> SyncPage:
-    assert cursor.full is not None  # noqa: S101 - caller guarantees
+    position = cursor.full or FullPosition(0, None)
     page = SyncPage(cursor="", has_more=False)
-    entity, after = cursor.full.entity, cursor.full.after
+    entity, after = position.entity, position.after
     budget = limit
     while entity < len(ENTITIES):
         name = ENTITIES[entity]

@@ -92,7 +92,8 @@ _SQL: dict[str, EntitySql] = {
         "'granted_at', granted_at, 'revoked_at', revoked_at",
     ),
 }
-assert tuple(_SQL) == ENTITIES  # noqa: S101 - import-time wiring check
+if tuple(_SQL) != ENTITIES:  # import-time wiring check: SQL specs must follow ENTITIES
+    raise RuntimeError("sync_store._SQL is out of step with domain.sync.ENTITIES")
 
 
 def _key_expr(spec: EntitySql) -> str:
@@ -110,7 +111,7 @@ def _recordset_type(spec: EntitySql) -> str:
 def _by_keys_sql(spec: EntitySql) -> str:
     cols, typed = _cols(spec), _recordset_type(spec)
     return (
-        f"SELECT {_key_expr(spec)} AS k, jsonb_build_object({spec.doc}) AS doc "  # noqa: S608
+        f"SELECT {_key_expr(spec)} AS k, jsonb_build_object({spec.doc}) AS doc "  # noqa: S608  # nosec B608 - constant fragments, bound values
         f"FROM {spec.table} WHERE ({spec.scope}) AND ({cols}) IN "
         f"(SELECT {cols} FROM jsonb_to_recordset(CAST(:keys AS jsonb)) AS x({typed}))"
     )
@@ -119,7 +120,7 @@ def _by_keys_sql(spec: EntitySql) -> str:
 def _full_sql(spec: EntitySql) -> str:
     cols, typed = _cols(spec), _recordset_type(spec)
     return (
-        f"SELECT {_key_expr(spec)} AS k, jsonb_build_object({spec.doc}) AS doc "  # noqa: S608
+        f"SELECT {_key_expr(spec)} AS k, jsonb_build_object({spec.doc}) AS doc "  # noqa: S608  # nosec B608 - constant fragments, bound values
         f"FROM {spec.table} WHERE ({spec.scope}) AND ({spec.full_filter}) AND "
         f"(CAST(:after AS jsonb) IS NULL OR ({cols}) > "
         f"(SELECT {cols} FROM jsonb_to_record(CAST(:after AS jsonb)) AS x({typed}))) "
@@ -141,9 +142,9 @@ _WATERMARKS = text(
     "FROM pg_current_snapshot() AS s"
 )
 _PENDING = "change_xid >= CAST(:since AS xid8) AND change_xid < CAST(:hi AS xid8)"
-_FIRST = text(f"SELECT min(change_xid)::text FROM sync_change WHERE {_PENDING}")  # noqa: S608
+_FIRST = text(f"SELECT min(change_xid)::text FROM sync_change WHERE {_PENDING}")  # noqa: S608  # nosec B608 - constant
 _BOUNDARY = text(
-    f"SELECT change_xid::text FROM sync_change WHERE {_PENDING} "  # noqa: S608
+    f"SELECT change_xid::text FROM sync_change WHERE {_PENDING} "  # noqa: S608  # nosec B608 - constant
     "ORDER BY change_xid OFFSET :limit LIMIT 1"
 )
 _AFTER = text(
