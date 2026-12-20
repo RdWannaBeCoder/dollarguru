@@ -343,7 +343,8 @@ type Ws = Annotated[SqlWorkspace, Depends(workspace)]
 
 
 def _bound(ws: SqlWorkspace, session: AsyncSession, principal: Principal) -> BoundWorkspace:
-    assert principal.household_id is not None  # noqa: S101 - household_principal ensures it
+    if principal.household_id is None:  # household_principal ensures it; never reached
+        raise ValueError("principal has no household")
     return ws.on(session, principal.household_id)
 
 

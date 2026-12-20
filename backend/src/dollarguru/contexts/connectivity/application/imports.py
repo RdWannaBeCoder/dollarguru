@@ -1000,7 +1000,8 @@ async def read_batches(
 def _page(
     b: BatchRow, statement: ParsedStatement, mapped: Mapping[str, Any], cipher: HouseholdCipher
 ) -> FetchPage:
-    assert b.committed_at is not None  # noqa: S101 - checked by the caller
+    if b.committed_at is None:
+        raise ValueError("batch is not committed")  # the caller checks; never reached
     estimated = statement.parser.startswith("claude_vision")
     ids = _external_ids(cipher, statement, mapped)
     items: list[RawItem] = []

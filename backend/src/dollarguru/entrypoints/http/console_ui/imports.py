@@ -404,7 +404,8 @@ def txn_spec(account_id: UUID) -> FormSpec:
 
 async def _people(request: Request, user: ConsoleUser, hh: HouseholdId) -> list[tuple[str, str]]:
     actor = identity_actor(user)
-    assert actor is not None  # noqa: S101 - the caller checked the household
+    if actor is None:  # the caller checked the household; never reached
+        raise ValueError("console user has no household")
     async with household_scope(
         request.app.state.session_factory, hh, user_id=user.principal.user_id
     ) as session:
@@ -453,7 +454,8 @@ async def _once(
 ) -> Any:
     """Run `action` once per form idempotency key, in one household transaction."""
     hh = _household(user)
-    assert hh is not None  # noqa: S101 - checked by the caller
+    if hh is None:  # checked by the caller; never reached
+        raise ValueError("console user has no household")
     async with household_scope(
         request.app.state.session_factory, hh, user_id=user.principal.user_id
     ) as session:
@@ -562,7 +564,8 @@ async def account_page(request: Request, user: User, account_id: UUID) -> HTMLRe
 
 async def _currency(request: Request, user: ConsoleUser, account_id: UUID) -> str:
     hh = _household(user)
-    assert hh is not None  # noqa: S101 - checked by the caller
+    if hh is None:  # checked by the caller; never reached
+        raise ValueError("console user has no household")
     async with household_scope(
         request.app.state.session_factory, hh, user_id=user.principal.user_id
     ) as session:
@@ -601,7 +604,8 @@ async def _account_form(
 @router.post("/accounts/{account_id}/balances")
 async def add_balance(request: Request, user: User, account_id: UUID) -> Response:
     def action(model: BaseModel, currency: str) -> Callable[[BoundWorkspace, UUID], Awaitable[Any]]:
-        assert isinstance(model, BalanceForm)  # noqa: S101 - parse used this form's model
+        if not isinstance(model, BalanceForm):  # parse used this form's model; never reached
+            raise TypeError(type(model).__name__)
 
         async def go(ws: BoundWorkspace, hh: UUID) -> None:
             await entries.add_balance(
@@ -616,7 +620,8 @@ async def add_balance(request: Request, user: User, account_id: UUID) -> Respons
 @router.post("/accounts/{account_id}/transactions")
 async def add_transaction(request: Request, user: User, account_id: UUID) -> Response:
     def action(model: BaseModel, currency: str) -> Callable[[BoundWorkspace, UUID], Awaitable[Any]]:
-        assert isinstance(model, TxnForm)  # noqa: S101 - parse used this form's model
+        if not isinstance(model, TxnForm):  # parse used this form's model; never reached
+            raise TypeError(type(model).__name__)
 
         async def go(ws: BoundWorkspace, hh: UUID) -> UUID:
             txn_id, _ = await entries.add_transaction(

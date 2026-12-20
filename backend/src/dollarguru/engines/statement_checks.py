@@ -36,7 +36,7 @@ class Check(StrEnum):
 
 
 class Verdict(StrEnum):
-    PASS = "pass"  # noqa: S105 - not a password
+    PASS = "pass"  # noqa: S105  # nosec B105 - not a password
     FAIL = "fail"
     NOT_APPLICABLE = "not_applicable"
 
@@ -127,10 +127,9 @@ def _period(s: Statement, as_of: date) -> Result:
 
 
 def _totals(s: Statement) -> Result:
-    if s.total_debits is None and s.total_credits is None:
+    like = s.total_debits if s.total_debits is not None else s.total_credits
+    if like is None:
         return Result(Check.TOTALS, Verdict.NOT_APPLICABLE)
-    like = s.total_debits or s.total_credits
-    assert like is not None  # noqa: S101 - narrowed by the check above
     debits = -_sum([r.amount for r in s.rows if r.amount.is_negative()], like)
     credits = _sum([r.amount for r in s.rows if not r.amount.is_negative()], like)
     diff = Money.zero(like.currency)
