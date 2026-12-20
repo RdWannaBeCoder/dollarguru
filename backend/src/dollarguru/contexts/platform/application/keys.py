@@ -24,11 +24,15 @@ from uuid import UUID
 from dollarguru.contexts.platform.domain.crypto import (
     CryptoError,
     KeyPurpose,
+    intake_private_key,
+    intake_public_key,
     keyed_hash,
     new_key,
+    open_intake,
     open_sealed,
     row_aad,
     seal,
+    seal_to,
     unwrap_key,
     wrap_key,
 )
@@ -39,10 +43,12 @@ __all__ = [
     "CryptoError",
     "HouseholdCipher",
     "HouseholdKeys",
+    "IntakeOpener",
     "Kek",
     "KeyCache",
     "KeyPurpose",
     "StoredKey",
+    "intake_seal",
     "row_aad",
 ]
 
@@ -227,3 +233,28 @@ class HouseholdKeys:
         )
         self._cache.put(stored.household_id, stored.purpose, stored.version, dek)
         return dek
+
+
+INTAKE_KEY_VERSION = 1
+
+
+def intake_seal(public_key: bytes, data: bytes, aad: bytes) -> bytes:
+    """API side: seal an upload so that only the worker can open it (M1.2 §3.2)."""
+    return seal_to(public_key, data, aad)
+
+
+class IntakeOpener:
+    """Worker side: the intake key pair, derived from the current KEK. Never printed."""
+
+    __slots__ = ("_private", "public_key", "version")
+
+    def __init__(self, kek: Kek) -> None:
+        self.version = INTAKE_KEY_VERSION
+        self._private = intake_private_key(kek.key(INTAKE_KEY_VERSION))
+        self.public_key = intake_public_key(self._private)
+
+    def open(self, sealed: bytes, aad: bytes) -> bytes:
+        return open_intake(self._private, sealed, aad)
+
+    def __repr__(self) -> str:
+        return f"IntakeOpener(version={self.version})"

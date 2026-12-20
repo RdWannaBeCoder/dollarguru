@@ -89,7 +89,7 @@ _BALANCE = text(
     "available_minor, limit_minor, currency, source, source_ref, certainty) VALUES "
     "(:account_id, app_household(), :as_of, :current, :available, :limit, :currency, "
     "CAST(:source AS data_source), :source_ref, CAST(:certainty AS certainty)) "
-    "ON CONFLICT (account_id, as_of, source) DO NOTHING"
+    "ON CONFLICT (account_id, as_of, source) WHERE source <> 'manual' DO NOTHING"
 )
 _CREATE_ACCOUNT = text(
     "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
@@ -110,7 +110,7 @@ _ACCOUNTS = text(
     "a.visibility::text AS visibility, b.current_minor, b.available_minor, b.as_of, "
     "b.currency AS b_currency, bc.minor_units AS b_mu "
     "FROM account a LEFT JOIN LATERAL (SELECT current_minor, available_minor, as_of, currency "
-    "FROM balance_observation bo WHERE bo.account_id = a.id ORDER BY as_of DESC LIMIT 1) b "
+    "FROM balance_observation bo WHERE bo.account_id = a.id ORDER BY as_of DESC, ingested_at DESC LIMIT 1) b "
     "ON true LEFT JOIN currency bc ON bc.code = b.currency "
     "WHERE CAST(:id AS uuid) IS NULL OR a.id = CAST(:id AS uuid) "
     "ORDER BY a.kind, a.name, a.id"
@@ -137,13 +137,13 @@ _ACCOUNT_FACTS = text(
     "SELECT a.kind::text, (SELECT max(posted_on) FROM txn WHERE account_id = a.id) AS last_on, "
     "EXISTS (SELECT 1 FROM txn WHERE account_id = a.id) AS has_txns, "
     "(SELECT current_minor FROM balance_observation WHERE account_id = a.id "
-    " ORDER BY as_of DESC LIMIT 1) AS latest "
+    " ORDER BY as_of DESC, ingested_at DESC LIMIT 1) AS latest "
     "FROM account a WHERE a.id = :a"
 )
 # The first day the latest balance value was seen: after the last observation with another value.
 _UNCHANGED_SINCE = text(
     "WITH latest AS (SELECT current_minor FROM balance_observation WHERE account_id = :a "
-    "ORDER BY as_of DESC LIMIT 1), changed AS (SELECT max(as_of) AS at FROM balance_observation "
+    "ORDER BY as_of DESC, ingested_at DESC LIMIT 1), changed AS (SELECT max(as_of) AS at FROM balance_observation "
     "WHERE account_id = :a AND current_minor <> (SELECT current_minor FROM latest)) "
     "SELECT (min(as_of) AT TIME ZONE 'UTC')::date FROM balance_observation "
     "WHERE account_id = :a AND as_of > COALESCE((SELECT at FROM changed), '-infinity')"

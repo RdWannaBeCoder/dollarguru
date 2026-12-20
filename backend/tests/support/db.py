@@ -184,6 +184,35 @@ def populate_extras(admin: str, household: uuid.UUID) -> None:
             "new_account_id, candidate_account_id) VALUES (%s, %s, %s, 'ext-test', %s, %s)",
             (uuid.uuid4(), household, i["connection"], accounts[0], accounts[1]),
         )
+        # M1.2 tables (synthetic: no file, no key; hashes are made up).
+        document, usage, extraction = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        conn.execute(
+            "INSERT INTO document (id, household_id, format, blob_id, key_version, content_hmac, "
+            "bytes, captured_via, uploaded_by) VALUES (%s, %s, 'csv', %s, 1, %s, 10, 'upload', "
+            "'system:test')",
+            (document, household, "a" * 64, hashlib.sha256(str(household).encode()).hexdigest()),
+        )
+        conn.execute(
+            "INSERT INTO llm_usage (id, household_id, purpose, model, input_tokens, "
+            "output_tokens, cost_micros, document_id) VALUES (%s, %s, 'statement_extraction', "
+            "'test-model', 1, 1, 1, %s)",
+            (usage, household, document),
+        )
+        conn.execute(
+            "INSERT INTO extraction (id, household_id, document_id, version, extractor, status, "
+            "llm_usage_id) VALUES (%s, %s, %s, 1, 'csv:test@1', 'needs_review', %s)",
+            (extraction, household, document, usage),
+        )
+        conn.execute(
+            "INSERT INTO import_profile (id, household_id, header_signature, mapping, created_by) "
+            "VALUES (%s, %s, %s, '{}', 'system:test')",
+            (uuid.uuid4(), household, "b" * 32),
+        )
+        conn.execute(
+            "INSERT INTO import_batch (id, household_id, document_id, extraction_id, status, "
+            "format, created_by) VALUES (%s, %s, %s, %s, 'ready', 'csv', 'system:test')",
+            (uuid.uuid4(), household, document, extraction),
+        )
         event = conn.execute(
             "INSERT INTO outbox_event (household_id, aggregate, type, payload, processed_at) "
             "VALUES (%s, 'test', 'test.seeded', '{}', now()) RETURNING id",
