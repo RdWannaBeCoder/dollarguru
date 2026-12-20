@@ -6,6 +6,7 @@
 # Base images are pinned by multi-arch index digest; Dependabot bumps them.
 
 ARG PYTHON_IMAGE=python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
+ARG GO_IMAGE=golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
 
 # ------------------------------------------------------------------------------ build
 FROM ${PYTHON_IMAGE} AS build
@@ -31,18 +32,29 @@ RUN --mount=type=secret,id=build_ca,required=false \
     if [ -s /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi; \
     uv sync --locked --no-dev --no-editable --package dollarguru
 
-# restic, pinned and checked against the release's SHA256SUMS.
-FROM ${PYTHON_IMAGE} AS restic
+# restic, built from its release source tarball (checked against the release's SHA256SUMS) with a
+# patched Go toolchain and golang.org/x/net. restic 0.20.0's own binaries are built with Go 1.27.4
+# and x/net v0.62.0, which carry High advisories (GO-2026-7037/7038/7051/7052); drop the x/net
+# bump and go back to the release binaries once a restic release ships with fixed versions.
+# Module downloads are checked against go.sum and the Go checksum database.
+FROM --platform=${BUILDPLATFORM} ${GO_IMAGE} AS restic
+ARG TARGETOS
 ARG TARGETARCH
 ARG RESTIC_VERSION=0.20.0
-ARG RESTIC_SHA256_amd64=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
-ARG RESTIC_SHA256_arm64=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef
-ADD https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${TARGETARCH}.bz2 /tmp/restic.bz2
-RUN set -eu; \
-    case "${TARGETARCH}" in amd64) sum="${RESTIC_SHA256_amd64}";; arm64) sum="${RESTIC_SHA256_arm64}";; *) exit 1;; esac; \
-    echo "${sum}  /tmp/restic.bz2" | sha256sum -c -; \
-    python -c "import bz2,shutil; shutil.copyfileobj(bz2.open('/tmp/restic.bz2'), open('/usr/local/bin/restic','wb'))"; \
-    chmod 0755 /usr/local/bin/restic; /usr/local/bin/restic version
+ARG RESTIC_SRC_SHA256=7def5bbe05e62640f7b030b865b6f304701fd876f7836f5a6a603b56e1f4e30a
+ARG XNET_VERSION=v0.64.0
+ADD https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic-${RESTIC_VERSION}.tar.gz /tmp/restic.tar.gz
+WORKDIR /tmp/restic-${RESTIC_VERSION}
+RUN --mount=type=secret,id=build_ca,required=false \
+    set -eu; \
+    if [ -s /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi; \
+    echo "${RESTIC_SRC_SHA256}  /tmp/restic.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/restic.tar.gz -C /tmp; \
+    go get "golang.org/x/net@${XNET_VERSION}"; \
+    go mod tidy; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
+      go build -trimpath -ldflags "-s -w" -o /out/restic ./cmd/restic; \
+    go version -m /out/restic | grep -E "^/out/restic: go|golang.org/x/net"
 
 # ------------------------------------------------------------------------------ app
 FROM ${PYTHON_IMAGE} AS app
@@ -67,7 +79,8 @@ CMD ["uvicorn", "--factory", "dollarguru.entrypoints.api:create_app", "--host", 
 
 # ------------------------------------------------------------------------------ ops
 FROM app AS ops
-COPY --from=restic /usr/local/bin/restic /usr/local/bin/restic
+COPY --from=restic /out/restic /usr/local/bin/restic
+RUN ["/usr/local/bin/restic", "version"]
 # Mount points for the restore and restic-cache volumes, owned by the ops user so new volumes are.
 USER 0:0
 RUN mkdir -p /restore /cache && chown 10001:10001 /restore /cache
