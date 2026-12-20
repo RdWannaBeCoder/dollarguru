@@ -505,7 +505,7 @@ def test_api_transactions_page_without_overlap(env: Env) -> None:
         seen: list[str] = []
         cursor = None
         while True:
-            params: dict[str, object] = {"limit": 7}
+            params: dict[str, str | int] = {"limit": 7}
             if cursor:
                 params["before"] = cursor
             r = c.get(f"/v1/accounts/{account}/transactions", params=params)
