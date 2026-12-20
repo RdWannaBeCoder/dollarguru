@@ -183,6 +183,16 @@ The agent's tools are the same application services the REST API uses. The full 
     - **Setup and verification.** Gmail and Outlook send a confirmation message to a new forwarding address. The worker classifies it as `forwarding_verification` and shows the code in the app for the person to enter. It never clicks links. A "Send test" button confirms the route end to end.
     - **Processing.** Each accepted message becomes an `EmailIngest` tagged with `person_id` and `email_route_id`. Bank alerts become `RawRecord(kind=email_alert)`, a near-real-time signal that is reconciled later against provider or statement data. Receipts and bills become Documents. Messages from senders outside the route's allowlist are dropped and counted, not stored.
 
+### 3.4a Statement import as built (M1.2, `docs/specs/M1.2.md` §13)
+
+1. **Upload** (app, share sheet, console or `POST /v1/documents`): the API seals the bytes to the worker's intake key, writes them under `blobs/intake/`, creates an `ImportBatch` (`parsing`) and queues `connectivity:parse_import`. The API holds no key that can open the file.
+2. **Parse** (worker): open the upload, reject a file already imported (keyed content hash), store it as a `Document` sealed with the household key, then parse it in the sandbox child (format detection → CSV profile or saved mapping, OFX/QFX, QIF, or PDF template). Account numbers become keyed hashes plus the last 4 digits. The result and its statement checks (opening + rows = closing, running balances) go into `Extraction`; the batch asks for what is missing (date format, column mapping, which account each file account goes to, or consent to send an unknown PDF to Claude).
+3. **Claude (optional, per file)**: `connectivity:extract_import` sends the PDF to Claude with a JSON schema, checks every amount against the PDF's text layer, records the cost, and always leaves the result for review.
+4. **Commit**: the batch gets a `seq` on the person's `file` connection for that institution, and `run_sync(trigger='import')` projects its rows through the M1.1 pipeline (`FileAdapter` reads committed batches after the cursor). Row ids are stable across files, so a re-export or an overlapping file adds only new rows.
+5. **Undo**: voids the transactions and statement balances that only this batch vouches for, while none of them has a note, split or transfer link.
+
+Manual accounts, dated balances and manual transactions (FR-005) are written by `ledger.application.manual` and meet imported rows in duplicate review.
+
 ### 3.5 Tax (Module 12, Phase 4)
 
 ```mermaid

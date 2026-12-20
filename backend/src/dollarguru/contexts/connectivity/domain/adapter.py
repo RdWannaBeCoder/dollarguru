@@ -73,6 +73,7 @@ class RawItem:
     external_id: str
     payload: Mapping[str, object]  # JSON-safe; stored encrypted, never logged
     observed_at: datetime
+    batch_id: UUID | None = None  # the statement import that brought it (file adapter only)
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +113,8 @@ class BalanceFact:
     current: Money
     available: Money | None = None
     limit: Money | None = None
+    certainty: Certainty = Certainty.REPORTED
+    source_ref: str | None = None  # default "<connection>|<external account>"
 
 
 type LedgerFact = TxnFact | BalanceFact

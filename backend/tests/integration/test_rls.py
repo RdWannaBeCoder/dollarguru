@@ -21,6 +21,7 @@ GLOBAL_TABLES = {
     "ops_run",  # M0.6: backup, drill, deploy and catch-up records (no household data)
     "sync_epoch",
     "institution_notice",  # M1.1: operator-written notes per institution (no household data)
+    "intake_key",  # M1.2: the worker's public intake key (no household data)
     # Procrastinate's job queue (M0.5): no household_id, no RLS. Job args carry ids only
     # (contexts/platform/domain/jobs.py) and dg_app can insert jobs but not read them.
     "procrastinate_events",
@@ -53,10 +54,15 @@ HOUSEHOLD_TABLES = [
     "consent",
     "data_key",
     "data_quality_finding",
+    "document",
     "email_route",
+    "extraction",
     "financial_event",
+    "import_batch",
+    "import_profile",
     "insight",
     "link_suggestion",
+    "llm_usage",
     "membership",
     "notification",
     "outbox_delivery",

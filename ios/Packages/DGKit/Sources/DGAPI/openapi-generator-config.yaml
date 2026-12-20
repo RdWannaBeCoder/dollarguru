@@ -37,3 +37,14 @@ filter:
     - dismissLinkSuggestion
     - fixFinding
     - dismissFinding
+    # M1.2: statement imports and manual balance updates (screens in PR B).
+    - uploadStatement
+    - listImports
+    - getImport
+    - answerImport
+    - commitImport
+    - undoImport
+    - discardImport
+    - extractImportWithClaude
+    - deleteDocument
+    - addManualBalance

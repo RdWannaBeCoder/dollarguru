@@ -27,6 +27,13 @@ Maps to PRD NFR-001…NFR-018 and the risk register. The scope is personal use (
 - **Abuse limits.** Per-IP rate limits on challenge, sign-in and refresh; `DG_SIGNUP=paused` stops new users; generic error messages never say whether a user exists.
 - **Logging.** A log-record redaction filter masks bearer tokens, `dg?_` tokens and cookies.
 
+## 1b. Statement files (M1.2, `docs/specs/M1.2.md`)
+
+- **The API never reads an upload.** It seals the file to the worker's X25519 intake key (published in `intake_key`) and writes it to the blob volume. Only the worker opens it, stores it under the household's data key and deletes the intake copy.
+- **Parser sandbox.** Every file is parsed in a child process (`python -I`, minimal environment, sockets disabled) with CPU 30 s, wall 60 s, address space 1.5 GiB, no file writes, no core dumps and 64 file descriptors. A crash or timeout fails that import, not the worker. OFX with a DOCTYPE or ENTITY declaration is refused; no XML parser runs.
+- **No account numbers stored.** A full account number in a file becomes a keyed hash (household key) plus its last 4 digits before anything is written. Filenames are not kept. Logs carry ids and error codes only.
+- **Claude reading is per file.** A PDF no template knows is sent to Anthropic only after the person consents for that file (recorded as `llm_document_extraction` consent and audited). The Anthropic key lives in `SecretStore` and only the worker holds it. Cost is recorded per call in `llm_usage` and capped per household per month.
+
 ## 2. Controls checklist by NFR
 
 | NFR | Control | Phase |

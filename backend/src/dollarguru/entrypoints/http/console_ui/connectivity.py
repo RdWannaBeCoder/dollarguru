@@ -180,6 +180,18 @@ _LAST_SCHEDULE = text(
     "WHERE j.task_name = 'connectivity:schedule_syncs' AND e.type = 'succeeded'"
 )
 _HORIZON = text("SELECT compacted_below::text FROM sync_epoch")
+# Statement imports and Claude reading this UTC month: totals only (M1.2 §8).
+_IMPORTS = text(
+    "SELECT format, status, coalesce(error_code, '') AS error_code, count(*) AS n "
+    "FROM import_batch WHERE created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') "
+    "AT TIME ZONE 'UTC' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
+)
+_LLM = text(
+    "SELECT model, count(*) AS calls, coalesce(sum(input_tokens), 0) AS tokens_in, "
+    "coalesce(sum(output_tokens), 0) AS tokens_out, coalesce(sum(cost_micros), 0) AS micros "
+    "FROM llm_usage WHERE created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') "
+    "AT TIME ZONE 'UTC' GROUP BY 1 ORDER BY 1"
+)
 
 
 @router.get("/ops/sync")
@@ -190,12 +202,23 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
         ]
         last_schedule = (await session.execute(_LAST_SCHEDULE)).scalar_one_or_none()
         horizon = (await session.execute(_HORIZON)).scalar_one_or_none()
+        import_counts = [
+            (r.format, r.status, r.error_code, int(r.n))
+            for r in (await session.execute(_IMPORTS)).all()
+        ]
+        llm = [
+            (r.model, int(r.calls), int(r.tokens_in), int(r.tokens_out), int(r.micros))
+            for r in (await session.execute(_LLM)).all()
+        ]
     await audit_view(request, user, "sync")
     return render(
         "ops_sync.html",
         jobs=jobs,
         last_schedule=last_schedule,
         horizon=horizon,
+        import_counts=import_counts,
+        llm=llm,
+        llm_total=f"{sum(row[4] for row in llm) / 1_000_000:.2f}",
         **{"csrf": user.csrf, "is_operator": True, "active": "ops-sync"},
     )
 

@@ -108,3 +108,85 @@ def keyed_hash(key: bytes, data: bytes) -> str:
 def row_aad(*parts: object) -> bytes:
     """Associated data naming the row a sealed value belongs to: parts joined with `|`."""
     return "|".join(str(p) for p in parts).encode()
+
+
+# ───────────── intake sealing (M1.2 §3.2 as built). The API process holds no KEK, so it cannot
+# seal an upload under a household data key. It seals it instead to the worker's X25519 *intake*
+# public key (an ECIES-style sealed box: an ephemeral key pair per upload, X25519, HKDF-SHA256,
+# ChaCha20-Poly1305). Only the worker derives the private key, from the KEK, so the API can write
+# uploads but never read one back.
+
+INTAKE_FORMAT = 1
+_INTAKE_INFO = b"dg-intake-key/1"
+
+
+def intake_private_key(kek: bytes) -> bytes:
+    """The raw X25519 private key derived from a KEK (deterministic: no new secret to store)."""
+    _check_key(kek)
+    return HKDF(algorithm=hashes.SHA256(), length=KEY_BYTES, salt=None, info=_INTAKE_INFO).derive(
+        kek
+    )
+
+
+def intake_public_key(private: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey  # noqa: PLC0415
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: PLC0415
+
+    return (
+        X25519PrivateKey.from_private_bytes(private)
+        .public_key()
+        .public_bytes(Encoding.Raw, PublicFormat.Raw)
+    )
+
+
+def _intake_key(shared: bytes, ephemeral: bytes, recipient: bytes) -> bytes:
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=KEY_BYTES,
+        salt=ephemeral + recipient,
+        info=b"dg-intake-seal/1",
+    ).derive(shared)
+
+
+def seal_to(public: bytes, plaintext: bytes, aad: bytes) -> bytes:
+    """Seal for the holder of `public`'s private key: format ‖ ephemeral public ‖ nonce ‖ ct."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (  # noqa: PLC0415
+        X25519PrivateKey,
+        X25519PublicKey,
+    )
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: PLC0415
+
+    if len(public) != KEY_BYTES:
+        raise CryptoError("an intake public key is 32 bytes")
+    ephemeral = X25519PrivateKey.generate()
+    eph_pub = ephemeral.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    key = _intake_key(
+        ephemeral.exchange(X25519PublicKey.from_public_bytes(public)), eph_pub, public
+    )
+    nonce = os.urandom(NONCE_BYTES)
+    return (
+        bytes([INTAKE_FORMAT])
+        + eph_pub
+        + nonce
+        + ChaCha20Poly1305(key).encrypt(nonce, plaintext, aad)
+    )
+
+
+def open_intake(private: bytes, sealed: bytes, aad: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.x25519 import (  # noqa: PLC0415
+        X25519PrivateKey,
+        X25519PublicKey,
+    )
+
+    if len(sealed) < 1 + KEY_BYTES + NONCE_BYTES or sealed[0] != INTAKE_FORMAT:
+        raise CryptoError("unknown intake format")
+    eph_pub = sealed[1 : 1 + KEY_BYTES]
+    nonce = sealed[1 + KEY_BYTES : 1 + KEY_BYTES + NONCE_BYTES]
+    body = sealed[1 + KEY_BYTES + NONCE_BYTES :]
+    priv = X25519PrivateKey.from_private_bytes(private)
+    try:
+        shared = priv.exchange(X25519PublicKey.from_public_bytes(eph_pub))
+        key = _intake_key(shared, eph_pub, intake_public_key(private))
+        return ChaCha20Poly1305(key).decrypt(nonce, body, aad)
+    except InvalidTag, ValueError:
+        raise CryptoError("value does not decrypt") from None

@@ -1,7 +1,7 @@
 """Which connections are due for a scheduled sync (spec §3.11), on the dg_sched role.
 
-dg_sched can read four columns of `connection` across households (id, household_id,
-next_sync_at, status) and nothing else: no names, tokens or financial data.
+dg_sched can read five columns of `connection` across households (id, household_id,
+next_sync_at, status, adapter) and nothing else: no names, tokens or financial data.
 """
 
 from __future__ import annotations
@@ -15,10 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 DUE_LIMIT = 500
 
 # Connections waiting for the user (needs_reauth) or switched off (disabled) are never
-# scheduled; NULL next_sync_at means "never synced by the scheduler yet".
+# scheduled; NULL next_sync_at means "never synced by the scheduler yet". Statement-import
+# routes have no schedule: a commit starts their sync (M1.2 §3.7).
 _DUE = text(
     "SELECT id, household_id FROM connection "
-    "WHERE status IN ('healthy', 'degraded', 'broken') "
+    "WHERE status IN ('healthy', 'degraded', 'broken') AND adapter <> 'file' "
     "AND (next_sync_at IS NULL OR next_sync_at <= :now) "
     "ORDER BY next_sync_at NULLS FIRST, id LIMIT :limit"
 )

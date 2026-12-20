@@ -23,7 +23,11 @@ from uuid import UUID
 
 from dollarguru.core.money import Money
 
-ENGINE_VERSION = "dedupe/1"
+ENGINE_VERSION = "dedupe/2"
+# Statement-import row ids (M1.2 §3.5) already count identical rows on one day, so two rows of
+# one import route with different ids are two real transactions (two $4.50 coffees), never a
+# duplicate of each other.
+FILE_ID_PREFIX = "file:"
 
 PENDING_MAX_DAYS = 7  # a card authorization usually posts within a few business days
 # A posted amount may differ from the authorization (tips, fuel pre-authorizations): within 20%
@@ -143,6 +147,14 @@ class SuspectedDuplicate:
     score: Decimal
 
 
+def _same_file_route(a: Candidate, b: Candidate) -> bool:
+    return (
+        a.external_id.startswith(FILE_ID_PREFIX)
+        and b.external_id.startswith(FILE_ID_PREFIX)
+        and a.identity.split("|", 1)[0] == b.identity.split("|", 1)[0]
+    )
+
+
 def suspected_duplicates(
     new: Candidate, existing: Sequence[Candidate], decided: frozenset[tuple[UUID, UUID]]
 ) -> list[SuspectedDuplicate]:
@@ -155,6 +167,8 @@ def suspected_duplicates(
     out: list[SuspectedDuplicate] = []
     for old in existing:
         if old.txn_id == new.txn_id or old.identity == new.identity:
+            continue
+        if _same_file_route(old, new):
             continue
         if old.account_id != new.account_id or old.amount != new.amount:
             continue

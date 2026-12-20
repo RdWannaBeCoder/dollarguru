@@ -21,6 +21,7 @@ admin), from the repo folder unless a step says otherwise. Only the one-time ste
 | I lost the recovery kit, or need to rotate keys | [recovery-kit.md](recovery-kit.md) | |
 | I want to use the web console | [console.md](console.md) | |
 | A bank connection says "needs attention", or I changed how an adapter reads data | [connections.md](connections.md) | 5 min |
+| I want to import a bank statement file, or track an account by hand | [imports.md](imports.md) | 5 min |
 
 ## The pieces, and where each one lives
 
