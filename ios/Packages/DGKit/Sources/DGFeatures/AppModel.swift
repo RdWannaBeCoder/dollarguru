@@ -27,6 +27,11 @@ public final class AppModel {
     public var showsPrivacyCover = false
     /// Accounts and the Connection Health Center (M1.1).
     public let connectivity: ConnectivityModel
+    /// Statement imports and manual balances (M1.2).
+    public let imports: ImportModel
+    /// The import sheet is up; `importAccount` pre-selects where the file goes.
+    public var showsImport = false
+    public var importAccount: UUID?
 
     private let session: SessionManager
     private let store: CacheStore
@@ -43,7 +48,7 @@ public final class AppModel {
 
     public init(
         session: SessionManager, store: CacheStore, sync: any SyncAPI, households: any HouseholdAPI,
-        connectivity: any ConnectivityAPI, gate: BiometricGate = .init()
+        connectivity: any ConnectivityAPI, imports: any ImportAPI, gate: BiometricGate = .init()
     ) {
         self.session = session
         self.store = store
@@ -51,7 +56,9 @@ public final class AppModel {
         self.households = households
         self.connectivity = ConnectivityModel(api: connectivity, store: store)
         self.gate = gate
+        self.imports = ImportModel(api: imports)
         self.connectivity.onSignedOut = { [weak self] in self?.phase = .signedOut }
+        self.imports.onSignedOut = { [weak self] in self?.phase = .signedOut }
     }
 
     public func start() async {
@@ -135,6 +142,8 @@ public final class AppModel {
         await session.signOut()
         try? store.wipe()
         connectivity.clear()
+        imports.clear()
+        showsImport = false
         home = .init(household: nil, usdCad: nil, accountCount: 0, lastSynced: nil)
         phase = .signedOut
     }
@@ -146,6 +155,27 @@ public final class AppModel {
     public func revoke(_ device: DeviceSummary) async {
         try? await session.revoke(deviceId: device.id)
         await loadDevices()
+    }
+
+    // MARK: statement import
+
+    /// Open the import sheet, optionally aimed at one account.
+    public func showImport(account: UUID? = nil) {
+        importAccount = account
+        showsImport = true
+    }
+
+    /// "Open in DollarGuru" from Files, Mail or a bank's app. The file waits for the sheet, which
+    /// opens once the app is unlocked (a shared file never shows behind the lock).
+    public func openShared(_ url: URL) {
+        do {
+            imports.sharedFile = try StatementFile.read(url, source: .shareSheet)
+        } catch StatementFile.ReadError.tooLarge {
+            imports.refuse(ImportMessages.text(for: "too_large") ?? "")
+        } catch {
+            imports.refuse(String(localized: "That file couldn't be opened."))
+        }
+        showImport()
     }
 
     // MARK: lifecycle

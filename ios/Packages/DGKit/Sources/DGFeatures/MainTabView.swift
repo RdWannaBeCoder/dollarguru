@@ -4,7 +4,7 @@ import SwiftUI
 
 /// PRD §6 navigation: Home, Money, Wealth, Goals, Guru. Settings opens from Home.
 struct MainTabView: View {
-    let model: AppModel
+    @Bindable var model: AppModel
 
     var body: some View {
         TabView {
@@ -44,6 +44,9 @@ struct MainTabView: View {
                     heading: "Guru arrives in Phase 3",
                     message: "Ask questions about your money and get answers grounded in your own numbers.")
             }
+        }
+        .sheet(isPresented: $model.showsImport) {
+            ImportSheet(model: model, account: model.importAccount)
         }
     }
 }

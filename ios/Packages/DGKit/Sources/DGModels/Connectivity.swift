@@ -102,6 +102,12 @@ public struct AccountDetail: Sendable, Codable, Hashable {
     }
 
     public var historyFrom: Date? { routes.compactMap(\.historyFrom).min() }
+
+    /// Manual and statement-imported accounts: the person keeps the balance current
+    /// ("Update balance", "Import a statement").
+    public var takesManualBalance: Bool {
+        account.status == .manual || (!routes.isEmpty && routes.allSatisfy { $0.adapter == "file" })
+    }
 }
 
 public struct BankTransaction: Sendable, Codable, Hashable, Identifiable {

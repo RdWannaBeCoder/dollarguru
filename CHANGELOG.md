@@ -15,6 +15,10 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - Console: **Imports** (with the column mapper and Claude consent), **Accounts** (manual forms), and import/Claude totals on **Ops › Sync**. Runbook `docs/runbooks/imports.md`.
 - Imported-only accounts go stale after 35 days instead of 72 hours.
 
+### Added — M1.2 File import, PR B: iOS
+- Import a statement from the Money tab, a connection's "Import a statement instead", an account's detail, or "Open in DollarGuru" from Files or Mail: upload, then the preview (accounts and where they go, statement checks, first rows, the date-format question, Claude consent for an unknown PDF), then Import. Settings › Statement imports lists past imports with Undo.
+- "Update balance" on manual and statement-imported accounts.
+
 ### Changed
 - `dedupe/2`: rows from one statement file route are never held as duplicates of each other.
 

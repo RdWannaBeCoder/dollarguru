@@ -54,6 +54,32 @@ targets:
       path: DollarGuru/Info.plist
       properties:
         DGServerURL: $(DG_SERVER_URL)
+        # "Open in DollarGuru" for statements (spec M1.2 §7). Files arrive as copies (not opened in
+        # place); the app reads them into memory and uploads them, and keeps nothing on disk.
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Bank statement
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.comma-separated-values-text
+              - com.adobe.pdf
+              - app.dollarguru.ofx
+              - app.dollarguru.qfx
+              - app.dollarguru.qif
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: app.dollarguru.ofx
+            UTTypeDescription: OFX bank statement
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: {public.filename-extension: [ofx]}
+          - UTTypeIdentifier: app.dollarguru.qfx
+            UTTypeDescription: Quicken bank statement
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: {public.filename-extension: [qfx]}
+          - UTTypeIdentifier: app.dollarguru.qif
+            UTTypeDescription: QIF bank statement
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: {public.filename-extension: [qif]}
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
           NSExceptionDomains:

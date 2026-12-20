@@ -38,6 +38,10 @@ public struct RootView: View {
         }
         .tint(DGColor.accent)
         .task { await model.start() }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            model.openShared(url)
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: model.didEnterBackground()
