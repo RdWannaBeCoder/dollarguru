@@ -44,6 +44,8 @@ enum RiveraConnectivity {
         account(12, "Home · Ottawa", "property", "860000.00", conn: nil),
     ]
 
+    // A fixture builder: one argument per column keeps the connection table readable.
+    // swiftlint:disable:next function_parameter_count
     static func connection(
         _ id: UUID, _ name: String, _ adapter: String, _ status: ConnectionStatus, accounts: [Int],
         risk: String = "0.00", lastSuccess: String, repair: RepairAction? = nil

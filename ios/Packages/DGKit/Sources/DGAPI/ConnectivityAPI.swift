@@ -134,24 +134,33 @@ public struct LiveConnectivityAPI: ConnectivityAPI {
 
     public func decideDuplicate(review: UUID, confirm: Bool, idempotencyKey: String) async throws {
         let path = Wire.pathId(review)
-        let headers = Operations.ConfirmDuplicate.Input.Headers(idempotencyKey: idempotencyKey)
         if confirm {
-            switch try await client.confirmDuplicate(path: .init(reviewId: path), headers: headers) {
-            case .ok: return
-            case .unauthorized: throw ConnectivityError.signedOut
-            case .forbidden: throw ConnectivityError.forbidden
-            case .notFound: throw ConnectivityError.notFound
-            default: throw ConnectivityError.server(status: 0)
-            }
+            let output = try await client.confirmDuplicate(
+                path: .init(reviewId: path), headers: .init(idempotencyKey: idempotencyKey))
+            if case .ok = output { return }
+            throw Self.reviewError(output)
         }
         let output = try await client.dismissDuplicate(
             path: .init(reviewId: path), headers: .init(idempotencyKey: idempotencyKey))
+        if case .ok = output { return }
+        throw Self.reviewError(output)
+    }
+
+    static func reviewError(_ output: Operations.ConfirmDuplicate.Output) -> ConnectivityError {
         switch output {
-        case .ok: return
-        case .unauthorized: throw ConnectivityError.signedOut
-        case .forbidden: throw ConnectivityError.forbidden
-        case .notFound: throw ConnectivityError.notFound
-        default: throw ConnectivityError.server(status: 0)
+        case .unauthorized: .signedOut
+        case .forbidden: .forbidden
+        case .notFound: .notFound
+        default: .server(status: 0)
+        }
+    }
+
+    static func reviewError(_ output: Operations.DismissDuplicate.Output) -> ConnectivityError {
+        switch output {
+        case .unauthorized: .signedOut
+        case .forbidden: .forbidden
+        case .notFound: .notFound
+        default: .server(status: 0)
         }
     }
 
