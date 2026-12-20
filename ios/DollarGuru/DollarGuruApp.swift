@@ -39,7 +39,10 @@ struct DollarGuruApp: App {
             model = AppModel(
                 session: session, store: store, sync: LiveSyncAPI(client: session.client),
                 households: LiveHouseholdAPI(client: session.client),
-                connectivity: LiveConnectivityAPI(client: session.client))
+                connectivity: LiveConnectivityAPI(client: session.client),
+                imports: LiveImportAPI(
+                    client: session.client,
+                    uploader: StatementUploader(environment: environment, tokens: session)))
         } catch {
             failure = "Could not open the local cache."
         }

@@ -22,6 +22,9 @@ struct SettingsView: View {
                         }
                     }
                 }
+                NavigationLink("Statement imports") {
+                    ImportsScreen(model: model)
+                }
             }
             Section {
                 ForEach(model.devices) { device in

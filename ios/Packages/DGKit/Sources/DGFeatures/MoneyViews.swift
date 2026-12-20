@@ -158,6 +158,9 @@ struct AccountDetailView: View {
     let hasMore: Bool
     var onDecide: (BankTransaction, Bool) -> Void = { _, _ in }
     var onLoadMore: () -> Void = {}
+    /// Set for manual and imported accounts, which have no live feed to update their balance.
+    var onUpdateBalance: (() -> Void)?
+    var onImport: (() -> Void)?
 
     var body: some View {
         List {
@@ -179,6 +182,14 @@ struct AccountDetailView: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
+                if onUpdateBalance != nil || onImport != nil {
+                    HStack {
+                        if let onUpdateBalance { Button("Update balance", action: onUpdateBalance) }
+                        if let onImport { Button("Import a statement", action: onImport) }
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.footnote)
+                }
             }
             Section("Transactions") {
                 if transactions.isEmpty {

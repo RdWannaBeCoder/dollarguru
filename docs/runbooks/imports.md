@@ -32,7 +32,10 @@ into the project thread.
 
 ## 2. Importing
 
-**App:** Money › ⋯ › Import a statement (or share a file to DollarGuru). **Console:** Imports ›
+**App:** Money › ⋯ › Import a statement, or share a file from Files or Mail and pick "Open in
+DollarGuru" (it waits until the app is unlocked). A file that needs its columns matched up says
+"Finish this import in the console"; every later file with that layout imports on the phone.
+Settings › Statement imports lists past imports (Undo, or Continue one left at the preview). **Console:** Imports ›
 Import a statement. Then on the preview:
 
 1. **Which way are the dates written?** Shown only when every date in the file fits two formats

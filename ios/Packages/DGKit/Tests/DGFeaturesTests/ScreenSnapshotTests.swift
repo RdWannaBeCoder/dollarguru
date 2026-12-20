@@ -116,6 +116,69 @@ struct ScreenSnapshotTests {
             named: "connection-degraded")
     }
 
+    // MARK: M1.2 statement import (Rivera, Northbank chequing, December 2026)
+
+    @Test func importPreview() {
+        let accounts = RiveraConnectivity.accounts
+        assertScreens(
+            NavigationStack { ImportPreviewView(preview: RiveraImports.ready, accounts: accounts) },
+            named: "import-ready")
+        assertScreens(
+            NavigationStack { ImportPreviewView(preview: RiveraImports.needsAccount, accounts: accounts) },
+            named: "import-choose-account")
+        assertScreens(
+            NavigationStack {
+                ImportPreviewView(
+                    preview: RiveraImports.checkFailed, accounts: accounts,
+                    message: ImportMessages.text(for: "checks_failed"))
+            },
+            named: "import-check-failed")
+    }
+
+    @Test func importQuestions() {
+        assertScreens(
+            NavigationStack { ImportPreviewView(preview: RiveraImports.unknownPdf, accounts: []) },
+            named: "import-claude-consent")
+        assertScreens(
+            NavigationStack { ImportPreviewView(preview: RiveraImports.dateFormat, accounts: []) },
+            named: "import-date-format")
+    }
+
+    @Test func importStatus() {
+        assertScreens(NavigationStack { ImportStatusView(step: .choosing) }, named: "import-choose")
+        assertScreens(NavigationStack { ImportStatusView(step: .reading) }, named: "import-reading")
+        assertScreens(
+            NavigationStack { ImportStatusView(step: .done(RiveraImports.batch(.committed))) }, named: "import-done")
+        assertScreens(
+            NavigationStack { ImportStatusView(step: .failed(ImportMessages.text(for: "duplicate_file") ?? "")) },
+            named: "import-failed")
+    }
+
+    @Test func importsList() {
+        assertScreens(NavigationStack { ImportsListView(imports: RiveraImports.history) }, named: "imports-list")
+    }
+
+    @Test func updateBalance() {
+        let loan = RiveraConnectivity.accounts[10]  // Car loan, a manual debt
+        assertScreens(
+            NavigationStack { UpdateBalanceView(account: loan, today: RiveraConnectivity.day("2026-12-20")) },
+            named: "update-balance")
+        let detail = AccountDetail(account: loan, routes: [], findings: [])
+        assertScreens(
+            NavigationStack {
+                AccountDetailView(
+                    detail: detail, transactions: [], hasMore: false, onUpdateBalance: {}, onImport: {})
+            },
+            named: "account-detail-manual")
+    }
+
+    @Test func importAccountsMatchTheirCurrencyOnly() {
+        #expect(RiveraImports.ready.canCommit)
+        #expect(!RiveraImports.needsAccount.canCommit)
+        #expect(RiveraImports.checkFailed.checksFailed)
+        #expect(ImportPreviewView.period(RiveraImports.batch(.ready)) == "Dec 1, 2026 – Dec 31, 2026")
+    }
+
     @Test func accountGroupsFollowKindOrder() {
         let titles = AccountsListView.groups(RiveraConnectivity.accounts).map(\.title)
         #expect(
