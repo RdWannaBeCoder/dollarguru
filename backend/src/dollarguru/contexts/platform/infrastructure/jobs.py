@@ -69,6 +69,8 @@ class WorkerResources:
     clock: Clock
     # M0.6: pings the outside "stack is up" check when the API and database are healthy.
     heartbeat: Callable[[], Awaitable[None]] | None = None
+    # M1.1: dg_compact, for the /v1/sync log compaction (None: the task is a no-op).
+    compact_sessions: SessionFactory | None = None
 
 
 _resources: WorkerResources | None = None
