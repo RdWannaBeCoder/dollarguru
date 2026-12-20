@@ -28,7 +28,8 @@ resolve_images
 GOOD="$NEW_IMAGE"; GOOD_OPS="$NEW_OPS_IMAGE"; unset BUILD
 
 step "vault init"
-IMAGE="$GOOD" OPS_IMAGE="$GOOD_OPS" "$S/secrets.sh" init | grep -q "recovery kit"
+init_out="$(IMAGE="$GOOD" OPS_IMAGE="$GOOD_OPS" "$S/secrets.sh" init)"
+grep -q "recovery kit" <<<"$init_out"
 IMAGE="$GOOD" OPS_IMAGE="$GOOD_OPS" "$S/secrets.sh" check
 
 step "first deploy"
