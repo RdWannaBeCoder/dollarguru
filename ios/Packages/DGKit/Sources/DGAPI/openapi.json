@@ -3,7 +3,7 @@
   "info": {
     "title": "DollarGuru API",
     "description": "Personal finance intelligence for Canadian households. Read-only: DollarGuru never moves money. Errors are `{code, message}`; money is a decimal string.",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/v1/auth/challenge": {
@@ -1437,6 +1437,1721 @@
         }
       }
     },
+    "/v1/accounts": {
+      "get": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "List Accounts",
+        "description": "Every account of the household with its latest balance and FR-009 status.",
+        "operationId": "listAccounts",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account_id}": {
+      "get": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Get Account",
+        "description": "One account with its routes (FR-323), earliest history (FR-004) and open findings.",
+        "operationId": "getAccount",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Update Account",
+        "description": "Edit nickname, type or subtype (FR-002), or hide the account (history is kept).",
+        "operationId": "updateAccount",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account_id}/transactions": {
+      "get": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "List Transactions",
+        "description": "Newest first; pending rows first and flagged; possible duplicates tagged (FR-007).",
+        "operationId": "listAccountTransactions",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 80,
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "include_superseded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Superseded"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TxnPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/connections": {
+      "get": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "List Connections",
+        "description": "The Health Center (FR-320): status per connection and the balance that may be stale.",
+        "operationId": "listConnections",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthCenterOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}": {
+      "get": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Get Connection",
+        "description": "One connection with its last 20 runs, institution notices and link suggestions.",
+        "operationId": "getConnection",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionDetailOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/connections/refresh": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Refresh Connections",
+        "description": "App open: queue every connection not synced in the last hour (never 429).",
+        "operationId": "refreshConnections",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshAllOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/refresh": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Refresh Connection",
+        "description": "Manual refresh (FR-008); at most one per adapter minimum interval (default 15 min).",
+        "operationId": "refreshConnection",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refreshed too recently",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/repair": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Repair Connection",
+        "description": "FR-321: what fixes it. `retry` queues a run now; `relink` carries the link parameters\nonce an aggregator is wired (M1.3).",
+        "operationId": "repairConnection",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepairResultOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/disconnect": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Disconnect Connection",
+        "description": "Stop syncing: accounts keep their history (NFR-035); the credential is deleted.",
+        "operationId": "disconnectConnection",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisconnectOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/duplicates/{review_id}/confirm": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Confirm Duplicate",
+        "description": "FR-007: it is a duplicate; the newer row is superseded (nothing is deleted).",
+        "operationId": "confirmDuplicate",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Review Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/duplicates/{review_id}/dismiss": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Dismiss Duplicate",
+        "description": "FR-007: not a duplicate; the row counts again and the pair is never asked again.",
+        "operationId": "dismissDuplicate",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Review Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/link-suggestions/{suggestion_id}/accept": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Accept Link Suggestion",
+        "description": "FR-323: same account; the route moves onto it and is re-projected.",
+        "operationId": "acceptLinkSuggestion",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/link-suggestions/{suggestion_id}/dismiss": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Dismiss Link Suggestion",
+        "description": "FR-323: different accounts; both stay.",
+        "operationId": "dismissLinkSuggestion",
+        "parameters": [
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Suggestion Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/findings/{finding_id}/fix": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Fix Finding",
+        "description": "FR-325: apply the check's fix (inverted signs: flip and re-project). 409 if none.",
+        "operationId": "fixFinding",
+        "parameters": [
+          {
+            "name": "finding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Finding Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/findings/{finding_id}/dismiss": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Dismiss Finding",
+        "description": "FR-325: the data is right as it is.",
+        "operationId": "dismissFinding",
+        "parameters": [
+          {
+            "name": "finding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Finding Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
     "/v1/console/apple/start": {
       "get": {
         "tags": [
@@ -2338,7 +4053,7 @@
           "sync"
         ],
         "summary": "Sync",
-        "description": "Changes for the current household and shared reference data since `since`.\n\nWithout `since`, a full snapshot (paged). Keep calling with the returned cursor while\n`has_more` is true; store the cursor only together with the page it came with.",
+        "description": "Changes for the current household and shared reference data since `since`.\n\nWithout `since`, a full snapshot (paged). Keep calling with the returned cursor while\n`has_more` is true; store the cursor only together with the page it came with. A cursor\nbelongs to the schema it was issued for: asking for another schema answers 410.",
         "operationId": "sync",
         "parameters": [
           {
@@ -2365,6 +4080,20 @@
               "default": 500,
               "title": "Limit"
             }
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2,
+              "minimum": 1,
+              "description": "The sync schema this client decodes; entities added later are left out. 1 = M0.7 (default), 2 = M1.1 (connections, transactions, balances).",
+              "default": 1,
+              "title": "Schema"
+            },
+            "description": "The sync schema this client decodes; entities added later are left out. 1 = M0.7 (default), 2 = M1.1 (connections, transactions, balances)."
           }
         ],
         "responses": {
@@ -2501,6 +4230,243 @@
   },
   "components": {
     "schemas": {
+      "AccountDetail": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountOut"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/AccountRoute"
+            },
+            "type": "array",
+            "title": "Routes"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account",
+          "routes",
+          "findings"
+        ],
+        "title": "AccountDetail"
+      },
+      "AccountList": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountOut"
+            },
+            "type": "array",
+            "title": "Accounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "accounts"
+        ],
+        "title": "AccountList"
+      },
+      "AccountOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Nickname"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "subtype": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Subtype"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "asset",
+              "liability"
+            ],
+            "title": "Side"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "registered_plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Registered Plan"
+          },
+          "institution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Institution Id"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "available": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "balance_as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Balance As Of"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "syncing",
+              "synced",
+              "needs_attention",
+              "disconnected",
+              "manual"
+            ],
+            "title": "Status"
+          },
+          "hidden": {
+            "type": "boolean",
+            "title": "Hidden"
+          },
+          "connection_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Connection Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "nickname",
+          "kind",
+          "subtype",
+          "side",
+          "currency",
+          "registered_plan",
+          "institution_id",
+          "balance",
+          "available",
+          "balance_as_of",
+          "stale",
+          "status",
+          "hidden",
+          "connection_ids"
+        ],
+        "title": "AccountOut"
+      },
+      "AccountRoute": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "adapter": {
+            "type": "string",
+            "title": "Adapter"
+          },
+          "history_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "title": "History From"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id",
+          "adapter",
+          "history_from"
+        ],
+        "title": "AccountRoute"
+      },
+      "AccountUpdate": {
+        "properties": {
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 80,
+            "title": "Nickname"
+          },
+          "clear_nickname": {
+            "type": "boolean",
+            "title": "Clear Nickname",
+            "default": false
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Kind"
+          },
+          "subtype": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "title": "Subtype"
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "title": "Hidden"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AccountUpdate"
+      },
       "AppleSignInRequest": {
         "properties": {
           "identity_token": {
@@ -2637,6 +4603,154 @@
           "expires_at"
         ],
         "title": "ChallengeResponse"
+      },
+      "ConnectionDetailOut": {
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionOut"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeOut"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
+          "link_suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionOut"
+            },
+            "type": "array",
+            "title": "Link Suggestions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection",
+          "runs",
+          "notices",
+          "link_suggestions"
+        ],
+        "title": "ConnectionDetailOut"
+      },
+      "ConnectionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "institution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Institution Id"
+          },
+          "institution_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Institution Name"
+          },
+          "adapter": {
+            "type": "string",
+            "title": "Adapter"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Display Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "degraded",
+              "needs_reauth",
+              "broken",
+              "disabled"
+            ],
+            "title": "Status"
+          },
+          "status_since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Status Since"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Error Code"
+          },
+          "last_success_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Last Success At"
+          },
+          "next_sync_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Next Sync At"
+          },
+          "syncing": {
+            "type": "boolean",
+            "title": "Syncing"
+          },
+          "account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Account Ids"
+          },
+          "balance_at_risk": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "repair": {
+            "$ref": "#/components/schemas/RepairOut"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "institution_id",
+          "institution_name",
+          "adapter",
+          "display_name",
+          "status",
+          "status_since",
+          "error_code",
+          "last_success_at",
+          "next_sync_at",
+          "syncing",
+          "account_ids",
+          "balance_at_risk",
+          "repair"
+        ],
+        "title": "ConnectionOut"
       },
       "ConsentCreate": {
         "properties": {
@@ -2885,6 +4999,94 @@
         ],
         "title": "DeviceOut"
       },
+      "DisconnectOut": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "unlinked_accounts": {
+            "type": "integer",
+            "title": "Unlinked Accounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id",
+          "unlinked_accounts"
+        ],
+        "title": "DisconnectOut"
+      },
+      "DuplicateOut": {
+        "properties": {
+          "review_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Review Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "review_id",
+          "status"
+        ],
+        "title": "DuplicateOut"
+      },
+      "FindingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "check": {
+            "type": "string",
+            "title": "Check"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "fixable": {
+            "type": "boolean",
+            "title": "Fixable"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "check",
+          "detail",
+          "status",
+          "fixable",
+          "first_seen_at"
+        ],
+        "title": "FindingOut"
+      },
       "FxRateOut": {
         "properties": {
           "base": {
@@ -2957,6 +5159,67 @@
           "status"
         ],
         "title": "Health"
+      },
+      "HealthCenterOut": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionOut"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "needs_attention": {
+            "type": "integer",
+            "title": "Needs Attention"
+          },
+          "balance_at_risk": {
+            "$ref": "#/components/schemas/MoneyOut",
+            "description": "In CAD; FX at the dated Bank of Canada rate"
+          },
+          "at_risk_account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "At Risk Account Ids"
+          },
+          "rate_dates": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Rate Dates"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "inputs_hash": {
+            "type": "string",
+            "title": "Inputs Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connections",
+          "needs_attention",
+          "balance_at_risk",
+          "at_risk_account_ids",
+          "rate_dates",
+          "as_of",
+          "engine_version",
+          "inputs_hash"
+        ],
+        "title": "HealthCenterOut"
       },
       "HouseholdCreate": {
         "properties": {
@@ -3182,6 +5445,77 @@
         ],
         "title": "MembershipOut"
       },
+      "MoneyOut": {
+        "properties": {
+          "amount": {
+            "type": "string",
+            "title": "Amount",
+            "description": "Decimal string in major units, e.g. \"-3120.00\""
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "MoneyOut"
+      },
+      "NoticeOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "institution_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Institution Id"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Ends At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "institution_id",
+          "severity",
+          "title",
+          "body",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "NoticeOut"
+      },
       "PasskeyOut": {
         "properties": {
           "id": {
@@ -3359,6 +5693,27 @@
         ],
         "title": "Problem"
       },
+      "QueuedOut": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "queued": {
+            "type": "boolean",
+            "title": "Queued",
+            "description": "False when a run was already waiting"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id",
+          "queued"
+        ],
+        "title": "QueuedOut"
+      },
       "Readiness": {
         "properties": {
           "status": {
@@ -3376,6 +5731,23 @@
           "schema_revision"
         ],
         "title": "Readiness"
+      },
+      "RefreshAllOut": {
+        "properties": {
+          "queued": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedOut"
+            },
+            "type": "array",
+            "title": "Queued"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "queued"
+        ],
+        "title": "RefreshAllOut"
       },
       "RefreshRequest": {
         "properties": {
@@ -3423,6 +5795,148 @@
         ],
         "title": "Relationship"
       },
+      "RepairOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "retry",
+              "relink",
+              "import_fallback",
+              "contact_institution"
+            ],
+            "title": "Kind"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "reason",
+          "params"
+        ],
+        "title": "RepairOut"
+      },
+      "RepairResultOut": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RepairOut"
+          },
+          "queued": {
+            "type": "boolean",
+            "title": "Queued"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "queued"
+        ],
+        "title": "RepairResultOut"
+      },
+      "ReviewOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "txn_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Txn Id"
+          },
+          "duplicate_of_txn_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Duplicate Of Txn Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "txn_id",
+          "duplicate_of_txn_id",
+          "status"
+        ],
+        "title": "ReviewOut"
+      },
+      "RunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Outcome"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Error Code"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "trigger",
+          "started_at",
+          "finished_at",
+          "outcome",
+          "error_code",
+          "counts"
+        ],
+        "title": "RunOut"
+      },
       "SelectHouseholdRequest": {
         "properties": {
           "household_id": {
@@ -3437,6 +5951,44 @@
           "household_id"
         ],
         "title": "SelectHouseholdRequest"
+      },
+      "SuggestionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "new_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "New Account Id"
+          },
+          "candidate_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Candidate Account Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "connection_id",
+          "new_account_id",
+          "candidate_account_id",
+          "status"
+        ],
+        "title": "SuggestionOut"
       },
       "SyncAccount": {
         "properties": {
@@ -3565,6 +6117,55 @@
         ],
         "title": "SyncAccountOwnership"
       },
+      "SyncBalanceObservation": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "current": {
+            "$ref": "#/components/schemas/SyncMoney"
+          },
+          "available": {
+            "$ref": "#/components/schemas/SyncMoney"
+          },
+          "limit": {
+            "$ref": "#/components/schemas/SyncMoney"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "certainty": {
+            "type": "string",
+            "title": "Certainty"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "as_of",
+          "current",
+          "available",
+          "limit",
+          "source",
+          "certainty"
+        ],
+        "title": "SyncBalanceObservation"
+      },
       "SyncCategory": {
         "properties": {
           "id": {
@@ -3643,6 +6244,14 @@
             "title": "Institution",
             "default": []
           },
+          "institution_notice": {
+            "items": {
+              "$ref": "#/components/schemas/SyncInstitutionNotice"
+            },
+            "type": "array",
+            "title": "Institution Notice",
+            "default": []
+          },
           "category": {
             "items": {
               "$ref": "#/components/schemas/SyncCategory"
@@ -3706,12 +6315,165 @@
             "type": "array",
             "title": "Consent",
             "default": []
+          },
+          "connection": {
+            "items": {
+              "$ref": "#/components/schemas/SyncConnection"
+            },
+            "type": "array",
+            "title": "Connection",
+            "default": []
+          },
+          "provider_account_link": {
+            "items": {
+              "$ref": "#/components/schemas/SyncProviderAccountLink"
+            },
+            "type": "array",
+            "title": "Provider Account Link",
+            "default": []
+          },
+          "sync_run": {
+            "items": {
+              "$ref": "#/components/schemas/SyncSyncRun"
+            },
+            "type": "array",
+            "title": "Sync Run",
+            "default": []
+          },
+          "txn": {
+            "items": {
+              "$ref": "#/components/schemas/SyncTxn"
+            },
+            "type": "array",
+            "title": "Txn",
+            "default": []
+          },
+          "balance_observation": {
+            "items": {
+              "$ref": "#/components/schemas/SyncBalanceObservation"
+            },
+            "type": "array",
+            "title": "Balance Observation",
+            "default": []
+          },
+          "txn_duplicate_review": {
+            "items": {
+              "$ref": "#/components/schemas/SyncTxnDuplicateReview"
+            },
+            "type": "array",
+            "title": "Txn Duplicate Review",
+            "default": []
+          },
+          "data_quality_finding": {
+            "items": {
+              "$ref": "#/components/schemas/SyncDataQualityFinding"
+            },
+            "type": "array",
+            "title": "Data Quality Finding",
+            "default": []
+          },
+          "link_suggestion": {
+            "items": {
+              "$ref": "#/components/schemas/SyncLinkSuggestion"
+            },
+            "type": "array",
+            "title": "Link Suggestion",
+            "default": []
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "SyncChanges",
         "description": "Current rows that changed, by entity, parents before children. Apply as upserts."
+      },
+      "SyncConnection": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "institution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Institution Id"
+          },
+          "person_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "adapter": {
+            "type": "string",
+            "title": "Adapter"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Display Name"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "status_since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Status Since"
+          },
+          "last_success_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Last Success At"
+          },
+          "last_error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Last Error Code"
+          },
+          "next_sync_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Next Sync At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "institution_id",
+          "person_id",
+          "adapter",
+          "display_name",
+          "status",
+          "status_since",
+          "last_success_at",
+          "last_error_code",
+          "next_sync_at",
+          "created_at"
+        ],
+        "title": "SyncConnection"
       },
       "SyncConsent": {
         "properties": {
@@ -3786,6 +6548,69 @@
           "minor_units"
         ],
         "title": "SyncCurrency"
+      },
+      "SyncDataQualityFinding": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "check": {
+            "type": "string",
+            "title": "Check"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "fixable": {
+            "type": "boolean",
+            "title": "Fixable"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen At"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Resolved At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "check",
+          "detail",
+          "status",
+          "fixable",
+          "first_seen_at",
+          "last_seen_at",
+          "resolved_at"
+        ],
+        "title": "SyncDataQualityFinding"
       },
       "SyncDeletes": {
         "properties": {
@@ -3867,6 +6692,78 @@
             },
             "type": "array",
             "title": "Consent",
+            "default": []
+          },
+          "institution_notice": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Institution Notice",
+            "default": []
+          },
+          "connection": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Connection",
+            "default": []
+          },
+          "provider_account_link": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Provider Account Link",
+            "default": []
+          },
+          "sync_run": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Sync Run",
+            "default": []
+          },
+          "txn": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Txn",
+            "default": []
+          },
+          "balance_observation": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Balance Observation",
+            "default": []
+          },
+          "txn_duplicate_review": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Txn Duplicate Review",
+            "default": []
+          },
+          "data_quality_finding": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Data Quality Finding",
+            "default": []
+          },
+          "link_suggestion": {
+            "items": {
+              "$ref": "#/components/schemas/SyncKey"
+            },
+            "type": "array",
+            "title": "Link Suggestion",
             "default": []
           }
         },
@@ -4008,6 +6905,57 @@
         ],
         "title": "SyncInstitution"
       },
+      "SyncInstitutionNotice": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "institution_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Institution Id"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Ends At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "institution_id",
+          "severity",
+          "title",
+          "body",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "SyncInstitutionNotice"
+      },
       "SyncKey": {
         "properties": {
           "id": {
@@ -4079,12 +7027,75 @@
               "null"
             ],
             "title": "Source"
+          },
+          "connection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Connection Id"
+          },
+          "external_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "External Account Id"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "SyncKey",
         "description": "The key of a deleted row: only the entity's key columns are set (as strings)."
+      },
+      "SyncLinkSuggestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "external_account_id": {
+            "type": "string",
+            "title": "External Account Id"
+          },
+          "new_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "New Account Id"
+          },
+          "candidate_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Candidate Account Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "connection_id",
+          "external_account_id",
+          "new_account_id",
+          "candidate_account_id",
+          "status",
+          "created_at"
+        ],
+        "title": "SyncLinkSuggestion"
       },
       "SyncMembership": {
         "properties": {
@@ -4117,6 +7128,26 @@
           "created_at"
         ],
         "title": "SyncMembership"
+      },
+      "SyncMoney": {
+        "properties": {
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "SyncMoney",
+        "description": "Money as a decimal string in major units, never a JSON number (docs/02 §5)."
       },
       "SyncPerson": {
         "properties": {
@@ -4166,6 +7197,77 @@
         ],
         "title": "SyncPerson"
       },
+      "SyncProviderAccountLink": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "external_account_id": {
+            "type": "string",
+            "title": "External Account Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "mask": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Mask"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Name"
+          },
+          "history_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "title": "History From"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen At"
+          },
+          "unlinked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Unlinked At"
+          },
+          "invert_amounts": {
+            "type": "boolean",
+            "title": "Invert Amounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id",
+          "external_account_id",
+          "account_id",
+          "mask",
+          "name",
+          "history_from",
+          "first_seen_at",
+          "unlinked_at",
+          "invert_amounts"
+        ],
+        "title": "SyncProviderAccountLink"
+      },
       "SyncResponse": {
         "properties": {
           "cursor": {
@@ -4197,6 +7299,235 @@
           "deletes"
         ],
         "title": "SyncResponse"
+      },
+      "SyncSyncRun": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Outcome"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Error Code"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "connection_id",
+          "trigger",
+          "started_at",
+          "finished_at",
+          "outcome",
+          "error_code",
+          "counts"
+        ],
+        "title": "SyncSyncRun"
+      },
+      "SyncTxn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "connection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Connection Id"
+          },
+          "posted_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "title": "Posted On"
+          },
+          "authorized_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Authorized At"
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/SyncMoney"
+          },
+          "original_amount": {
+            "$ref": "#/components/schemas/SyncMoney"
+          },
+          "fx_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Fx Rate"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "description_raw": {
+            "type": "string",
+            "title": "Description Raw"
+          },
+          "merchant_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Merchant Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "certainty": {
+            "type": "string",
+            "title": "Certainty"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "superseded_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Superseded By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "connection_id",
+          "posted_on",
+          "authorized_at",
+          "pending",
+          "amount",
+          "original_amount",
+          "fx_rate",
+          "description",
+          "description_raw",
+          "merchant_id",
+          "kind",
+          "source",
+          "certainty",
+          "observed_at",
+          "superseded_by"
+        ],
+        "title": "SyncTxn"
+      },
+      "SyncTxnDuplicateReview": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "txn_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Txn Id"
+          },
+          "duplicate_of_txn_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Duplicate Of Txn Id"
+          },
+          "score": {
+            "type": "string",
+            "title": "Score"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Decided At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "txn_id",
+          "duplicate_of_txn_id",
+          "score",
+          "status",
+          "decided_at"
+        ],
+        "title": "SyncTxnDuplicateReview"
       },
       "TokenResponse": {
         "properties": {
@@ -4245,6 +7576,113 @@
           "refresh_expires_at"
         ],
         "title": "TokenResponse"
+      },
+      "TxnOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "posted_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "title": "Posted On"
+          },
+          "authorized_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "title": "Authorized At"
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "certainty": {
+            "type": "string",
+            "title": "Certainty"
+          },
+          "superseded_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "title": "Superseded By"
+          },
+          "duplicate": {
+            "$ref": "#/components/schemas/DuplicateOut"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "posted_on",
+          "authorized_at",
+          "pending",
+          "amount",
+          "description",
+          "kind",
+          "source",
+          "certainty",
+          "superseded_by",
+          "duplicate"
+        ],
+        "title": "TxnOut"
+      },
+      "TxnPage": {
+        "properties": {
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TxnOut"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Next Cursor",
+            "description": "Pass as `before` for the next (older) page"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "transactions",
+          "next_cursor"
+        ],
+        "title": "TxnPage"
       },
       "UserOut": {
         "properties": {

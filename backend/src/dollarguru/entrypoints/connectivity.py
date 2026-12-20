@@ -43,20 +43,33 @@ RIVERA = REPO / "seed" / "rivera_household.yaml"
 DEV_ENVS = frozenset({"dev", "test"})
 
 
-@dataclass(frozen=True, slots=True)
 class _SqlTx:
-    store: SqlConnectivityStore
-    ledger: SqlLedgerStore
-    keys: HouseholdKeys
-    fx: SqlFxReadStore
-    audit: SqlAuditStore
-    jobs: SqlConnectivityJobs
+    """The stores of one household transaction."""
+
+    def __init__(self, session: AsyncSession, ws: SqlWorkspace) -> None:
+        self._session = session
+        self._ws = ws
+        self.store = SqlConnectivityStore(session)
+        self.ledger = SqlLedgerStore(session)
+        self.fx = SqlFxReadStore(session)
+        self.audit = SqlAuditStore(session)
+        self.jobs = SqlConnectivityJobs(session, SqlJobQueue(session))
+
+    @property
+    def keys(self) -> HouseholdKeys:
+        return self._ws.keys_for(self._session)
 
 
 @dataclass(slots=True)
 class SqlWorkspace:
+    """Household transactions for the connectivity services.
+
+    The worker holds the key-encryption key (it decrypts raw records and credentials). The API
+    process gets `kek=None`: it never decrypts anything, so a compromised API holds no key.
+    """
+
     sessions: SessionFactory  # dg_app
-    kek: Kek
+    kek: Kek | None
     adapters: Mapping[str, SourceAdapter]
     clock: Clock = field(default_factory=SystemClock)
     ids: Ids = field(default_factory=SystemIdGenerator)
@@ -67,23 +80,45 @@ class SqlWorkspace:
             self.cache = KeyCache(self.clock)
 
     def keys_for(self, session: AsyncSession) -> HouseholdKeys:
-        assert self.cache is not None  # noqa: S101 - set in __post_init__
+        if self.kek is None or self.cache is None:
+            raise SecretError("this process holds no key-encryption key")
         return HouseholdKeys(SqlDataKeyStore(session), self.kek, self.cache)
 
     @asynccontextmanager
     async def tx(self, household_id: UUID) -> AsyncIterator[_SqlTx]:
         async with household_scope(self.sessions, HouseholdId(household_id)) as session:
-            yield _SqlTx(
-                SqlConnectivityStore(session),
-                SqlLedgerStore(session),
-                self.keys_for(session),
-                SqlFxReadStore(session),
-                SqlAuditStore(session),
-                SqlConnectivityJobs(session, SqlJobQueue(session)),
-            )
+            yield _SqlTx(session, self)
 
     def adapter(self, kind: str) -> SourceAdapter | None:
         return self.adapters.get(kind)
+
+    def on(self, session: AsyncSession, household_id: UUID) -> BoundWorkspace:
+        """The same services inside a request's own transaction (idempotency, one commit)."""
+        return BoundWorkspace(self, session, household_id)
+
+
+@dataclass(slots=True)
+class BoundWorkspace:
+    parent: SqlWorkspace
+    session: AsyncSession
+    household_id: UUID
+
+    @property
+    def clock(self) -> Clock:
+        return self.parent.clock
+
+    @property
+    def ids(self) -> Ids:
+        return self.parent.ids
+
+    @asynccontextmanager
+    async def tx(self, household_id: UUID) -> AsyncIterator[_SqlTx]:
+        if household_id != self.household_id:
+            raise PermissionError("a bound workspace serves its own household only")
+        yield _SqlTx(self.session, self.parent)
+
+    def adapter(self, kind: str) -> SourceAdapter | None:
+        return self.parent.adapter(kind)
 
 
 def load_kek(env: Mapping[str, str] | None = None) -> Kek:

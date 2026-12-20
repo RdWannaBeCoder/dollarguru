@@ -13,7 +13,10 @@ import binascii
 import json
 from dataclasses import dataclass
 
-# Bumped whenever a synced row shape changes incompatibly; clients holding an older cursor resync.
+# The newest schema. A client asks for the schema it understands (`?schema=`, default 1, the
+# M0.7 shape) and gets only that schema's entities, so an installed app build never receives a
+# key its generated decoder rejects. A cursor is bound to its schema: asking for another one
+# means a resync (410).
 SYNC_SCHEMA = 2  # 2: M1.1 adds connections, links, sync runs, txns, balances, reviews
 
 # The synced entities in snapshot order (parents before children, so a client applying a page
@@ -40,6 +43,29 @@ ENTITIES: tuple[str, ...] = (
     "data_quality_finding",
     "link_suggestion",
 )
+
+# Schema 1 (M0.7): what TestFlight builds 0.1.0 (1) and (2) decode.
+SCHEMA_1_ENTITIES: tuple[str, ...] = (
+    "currency",
+    "institution",
+    "category",
+    "fx_rate",
+    "household",
+    "person",
+    "membership",
+    "account",
+    "account_ownership",
+    "consent",
+)
+SCHEMA_ENTITIES: dict[int, tuple[str, ...]] = {1: SCHEMA_1_ENTITIES, 2: ENTITIES}
+
+
+def entities_for(schema: int) -> tuple[str, ...]:
+    try:
+        return SCHEMA_ENTITIES[schema]
+    except KeyError:
+        raise SyncCursorError(f"unknown sync schema {schema}") from None
+
 
 MAX_LIMIT = 1000
 DEFAULT_LIMIT = 500
@@ -109,13 +135,15 @@ class SyncCursor:
         return SyncCursor(epoch, schema, xid, full)
 
 
-def check_continuable(cursor: SyncCursor, epoch: str, xmax: int, horizon: int = 0) -> None:
+def check_continuable(
+    cursor: SyncCursor, epoch: str, xmax: int, horizon: int = 0, schema: int = SYNC_SCHEMA
+) -> None:
     """Refuse a cursor from another epoch or schema, one ahead of every transaction this server
     has started (only possible after a restore that kept the epoch row), or one older than the
     compaction horizon (its log rows are gone, M1.1)."""
     if (
         cursor.epoch != epoch
-        or cursor.schema != SYNC_SCHEMA
+        or cursor.schema != schema
         or cursor.xid > xmax
         or cursor.xid < horizon
     ):

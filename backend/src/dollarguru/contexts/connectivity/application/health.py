@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from dollarguru.contexts.connectivity.application.ports import (
@@ -53,6 +53,10 @@ class NotFoundError(ConnectivityError):
 
 
 class ConflictError(ConnectivityError):
+    pass
+
+
+class InvalidInputError(ConnectivityError):
     pass
 
 
@@ -281,6 +285,39 @@ async def connection_detail(
         notices = await tx.store.notices([inst] if inst else [], ws.clock.now())
         suggestions = await tx.store.suggestions(connection_id)
     return ConnectionDetail(view, tuple(runs), tuple(notices), tuple(suggestions))
+
+
+async def transactions(
+    ws: Workspace,
+    household_id: UUID,
+    account_id: UUID,
+    *,
+    before: tuple[date | None, UUID] | None,
+    limit: int,
+    include_superseded: bool,
+) -> list[ledger.TxnRow]:
+    async with ws.tx(household_id) as tx:
+        if not await tx.ledger.accounts(account_id):
+            raise NotFoundError("no such account")
+        return await tx.ledger.transactions(account_id, before, limit, include_superseded)
+
+
+async def patch_account(
+    ws: Workspace, household_id: UUID, account_id: UUID, patch: ledger.AccountPatch, *, actor: str
+) -> AccountView:
+    """FR-002: nickname, type and subtype are editable; `hidden` hides without deleting."""
+    async with ws.tx(household_id) as tx:
+        try:
+            await ledger.update_account(tx.ledger, account_id, patch)
+        except ledger.NotFoundError as exc:
+            raise NotFoundError(str(exc)) from None
+        except ledger.InvalidInputError as exc:
+            raise InvalidInputError(str(exc)) from None
+        await _audit(tx, actor, "account.update", "account", account_id)
+    views = [
+        v for v in await accounts_overview(ws, household_id) if v.account.account_id == account_id
+    ]
+    return views[0]
 
 
 # ------------------------------------------------------------------------------------ actions

@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +24,7 @@ from dollarguru.contexts.platform.domain.sync import (
     SyncCursor,
     SyncCursorError,
     SyncResetRequiredError,
+    entities_for,
 )
 from dollarguru.contexts.platform.infrastructure.sync_store import SqlSyncStore
 from dollarguru.db.web import household_session
@@ -323,6 +325,7 @@ class SyncResponse(_Row):
 @router.get(
     "/sync",
     operation_id="sync",
+    response_model=SyncResponse,
     responses={
         400: {"model": Problem, "description": "The cursor was not issued by this server"},
         409: {
@@ -341,11 +344,21 @@ async def sync(
     session: Session,
     since: Annotated[str | None, Query(max_length=MAX_CURSOR_LENGTH)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-) -> SyncResponse:
+    schema: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=SYNC_SCHEMA,
+            description="The sync schema this client decodes; entities added later are "
+            "left out. 1 = M0.7 (default), 2 = M1.1 (connections, transactions, balances).",
+        ),
+    ] = 1,
+) -> JSONResponse:
     """Changes for the current household and shared reference data since `since`.
 
     Without `since`, a full snapshot (paged). Keep calling with the returned cursor while
-    `has_more` is true; store the cursor only together with the page it came with."""
+    `has_more` is true; store the cursor only together with the page it came with. A cursor
+    belongs to the schema it was issued for: asking for another schema answers 410."""
     try:
         cursor = SyncCursor.decode(since) if since is not None else None
     except SyncCursorError as exc:
@@ -353,16 +366,24 @@ async def sync(
             status.HTTP_400_BAD_REQUEST, {"code": "bad_cursor", "message": "unknown cursor"}
         ) from exc
     try:
-        page = await sync_page(SqlSyncStore(session), cursor, limit)
+        page = await sync_page(SqlSyncStore(session), cursor, limit, schema)
     except SyncResetRequiredError as exc:
         raise HTTPException(
             status.HTTP_410_GONE,
             {"code": "sync_reset_required", "message": "drop the cache and sync from scratch"},
         ) from exc
-    return SyncResponse(
+    body = SyncResponse(
         cursor=page.cursor,
         has_more=page.has_more,
-        schema_version=SYNC_SCHEMA,
+        schema_version=schema,
         changes=SyncChanges.model_validate(page.changes),
         deletes=SyncDeletes.model_validate(page.deletes),
     )
+    # Only the requested schema's entity keys: an older app's decoder rejects unknown keys.
+    keep = set(entities_for(schema))
+    later = {"changes": _later(SyncChanges, keep), "deletes": _later(SyncDeletes, keep)}
+    return JSONResponse(body.model_dump(mode="json", exclude=later))
+
+
+def _later(model: type[BaseModel], keep: set[str]) -> set[str]:
+    return {name for name in model.model_fields if name not in keep}

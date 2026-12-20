@@ -8,7 +8,8 @@ its seeded rows, so its fixture sync is a second route for the same transactions
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -18,6 +19,7 @@ import psycopg
 import pytest
 import yaml
 from alembic import command
+from fastapi.testclient import TestClient
 
 from dollarguru.contexts.connectivity.application import health, sync
 from dollarguru.contexts.connectivity.infrastructure.credentials import NoCredentials
@@ -28,10 +30,14 @@ from dollarguru.contexts.connectivity.infrastructure.fixture_adapter import (
 from dollarguru.contexts.connectivity.infrastructure.scheduler import due_connections
 from dollarguru.contexts.platform.application.keys import Kek
 from dollarguru.contexts.platform.infrastructure.sync_compaction import compact
+from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.core.secrets import SecretValue
 from dollarguru.db.engine import make_engine, make_session_factory
 from dollarguru.db.session import system_scope
+from dollarguru.db.settings import DatabaseSettings
+from dollarguru.db.web import Principal, current_principal
 from dollarguru.engines.connection_health import ConnStatus, ErrorCode
+from dollarguru.entrypoints.api import create_app
 from dollarguru.entrypoints.connectivity import (
     RIVERA,
     SqlWorkspace,
@@ -407,7 +413,13 @@ async def test_scheduler_sees_due_connections_only(env: Env) -> None:
 
 @pytest.mark.anyio
 async def test_compaction_moves_the_horizon(env: Env) -> None:
-    engine = make_engine(env.urls.compact, pool_size=1)
+    with api(env, env.hh.b, user_id("alex_user", "b")) as c:
+        before = c.get("/v1/sync", params={"limit": 1000, "schema": 2}).json()
+    with psycopg.connect(env.urls.admin) as conn:  # a change after that cursor...
+        conn.execute(
+            "UPDATE account SET nickname = 'Compacted' WHERE id = %s", (acct_id("nb_hisa", "b"),)
+        )
+    engine = make_engine(env.urls.compact, pool_size=1)  # ...whose log row is compacted away
     try:
         async with system_scope(make_session_factory(engine)) as session:
             done = await compact(session, datetime.now(UTC) + timedelta(days=31))
@@ -418,6 +430,13 @@ async def test_compaction_moves_the_horizon(env: Env) -> None:
     assert left == 0
     [(horizon,)] = q(env, "SELECT compacted_below::text FROM sync_epoch")
     assert int(horizon) == done.horizon > 0
+    with api(env, env.hh.b, user_id("alex_user", "b")) as c:
+        # A cursor from before the horizon can't be continued: its log rows are gone.
+        stale = c.get("/v1/sync", params={"since": before["cursor"], "schema": 2})
+        assert stale.status_code == 410
+        fresh = c.get("/v1/sync", params={"schema": 2, "limit": 1000})
+        assert fresh.status_code == 200
+        assert fresh.json()["changes"]["txn"]
 
 
 def test_adapter_registry_refuses_overrides_outside_dev() -> None:
@@ -428,3 +447,120 @@ def test_adapter_registry_refuses_overrides_outside_dev() -> None:
     assert set(dev) == {"fixture", "plaid"}
     with pytest.raises(RuntimeError, match="only ':fixture'"):
         build_adapters({"DG_ENV": "dev", "DG_ADAPTER_OVERRIDES": "plaid:real"})
+
+
+# ------------------------------------------------------------------------------------ the API
+
+
+def user_id(key: str, variant: str | None = None) -> uuid.UUID:
+    return uuid.uuid5(_ns(variant), f"user:{key}")
+
+
+@contextmanager
+def api(
+    env: Env, household: uuid.UUID, user: uuid.UUID, role: str = "owner"
+) -> Iterator[TestClient]:
+    app = create_app(DatabaseSettings(app_url=env.urls.app))
+    app.dependency_overrides[current_principal] = lambda: Principal(
+        UserId(user), HouseholdId(household), role=role
+    )
+    with TestClient(app) as client:
+        app.state.connectivity = SqlWorkspace(
+            app.state.session_factory, None, build_adapters({"DG_ENV": "test"}), clock=Clock(AS_OF)
+        )
+        yield client
+
+
+def test_api_health_center_and_accounts(env: Env) -> None:
+    with api(env, env.hh.b, user_id("alex_user", "b")) as c:
+        r = c.get("/v1/connections")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["needs_attention"] == 2
+        assert body["balance_at_risk"] == {"amount": "11520.00", "currency": "CAD"}
+        lake = next(
+            x for x in body["connections"] if x["id"] == str(conn_id("conn_lakeshore", "b"))
+        )
+        assert lake["status"] == "needs_reauth"
+        assert lake["repair"]["kind"] in {"relink", "retry"}
+        r = c.get("/v1/accounts")
+        assert r.status_code == 200
+        accounts = {a["id"]: a for a in r.json()["accounts"]}
+        card = accounts[str(acct_id("maplecard_visa", "b"))]
+        assert card["balance"] == {"amount": "-3120.00", "currency": "CAD"}
+        assert (card["side"], card["status"]) == ("liability", "needs_attention")
+        detail = c.get(f"/v1/accounts/{acct_id('nb_chequing', 'b')}")
+        assert detail.status_code == 200
+        assert detail.json()["routes"][0]["adapter"] == "flinks"
+        assert c.get(f"/v1/accounts/{acct_id('nb_chequing')}").status_code == 404  # household A's
+        conn = c.get(f"/v1/connections/{conn_id('conn_lakeshore', 'b')}")
+        assert conn.status_code == 200
+        assert c.get(f"/v1/connections/{NB}").status_code == 404
+
+
+def test_api_transactions_page_without_overlap(env: Env) -> None:
+    account = acct_id("nb_chequing", "b")
+    with api(env, env.hh.b, user_id("alex_user", "b")) as c:
+        seen: list[str] = []
+        cursor = None
+        while True:
+            params: dict[str, object] = {"limit": 7}
+            if cursor:
+                params["before"] = cursor
+            r = c.get(f"/v1/accounts/{account}/transactions", params=params)
+            assert r.status_code == 200, r.text
+            page = r.json()
+            seen += [t["id"] for t in page["transactions"]]
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+        [(total,)] = q(
+            env,
+            "SELECT count(*) FROM txn WHERE account_id = %s AND superseded_by IS NULL",
+            (account,),
+        )
+        assert len(seen) == len(set(seen)) == total
+        assert (
+            c.get(f"/v1/accounts/{account}/transactions", params={"before": "x"}).status_code == 422
+        )
+
+
+def test_api_writes_are_idempotent_role_checked_and_rate_limited(env: Env) -> None:
+    cedar_b = conn_id("conn_cedar", "b")
+    with psycopg.connect(env.urls.admin) as conn:  # populate_extras' run is dated "now"
+        conn.execute(
+            "UPDATE sync_run SET started_at = %s WHERE connection_id = %s",
+            (AS_OF - timedelta(days=1), cedar_b),
+        )
+    with api(env, env.hh.b, user_id("sam_user", "b"), role="viewer") as c:
+        r = c.post(f"/v1/connections/{cedar_b}/refresh")
+        assert r.status_code == 403
+        assert r.json()["code"] == "permission_denied"
+    with api(env, env.hh.b, user_id("alex_user", "b")) as c:
+        key = {"Idempotency-Key": "refresh-cedar-0001"}
+        first = c.post(f"/v1/connections/{cedar_b}/refresh", headers=key)
+        assert first.status_code == 202, first.text
+        assert first.json() == {"connection_id": str(cedar_b), "queued": True}
+        replay = c.post(f"/v1/connections/{cedar_b}/refresh", headers=key)
+        assert (replay.status_code, replay.json()) == (202, first.json())
+        with psycopg.connect(env.urls.admin) as conn:
+            conn.execute(
+                "INSERT INTO sync_run (id, household_id, connection_id, started_at, trigger) "
+                "VALUES (%s, %s, %s, %s, 'manual')",
+                (uuid.uuid4(), env.hh.b, cedar_b, AS_OF - timedelta(minutes=5)),
+            )
+        limited = c.post(f"/v1/connections/{cedar_b}/refresh")
+        assert limited.status_code == 429
+        assert limited.json()["code"] == "refresh_too_soon"
+        assert 0 < int(limited.headers["Retry-After"]) <= 600
+        r = c.patch(f"/v1/accounts/{acct_id('nb_hisa', 'b')}", json={"nickname": "Rainy day"})
+        assert r.status_code == 200, r.text
+        assert r.json()["nickname"] == "Rainy day"
+        bad = c.patch(f"/v1/accounts/{acct_id('nb_hisa', 'b')}", json={"kind": "spaceship"})
+        assert bad.status_code == 422
+        audit = q(
+            env,
+            "SELECT action FROM audit_log WHERE household_id = %s AND action LIKE %s",
+            (env.hh.b, "connection.%"),
+        )
+        assert ("connection.refresh",) in audit
