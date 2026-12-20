@@ -70,7 +70,7 @@ def unwrap_key(
     nonce, body = wrapped[:NONCE_BYTES], wrapped[NONCE_BYTES:]
     try:
         dek = AESGCM(kek).decrypt(nonce, body, _wrap_aad(household_id, purpose, version))
-    except (InvalidTag, ValueError):
+    except InvalidTag, ValueError:
         raise CryptoError("data key does not unwrap") from None
     _check_key(dek)
     return dek
@@ -89,7 +89,7 @@ def open_sealed(key: bytes, sealed: bytes, aad: bytes) -> bytes:
     nonce, body = sealed[1 : 1 + NONCE_BYTES], sealed[1 + NONCE_BYTES :]
     try:
         return ChaCha20Poly1305(key).decrypt(nonce, body, aad)
-    except (InvalidTag, ValueError):
+    except InvalidTag, ValueError:
         raise CryptoError("value does not decrypt") from None
 
 

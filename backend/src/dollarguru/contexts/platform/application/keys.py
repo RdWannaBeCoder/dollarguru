@@ -113,7 +113,7 @@ class Kek:
 def _decode(value: str, name: str) -> bytes:
     try:
         return base64.b64decode(value.strip(), validate=True)
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         raise SecretError(f"{name} is not base64") from None
 
 
@@ -167,8 +167,8 @@ class HouseholdKeys:
         if stored is None:
             stored = await self._create(purpose, 1)
         key = await self._unwrap(stored)
-        hash_key = key if stored.version == HASH_KEY_VERSION else await self.key(
-            purpose, HASH_KEY_VERSION
+        hash_key = (
+            key if stored.version == HASH_KEY_VERSION else await self.key(purpose, HASH_KEY_VERSION)
         )
         return HouseholdCipher(stored.version, key, hash_key)
 
@@ -227,5 +227,3 @@ class HouseholdKeys:
         )
         self._cache.put(stored.household_id, stored.purpose, stored.version, dek)
         return dek
-
-
