@@ -46,7 +46,8 @@ jobs:
       - name: Select Xcode
         id: xcode
         run: |
-          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          # `|| true`: the job shell has pipefail, and `ls` fails when no Xcode 27 exists.
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)
           if [ -n "$xcode" ]; then
             echo "snapshots=yes" >> "$GITHUB_OUTPUT"
           else
