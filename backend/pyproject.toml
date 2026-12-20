@@ -22,7 +22,6 @@ dependencies = [
     "pyrage>=1.4,<2",
     "croniter>=6,<8",
     "uvicorn>=0.38,<1",
-    "ofxtools>=1.2,<2",
     "pdfplumber>=0.11.11,<0.12",
     "anthropic>=2.23,<3",
 ]
