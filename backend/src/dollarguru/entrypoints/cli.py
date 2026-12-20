@@ -3,6 +3,7 @@
 python -m dollarguru.entrypoints.cli dev-token --user alex_user [--key-out path.pem]
 python -m dollarguru.entrypoints.cli operator grant|revoke --user <uuid> [--note "..."]
 python -m dollarguru.entrypoints.cli operator list
+python -m dollarguru.entrypoints.cli dev-sync
 
 `operator` (M0.8) runs as the owner role (DG_DATABASE_URL_OWNER): it is the only way to make
 someone a console operator, so no web route can (docs/specs/M0.8.md §3.2).
@@ -10,6 +11,10 @@ someone a console operator, so no web route can (docs/specs/M0.8.md §3.2).
 `dev-token` signs a seeded Rivera user in without Apple, on a fresh software device key, and prints
 the token pair as JSON. It refuses unless DG_ENV=dev and the Rivera household is loaded, and the
 API refuses software keys outside dev (docs/specs/M0.4.md §3.1).
+
+`dev-sync` (M1.1, spec Q8) syncs every aggregator connection of the Rivera household once through
+the `fixture` adapter, so `make dev` exercises the real pipeline: raw records, projection, dedupe,
+balances and data quality. It refuses unless DG_ENV=dev, and needs DG_KEK_V1_FILE.
 """
 
 from __future__ import annotations
@@ -22,17 +27,24 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from dollarguru.contexts.connectivity.application import sync
+from dollarguru.contexts.connectivity.infrastructure.credentials import NoCredentials
+from dollarguru.contexts.connectivity.infrastructure.fixture_adapter import (
+    FixtureAdapter,
+    rivera_routes,
+)
 from dollarguru.contexts.identity.application.sign_in import dev_sign_in
 from dollarguru.contexts.identity.domain.errors import IdentityError
 from dollarguru.contexts.identity.infrastructure import operators
 from dollarguru.core.clock import SystemClock
 from dollarguru.db.engine import make_engine, make_session_factory
 from dollarguru.db.settings import DatabaseSettings
+from dollarguru.entrypoints.connectivity import SqlWorkspace, load_kek, rivera_data
 from dollarguru.entrypoints.http.wiring import (
     IdentitySetup,
     build_identity,
@@ -135,6 +147,38 @@ async def _operator(action: str, user: UUID | None, note: str | None) -> str:
         await engine.dispose()
 
 
+DEV_SYNC_ADAPTERS = ("plaid", "flinks")
+
+
+async def _dev_sync() -> list[dict[str, object]]:
+    if os.environ.get("DG_ENV") != "dev":
+        raise SystemExit("dev-sync runs only with DG_ENV=dev")
+    data = rivera_data()
+    base = UUID(str(data["meta"]["id_namespace"]))
+    household = uuid5(base, f"household:{data['household']['key']}")
+    targets = [
+        (str(c["key"]), uuid5(base, f"connection:{c['key']}"))
+        for c in data["connections"]
+        if c["adapter"] in DEV_SYNC_ADAPTERS
+    ]
+    fixture = FixtureAdapter(data, rivera_routes(data, variants=(None,)))
+    db = DatabaseSettings.from_env()
+    engine = make_engine(db.app_url, pool_size=2)
+    ws = SqlWorkspace(
+        make_session_factory(engine),
+        load_kek(),
+        dict.fromkeys(DEV_SYNC_ADAPTERS, fixture),
+    )
+    out: list[dict[str, object]] = []
+    try:
+        for key, connection in targets:
+            r = await sync.run_sync(ws, NoCredentials(), household, connection, "manual")
+            out.append({"connection": key, "outcome": r.outcome, "reason": r.reason, **r.counts})
+    finally:
+        await engine.dispose()
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dollarguru")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -145,7 +189,11 @@ def main(argv: list[str] | None = None) -> int:
     op.add_argument("action", choices=["grant", "revoke", "list"])
     op.add_argument("--user", type=UUID, help="the app_user id")
     op.add_argument("--note", help="why (kept with the grant)")
+    sub.add_parser("dev-sync", help="dev only: sync Rivera's connections from the fixture adapter")
     args = parser.parse_args(argv)
+    if args.command == "dev-sync":
+        sys.stdout.write(json.dumps(asyncio.run(_dev_sync()), indent=2) + "\n")
+        return 0
     if args.command == "operator":
         sys.stdout.write(asyncio.run(_operator(args.action, args.user, args.note)) + "\n")
         return 0

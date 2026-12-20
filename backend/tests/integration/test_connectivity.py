@@ -7,6 +7,7 @@ its seeded rows, so its fixture sync is a second route for the same transactions
 
 from __future__ import annotations
 
+import sys
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
@@ -564,3 +565,34 @@ def test_api_writes_are_idempotent_role_checked_and_rate_limited(env: Env) -> No
             (env.hh.b, "connection.%"),
         )
         assert ("connection.refresh",) in audit
+
+
+@pytest.mark.anyio
+async def test_dev_seed_with_linked_via_adapter_syncs_back_to_the_seed(rig: Rig) -> None:
+    """Q8: `make dev` loads Rivera with --linked-via-adapter and then `cli dev-sync`; the
+    synced household has every seeded transaction and the seed's net worth."""
+    rivera = sys.modules["check_rivera"]
+    fx = rivera.Fixture(DATA, "dev")
+    fx.via_adapter = True
+    rivera.load_postgres(fx, rig.env.urls.owner, include_platform=False)
+    hh = uuid.UUID(fx.uid("household", DATA["household"]["key"]))
+    synced = [c["key"] for c in DATA["connections"] if c["adapter"] in rivera.ADAPTER_SYNCED]
+    fed = fx.adapter_fed()
+    assert fed
+    assert q(rig.env, "SELECT count(*) FROM txn WHERE household_id = %s", (hh,))[0][0] == sum(
+        t["acct"] not in fed for t in DATA["transactions"]
+    )
+    for key in synced:
+        rig.fixture.route(conn_id(key, "dev"), key)
+        out = await sync.run_sync(rig.ws, CREDS, hh, conn_id(key, "dev"), "manual")
+        assert out.outcome == "success", (key, out)
+    assert q(rig.env, "SELECT count(*) FROM txn WHERE household_id = %s", (hh,))[0][0] == len(
+        DATA["transactions"]
+    )
+    net_worth = q(
+        rig.env,
+        "SELECT sum(current_minor) FROM (SELECT DISTINCT ON (account_id) current_minor"
+        " FROM balance_observation WHERE household_id = %s ORDER BY account_id, as_of DESC) b",
+        (hh,),
+    )[0][0]
+    assert Decimal(net_worth) / 100 == fx.net_worth()

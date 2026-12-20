@@ -61,6 +61,9 @@ def pct(n: Decimal, d: Decimal, places: str = "1") -> str:
     return str((n / d * 100).quantize(Decimal(places), ROUND_HALF_UP))
 
 
+ADAPTER_SYNCED = frozenset({"plaid", "flinks"})
+
+
 class Fixture:
     def __init__(self, data: dict, variant: str | None = None):
         self.d = data
@@ -82,6 +85,16 @@ class Fixture:
         self.merchants = {m["key"]: m for m in data["platform"]["merchants"]}
         self.persons = {p["key"]: p for p in data["persons"]}
         self.lp = data["later_phase"]
+        # --linked-via-adapter (make dev, M1.1 Q8): aggregator-linked accounts get their
+        # transactions and balances from the fixture adapter's sync instead of this loader.
+        self.via_adapter = False
+
+    def adapter_fed(self) -> set[str]:
+        """Account keys whose ledger rows a sync will supply (empty unless via_adapter)."""
+        if not self.via_adapter:
+            return set()
+        conns = {c["key"] for c in self.d["connections"] if c["adapter"] in ADAPTER_SYNCED}
+        return {k for k, a in self.accounts.items() if a.get("link", {}).get("connection") in conns}
 
     def uid(self, section: str, key: str) -> str:
         return str(uuid.uuid5(self.ns, f"{section}:{key}"))
@@ -714,6 +727,7 @@ def platform_sql(fx: Fixture, ins, out: list[str], cat_ids: dict[str, str]) -> N
 
 def load_household(fx: Fixture, ins, out: list[str], hh: str, cat_ids: dict[str, str]) -> None:
     d, U = fx.d, fx.uid
+    fed = fx.adapter_fed()
     suffix = f":{fx.variant}" if fx.variant else ""
     h = d["household"]
     ins(
@@ -820,7 +834,7 @@ def load_household(fx: Fixture, ins, out: list[str], hh: str, cat_ids: dict[str,
                 },
             )
         cert = "user_asserted" if a["balance_src"] == "manual" else "reported"
-        for when, v in a["balances"].items():
+        for when, v in ({} if a["key"] in fed else a["balances"]).items():
             ts = _as_dt(when).isoformat() + "+00:00"
             ins(
                 "balance_observation",
@@ -837,6 +851,8 @@ def load_household(fx: Fixture, ins, out: list[str], hh: str, cat_ids: dict[str,
             )
     props = {p["key"]: U("property", p["key"]) for p in fx.lp["properties"]}
     for t in fx.txns.values():
+        if t["acct"] in fed:
+            continue
         tid = U("txn", t["key"])
         src = t.get("src", fx.accounts[t["acct"]]["balance_src"])
         ins(
@@ -884,6 +900,8 @@ def load_household(fx: Fixture, ins, out: list[str], hh: str, cat_ids: dict[str,
                 },
             )
     for link in d["transfer_links"]:
+        if {fx.txns[link["out"]]["acct"], fx.txns[link["in"]]["acct"]} & fed:
+            continue  # the transfer engine (M1.8) links the synced legs again
         ins(
             "transfer_link",
             {
@@ -953,7 +971,9 @@ def load_postgres(
     )
     want = minor(str(fx.net_worth()))
     print(f"postgres: loaded {counts}; net worth in SQL = {nw} minor units")
-    if int(nw) != want:
+    if fx.via_adapter:
+        print("postgres: linked accounts wait for `cli dev-sync`; net worth check skipped")
+    elif int(nw) != want:
         fx.err(f"postgres net worth {nw} != {want}")
 
 
@@ -972,11 +992,17 @@ def main() -> int:
         "--skip-if-loaded", action="store_true", help="do nothing if the household exists"
     )
     ap.add_argument(
+        "--linked-via-adapter",
+        action="store_true",
+        help="leave Plaid/Flinks-linked transactions and balances to the fixture adapter's sync",
+    )
+    ap.add_argument(
         "-v", "--verbose", action="store_true", help="print every arithmetic expectation"
     )
     args = ap.parse_args()
 
     fx = Fixture(yaml.safe_load(FIXTURE.read_text()), args.variant)
+    fx.via_adapter = args.linked_via_adapter
     structural(fx, parse_enums(SCHEMA.read_text()))
     lines = check_expectations(fx)
     if args.verbose:

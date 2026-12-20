@@ -82,7 +82,10 @@ dev: dev-secrets ## Compose up (dev profile), migrate, load reference data and r
 	DG_DEV_PG_PORT=$(DG_DEV_PG_PORT) $(COMPOSE) up -d --wait
 	DG_DATABASE_URL_OWNER="$(call dev_url,dg_owner)" $(UV) alembic -c backend/alembic.ini upgrade head
 	DG_DATABASE_URL_OWNER="$(call dev_url,dg_owner)" $(MAKE) --no-print-directory refdata
-	$(UV) python seed/tools/check_rivera.py --dsn "$(call dev_url,dg_owner)" --skip-if-loaded
+	$(UV) python seed/tools/check_rivera.py --dsn "$(call dev_url,dg_owner)" --skip-if-loaded \
+		--linked-via-adapter
+	DG_ENV=dev DG_KEK_V1_FILE=$(SECRETS)/kek_v1 DG_DATABASE_URL="$(call dev_url,dg_app)" \
+		$(UV) python -m dollarguru.entrypoints.cli dev-sync >/dev/null
 	@$(MAKE) --no-print-directory dev-env
 
 dev-env: ## Print the dev database URLs (export them for the API and worker)
@@ -99,6 +102,7 @@ dev-env: ## Print the dev database URLs (export them for the API and worker)
 	@echo "DG_DATABASE_URL_SCHED=$(call dev_url,dg_sched)"
 	@echo "DG_DATABASE_URL_COMPACT=$(call dev_url,dg_compact)"
 	@echo "DG_KEK_V1_FILE=$(SECRETS)/kek_v1"
+	@echo "DG_ADAPTER_OVERRIDES=plaid:fixture,flinks:fixture"
 
 dev-down: ## Stop the dev database (keeps the volume)
 	$(COMPOSE) down
