@@ -199,3 +199,10 @@ GRANT SELECT, INSERT ON intake_key TO dg_app;
 GRANT UPDATE (voided_at) ON balance_observation TO dg_app;
 -- The scheduler skips statement-import routes (they sync on commit).
 GRANT SELECT (adapter) ON connection TO dg_sched;
+
+-- dg_ops (console operator pages): statement-import and Claude-reading counts and spend this
+-- month, as totals only. Column grants leave out household_id and everything about the file.
+GRANT SELECT (status, format, error_code, created_at) ON import_batch TO dg_ops;
+CREATE POLICY ops_read ON import_batch FOR SELECT TO dg_ops USING (true);
+GRANT SELECT (model, input_tokens, output_tokens, cost_micros, created_at) ON llm_usage TO dg_ops;
+CREATE POLICY ops_read ON llm_usage FOR SELECT TO dg_ops USING (true);

@@ -89,7 +89,12 @@ def test_backup_role_reads_every_household_with_row_security_off(
     # pg_dump turns row_security off and errors if a policy would hide rows.
     with psycopg.connect(urls.backup) as conn:
         conn.execute("SET row_security = off")
-        n = one(conn, "SELECT count(DISTINCT household_id) FROM txn")
+        # Other tests may add households to this shared database; both Riveras must be seen.
+        n = one(
+            conn,
+            "SELECT count(DISTINCT household_id) FROM txn WHERE household_id IN (%s, %s)",
+            (households.a, households.b),
+        )
     assert n == 2
     with pytest.raises(errors.InsufficientPrivilege), psycopg.connect(urls.owner) as conn:
         conn.execute("SET row_security = off")

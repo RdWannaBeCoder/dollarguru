@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Import{% endblock %}
+{% block main %}
+{% set b = d.batch %}
+<div id="import" {% if working %}hx-get="/console/imports/{{ b.id }}" hx-trigger="every 2s" hx-select="#import" hx-swap="outerHTML"{% endif %}>
+<p><a href="/console/imports">All imports</a></p>
+<h1>{{ b.format|upper }} statement <span class="pill {% if b.status == 'committed' %}ok{% elif b.status == 'failed' %}fail{% else %}warn{% endif %}">{{ b.status|replace("_", " ") }}</span></h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if working %}<p class="muted">Reading the file. This page updates by itself.</p>{% endif %}
+{% if b.error_code %}<p class="error">{{ b.error_code|replace("_", " ") }}</p>{% endif %}
+{% if d.review_required %}<p class="card check warn">Claude read this statement ({{ d.extractor }}). Check every row against your statement before you commit: these rows are stored as estimates.</p>{% endif %}
+{% for w in d.warnings %}<p class="muted small">{% if w == "provisional_profile" %}This bank's layout was built from a description, not from your own files yet: check the rows.{% else %}{{ w }}{% endif %}</p>{% endfor %}
+<p class="muted">{% if b.period_from %}{{ b.period_from }} to {{ b.period_to }} · {% endif %}{{ d.rows_total }} rows{% if b.parser %} · {{ b.parser }}{% endif %}</p>
+
+{% if can_manage and b.needs == "unknown_pdf" %}
+<section class="card">
+  <h3>No template knows this PDF</h3>
+  {% if claude_enabled %}
+  <p>You can send this one file to Claude ({{ claude_model }}, by Anthropic) to read. Anthropic does not train on it. Every row it reads is shown here for you to check before anything is saved. The household's monthly limit is US${{ claude_cap }}.</p>
+  <form method="post" action="/console/imports/{{ b.id }}/claude" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Send this file to Claude</button></form>
+  {% else %}<p>Reading statements with Claude is turned off on this server. Export a CSV or OFX from your bank instead.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if can_manage and d.date_format_choices %}
+<form method="post" action="/console/imports/{{ b.id }}/answer" class="card form">
+  <h3>Which way are the dates written?</h3>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% for f in d.date_format_choices %}<label><input type="radio" name="date_format" value="{{ f }}" required> {{ f }}</label>{% endfor %}
+  <button type="submit">Read again</button>
+</form>
+{% endif %}
+
+{% if can_manage and d.mapping_needed %}
+{% set m = d.mapping_needed %}
+<form method="post" action="/console/imports/{{ b.id }}/answer" class="card form" id="form-mapping">
+  <h3>Map the columns</h3>
+  <p class="muted small">This layout is new. Say which column holds what; you can save the mapping for this layout.</p>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <table>
+    {% if m.header %}<thead><tr>{% for h in m.header %}<th>{{ loop.index0 }}: {{ h }}</th>{% endfor %}</tr></thead>{% endif %}
+    <tbody>{% for r in m.sample %}<tr>{% for c in r %}<td class="mono">{{ c }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+  {% macro colselect(name, label, required=False) %}
+  <div class="field"><label for="map-{{ name }}">{{ label }}</label>
+    <select id="map-{{ name }}" name="map_{{ name }}" {% if required %}required{% endif %}>
+      <option value="">{% if required %}Choose{% else %}None{% endif %}</option>
+      {% for i in range(m.columns) %}<option value="{{ i }}">{{ i }}{% if m.header %}: {{ m.header[i] }}{% endif %}</option>{% endfor %}
+    </select></div>
+  {% endmacro %}
+  <div class="grid">
+    {{ colselect("date", "Date", True) }}
+    {{ colselect("description", "Description", True) }}
+    {{ colselect("description2", "More description") }}
+    {{ colselect("amount", "Amount (signed)") }}
+    {{ colselect("debit", "Or: money out") }}
+    {{ colselect("credit", "And: money in") }}
+    {{ colselect("balance", "Running balance") }}
+    <div class="field"><label for="map-currency">Currency</label><input id="map-currency" name="map_currency" value="CAD" maxlength="3"></div>
+  </div>
+  <label><input type="checkbox" name="map_negate"> Money out is written as positive (most credit cards)</label>
+  <label><input type="checkbox" name="save_mapping" checked> Remember this mapping for this layout</label>
+  <button type="submit">Read with this mapping</button>
+</form>
+{% endif %}
+
+{% if d.accounts %}
+<form method="post" action="/console/imports/{{ b.id }}/answer" class="card form" id="form-targets">
+  <h3>Accounts in this file</h3>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <table>
+    <thead><tr><th>In the file</th><th>Opening</th><th>Closing</th><th>Checks</th><th>Goes to</th></tr></thead>
+    <tbody>
+    {% for a in d.accounts %}
+      <tr>
+        <td>{{ a.name or (a.kind or "Account")|replace("_", " ")|capitalize }}{% if a.mask %} ····{{ a.mask }}{% endif %} <small class="muted">{{ a.currency }}</small></td>
+        <td>{% if a.opening %}{{ a.opening.amount }}{% endif %}</td>
+        <td>{% if a.closing %}{{ a.closing.amount }}{% if a.closing_on %} <small>on {{ a.closing_on }}</small>{% endif %}{% endif %}</td>
+        <td>{% if a.checks_ok is none %}<span class="muted">n/a</span>{% elif a.checks_ok %}<span class="pill ok">pass</span>{% else %}<span class="pill fail">fail</span>{% for name, c in a.checks.items() if c.verdict == "fail" %} <small>{{ name|replace("_", " ") }}{% if c.difference %} off by {{ c.difference.amount }}{% endif %}</small>{% endfor %}{% endif %}</td>
+        <td>{% if can_manage and b.status in ("needs_input", "ready") %}
+          <select name="target:{{ a.key }}" aria-label="Target account">
+            <option value="" {% if not a.target %}selected{% endif %}>Choose</option>
+            {% for v, label in targets[a.key] %}<option value="{{ v }}" {% if v == a.target %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        {% else %}{{ a.target or "" }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if can_manage and b.status in ("needs_input", "ready") %}<button type="submit" class="secondary">Save choices</button>{% endif %}
+</form>
+{% endif %}
+
+{% if can_manage %}
+<section class="card">
+  {% if b.status == "ready" %}
+  <form method="post" action="/console/imports/{{ b.id }}/commit" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    {% if b.checks_ok == false %}<label><input type="checkbox" name="force" required> A check failed: commit anyway</label>{% endif %}
+    <button type="submit">Commit {{ d.rows_total }} rows</button>
+  </form>
+  {% endif %}
+  {% if b.status in ("parsing", "needs_input", "ready", "extracting", "failed") %}
+  <form method="post" action="/console/imports/{{ b.id }}/discard" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="secondary">Discard</button></form>
+  {% endif %}
+  {% if b.status == "committed" %}
+  <form method="post" action="/console/imports/{{ b.id }}/undo" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="danger">Undo this import</button></form>
+  {% endif %}
+  {% if b.document_id %}
+  <form method="post" action="/console/documents/{{ b.document_id }}/delete" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="link">Delete the stored file</button></form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if d.rows %}
+<section class="card">
+  <h3>Rows</h3>
+  <table>
+    <thead><tr><th>#</th><th>Date</th><th>Description</th><th>Amount</th><th>Balance</th>{% if d.review_required %}<th>Confidence</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in d.rows %}
+      <tr{% if r.flagged or r.in_text_layer == false %} class="check fail"{% endif %}>
+        <td>{{ r.index + 1 }}</td><td>{{ r.posted_on }}</td><td>{{ r.description }}</td>
+        <td class="mono">{{ r.amount.amount }}</td><td class="mono">{% if r.balance_after %}{{ r.balance_after.amount }}{% endif %}</td>
+        {% if d.review_required %}<td>{{ r.confidence or "" }}{% if r.in_text_layer == false %} <small class="error">not printed in the PDF</small>{% endif %}</td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pages > 1 %}<p>{% if page > 0 %}<a href="?page={{ page - 1 }}">Previous</a>{% endif %} Page {{ page + 1 }} of {{ pages }} {% if page + 1 < pages %}<a href="?page={{ page + 1 }}">Next</a>{% endif %}</p>{% endif %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

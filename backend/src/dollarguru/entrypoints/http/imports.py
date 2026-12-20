@@ -297,7 +297,7 @@ async def _write(
     )
 
 
-def _claude_limits() -> imports.ClaudeLimits:
+def claude_limits() -> imports.ClaudeLimits:
     # The API never holds the Anthropic key; the worker reports a missing key on the batch.
     enabled = os.environ.get("DG_LLM_EXTRACTION", "on") != "off"
     return imports.ClaudeLimits(enabled, llm_settings())
@@ -315,7 +315,7 @@ def _checks(raw: Mapping[str, Any]) -> dict[str, CheckOut]:
     return out
 
 
-def _detail(p: imports.Preview, offset: int, limit: int) -> ImportDetailOut:
+def detail_out(p: imports.Preview, offset: int, limit: int) -> ImportDetailOut:
     st = p.statement
     targets = p.batch.options.get("targets") or {}
     accounts: list[ImportAccountOut] = []
@@ -457,7 +457,7 @@ async def get_import(
         p = await imports.preview(bound, bound.household_id, import_id)
     except imports.ImportFlowError as exc:
         raise _http(exc) from None
-    return _detail(p, offset, limit)
+    return detail_out(p, offset, limit)
 
 
 @router.patch(
@@ -595,7 +595,7 @@ async def extract_with_claude(
 
     async def handler() -> ImportOut:
         batch = await imports.request_claude(
-            bound, bound.household_id, import_id, actor=_actor(principal), tools=_claude_limits()
+            bound, bound.household_id, import_id, actor=_actor(principal), tools=claude_limits()
         )
         return ImportOut.of(batch)
 

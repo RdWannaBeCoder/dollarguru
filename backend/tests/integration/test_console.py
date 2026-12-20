@@ -3,9 +3,12 @@ role with its passkey step-up, the ops pages and job Retry/Cancel (docs/specs/M0
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -378,6 +381,17 @@ class TestConnectivityPages:
         r = w.client.get("/console/ops/sync")
         assert r.status_code == 200, r.text
         assert "connectivity:sync_connection" in r.text
+        assert "Statement imports this month" in r.text
+        assert "Claude statement reading this month" in r.text
+        # The operator role sees totals, never which household or which file.
+        with psycopg.connect(w.urls.ops) as conn:
+            for sql in (
+                "SELECT household_id FROM import_batch",
+                "SELECT document_id FROM llm_usage",
+            ):
+                with pytest.raises(errors.InsufficientPrivilege):
+                    conn.execute(sql)
+                conn.rollback()
         page = w.client.get("/console/ops/notices")
         assert page.status_code == 200
         inst = re.search(r'<option value="([0-9a-f-]{36})"', page.text)
@@ -425,3 +439,131 @@ class TestConnectivityPages:
             conn.execute("DELETE FROM institution_notice")
         with pytest.raises(errors.InsufficientPrivilege), psycopg.connect(urls.ops) as conn:
             conn.execute("SELECT * FROM sync_run")
+
+
+class TestImportPages:
+    """M1.2 §8: Household > Imports and Household > Accounts."""
+
+    def _setup(self, w: World, tmp_path: Path, sub: str) -> uuid.UUID:
+        from dollarguru.entrypoints.connectivity import SqlWorkspace, build_adapters  # noqa: PLC0415
+        from integration.test_imports import Env, _worker  # noqa: PLC0415
+
+        hh = signed_in_owner(w, sub)
+        app: Any = w.client.app
+        app.state.connectivity = SqlWorkspace(
+            app.state.session_factory, None, build_adapters({}), blobs_root=tmp_path
+        )
+        _worker(Env(w.urls, None), tmp_path, lambda ws, tools: asyncio.sleep(0))  # type: ignore[arg-type]
+        return hh
+
+    def test_upload_preview_target_commit(self, w: World, tmp_path: Path) -> None:
+        from dollarguru.contexts.connectivity.application import imports  # noqa: PLC0415
+        from integration.test_imports import Env, _worker  # noqa: PLC0415
+        from support import statements as st  # noqa: PLC0415
+
+        hh = self._setup(w, tmp_path, "000000.console.0201")
+        page = w.client.get("/console/imports")
+        assert page.status_code == 200, page.text
+        assert "No imports yet." in page.text
+        r = w.client.post(
+            "/console/imports",
+            files={"file": ("x.csv", st.scotia_chequing_csv(), "text/csv")},
+            data={"csrf_token": csrf_token_for(w.client.cookies[CONSOLE_COOKIE])},
+            headers=ORIGIN_HEADER,
+            follow_redirects=False,
+        )
+        assert r.status_code == 303, r.text
+        batch = uuid.UUID(r.headers["location"].rsplit("/", 1)[1])
+        working = w.client.get(f"/console/imports/{batch}")
+        assert "This page updates by itself" in working.text
+        out = _worker(
+            Env(w.urls, None),  # type: ignore[arg-type]
+            tmp_path,
+            lambda ws, tools: imports.parse_batch(ws, tools, hh, batch),
+        )
+        assert out == "parsed"
+        detail = w.client.get(f"/console/imports/{batch}")
+        assert "NORTHBANK MORTGAGE PMT" in detail.text
+        key = re.search(r'name="target:([^"]+)"', detail.text)
+        assert key is not None
+        r = w.client.post(
+            f"/console/imports/{batch}/answer",
+            data={f"target:{key.group(1)}": "new"},
+            headers=csrf(w),
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert "error=" not in r.headers["location"]
+        r = w.client.post(
+            f"/console/imports/{batch}/commit", headers=csrf(w), follow_redirects=False
+        )
+        assert r.status_code == 303
+        assert "error=" not in r.headers["location"]
+        assert "committed" in w.client.get(f"/console/imports/{batch}").text
+        # Discarding a committed import is refused, with a message, not a crash.
+        r = w.client.post(
+            f"/console/imports/{batch}/discard", headers=csrf(w), follow_redirects=False
+        )
+        assert "error=" in r.headers["location"]
+        assert w.client.get(r.headers["location"]).status_code == 200
+
+    def test_bad_upload_and_unknown_import(self, w: World, tmp_path: Path) -> None:
+        self._setup(w, tmp_path, "000000.console.0202")
+        r = w.client.post(
+            "/console/imports",
+            files={"file": ("x.bin", b"\x00\x01\x02", "application/octet-stream")},
+            data={"csrf_token": csrf_token_for(w.client.cookies[CONSOLE_COOKIE])},
+            headers=ORIGIN_HEADER,
+        )
+        assert r.status_code == 200
+        assert "not a CSV, OFX, QFX, QIF or PDF" in r.text
+        assert w.client.get(f"/console/imports/{uuid.uuid4()}").status_code == 404
+
+    def test_manual_account_balance_and_transaction(self, w: World, tmp_path: Path) -> None:
+        self._setup(w, tmp_path, "000000.console.0203")
+        page = w.client.get("/console/accounts")
+        assert page.status_code == 200, page.text
+        idem = re.search(r'name="idempotency_key" value="([^"]+)"', page.text)
+        assert idem is not None
+        form = {
+            "name": "Emergency GIC", "kind": "fixed_income_holder", "currency": "CAD",
+            "opening_balance": "5000.00", "opening_on": "2026-12-01",
+            "idempotency_key": idem.group(1),
+        }  # fmt: skip
+        r = w.client.post("/console/accounts", data=form, headers=csrf(w), follow_redirects=False)
+        assert r.status_code == 303, r.text
+        again = w.client.post("/console/accounts", data=form, headers=csrf(w))
+        assert again.text.count("Emergency GIC") == 1  # the same form twice adds one account
+        account = re.search(r'href="/console/accounts/([0-9a-f-]{36})"', again.text)
+        assert account is not None
+        aid = account.group(1)
+        bad = w.client.post("/console/accounts", data={**form, "name": ""}, headers=csrf(w))
+        assert bad.status_code == 422
+        r = w.client.post(
+            f"/console/accounts/{aid}/balances",
+            data={"amount": "5012.34", "on": "2026-12-15"},
+            headers=csrf(w),
+            follow_redirects=False,
+        )
+        assert r.status_code == 303, r.text
+        r = w.client.post(
+            f"/console/accounts/{aid}/transactions",
+            data={"posted_on": "2026-12-10", "amount": "12.34", "description": "Interest"},
+            headers=csrf(w),
+            follow_redirects=False,
+        )
+        assert r.status_code == 303, r.text
+        detail = w.client.get(f"/console/accounts/{aid}")
+        assert "Interest" in detail.text
+        assert "5012.34" in detail.text
+        txn = re.search(r'action="/console/transactions/([0-9a-f-]{36})/void"', detail.text)
+        assert txn is not None
+        r = w.client.post(
+            f"/console/transactions/{txn.group(1)}/void",
+            data={"account_id": aid},
+            headers=csrf(w),
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert "error=" not in r.headers["location"]
+        assert "Interest" not in w.client.get(f"/console/accounts/{aid}").text
