@@ -31,6 +31,7 @@ from dollarguru.contexts.ledger.application.projection import BalanceInput, TxnI
 from dollarguru.core.currency import Currency
 from dollarguru.core.money import Money
 from dollarguru.engines.data_quality import AccountSummary, Finding
+from dollarguru.engines.dedupe import ENGINE_VERSION as DEDUPE_VERSION
 from dollarguru.engines.dedupe import Candidate
 
 _UPSERT_TXN = text(
@@ -42,7 +43,9 @@ _UPSERT_TXN = text(
     ":fx_source, :description, CAST(:kind AS txn_kind), :dedupe_key, "
     "CAST(:source AS data_source), :source_ref, CAST(:certainty AS certainty), :observed_at, "
     "ARRAY[CAST(:raw AS uuid)]) "
-    "ON CONFLICT (id) DO UPDATE SET posted_on = EXCLUDED.posted_on, "
+    # account_id moves with an accepted link suggestion (the same route, now on the right account).
+    "ON CONFLICT (id) DO UPDATE SET account_id = EXCLUDED.account_id, "
+    "posted_on = EXCLUDED.posted_on, "
     "authorized_at = EXCLUDED.authorized_at, amount_minor = EXCLUDED.amount_minor, "
     "currency = EXCLUDED.currency, orig_amount_minor = EXCLUDED.orig_amount_minor, "
     "orig_currency = EXCLUDED.orig_currency, fx_rate = EXCLUDED.fx_rate, "
@@ -53,10 +56,10 @@ _UPSERT_TXN = text(
     "THEN txn.raw_record_ids ELSE txn.raw_record_ids || CAST(:raw AS uuid) END, "
     "updated_seq = txn.updated_seq + 1 "
     # A re-projection that changes nothing writes nothing (INV-04, and no /v1/sync churn).
-    "WHERE (txn.posted_on, txn.authorized_at, txn.amount_minor, txn.currency, "
+    "WHERE (txn.account_id, txn.posted_on, txn.authorized_at, txn.amount_minor, txn.currency, "
     "txn.orig_amount_minor, txn.description_raw, txn.certainty) IS DISTINCT FROM "
-    "(EXCLUDED.posted_on, EXCLUDED.authorized_at, EXCLUDED.amount_minor, EXCLUDED.currency, "
-    "EXCLUDED.orig_amount_minor, EXCLUDED.description_raw, EXCLUDED.certainty) "
+    "(EXCLUDED.account_id, EXCLUDED.posted_on, EXCLUDED.authorized_at, EXCLUDED.amount_minor, "
+    "EXCLUDED.currency, EXCLUDED.orig_amount_minor, EXCLUDED.description_raw, EXCLUDED.certainty) "
     "OR NOT (CAST(:raw AS uuid) = ANY (txn.raw_record_ids)) "
     "RETURNING (xmax = 0) AS inserted"
 )
@@ -259,8 +262,6 @@ class SqlLedgerStore:
     async def hold_duplicate(
         self, txn_id: UUID, duplicate_of: UUID, score: Decimal, review_id: UUID
     ) -> bool:
-        from dollarguru.engines.dedupe import ENGINE_VERSION  # noqa: PLC0415 - one constant
-
         result = await self._s.execute(
             _HOLD,
             {
@@ -268,7 +269,7 @@ class SqlLedgerStore:
                 "txn": txn_id,
                 "dup": duplicate_of,
                 "score": score,
-                "engine": ENGINE_VERSION,
+                "engine": DEDUPE_VERSION,
             },
         )
         return _rowcount(result) == 1

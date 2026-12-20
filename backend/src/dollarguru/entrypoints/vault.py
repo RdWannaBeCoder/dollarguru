@@ -33,13 +33,14 @@ from dollarguru.core.secrets import SecretError
 from dollarguru.secretstore.vault import (
     DB_ROLES,
     MARKER,
+    AgeIdentity,
     Manifest,
     Vault,
     generated_defaults,
+    missing_defaults,
     new_identity,
     parse_identity,
     password_name,
-    missing_defaults,
     read_vault,
     recipient_of,
     rotation_sql,
@@ -124,7 +125,7 @@ def main(
         return 2
 
 
-def _dispatch(args: argparse.Namespace, stdin: TextIO, out: TextIO) -> int:  # noqa: PLR0911 - one branch per command
+def _dispatch(args: argparse.Namespace, stdin: TextIO, out: TextIO) -> int:  # noqa: PLR0911, PLR0912 - one branch per command
     cmd: str = args.command
     if cmd == "keygen":
         out.write(new_identity() + "\n")
@@ -156,14 +157,7 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, out: TextIO) -> int:  # n
         out.write(f"set {args.name}\n")
         return 0
     if cmd == "add-missing":
-        added = missing_defaults(vault)
-        if added:
-            updated = vault
-            for name, value in added.items():
-                updated = updated.with_value(name, value)
-            write_vault(path, updated, identity)
-        out.write("".join(f"added {n}\n" for n in sorted(added)) or "nothing to add\n")
-        return 0
+        return _add_missing(vault, path, identity, out)
     if cmd == "unset":
         write_vault(path, vault.without(args.name), identity)
         out.write(f"removed {args.name}\n")
@@ -190,6 +184,18 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, out: TextIO) -> int:  # n
     new_password = secrets.token_hex(24)
     write_vault(path, vault.with_value(password_name(args.role), new_password), identity)
     out.write(rotation_sql(args.role, new_password))
+    return 0
+
+
+def _add_missing(vault: Vault, path: Path, identity: AgeIdentity, out: TextIO) -> int:
+    """Generate any default entry a newer release expects (new DB roles, kek_v1); names only."""
+    added = missing_defaults(vault)
+    if added:
+        updated = vault
+        for name, value in added.items():
+            updated = updated.with_value(name, value)
+        write_vault(path, updated, identity)
+    out.write("".join(f"added {n}\n" for n in sorted(added)) or "nothing to add\n")
     return 0
 
 

@@ -28,3 +28,6 @@ async def record(store: AuditStore, entry: AuditEntry) -> int:
 async def verify(store: AuditStore) -> ChainCheck:
     """Recompute the current scope's chain and report the first broken link, if any."""
     return check_chain(await store.chain())
+
+
+__all__ = ["AuditEntry", "AuditStore", "ChainCheck", "ChainRow", "record", "verify"]
