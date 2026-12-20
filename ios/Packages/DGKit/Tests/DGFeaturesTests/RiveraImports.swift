@@ -5,43 +5,43 @@ import Foundation
 /// month as the backend's synthetic statements: opening $5,000.00, closing $3,404.64). Fictional
 /// data only.
 enum RiveraImports {
-    typealias R = RiveraConnectivity
+    typealias Riv = RiveraConnectivity
 
-    static let batchId = R.id(601)
-    static let chequing = R.accounts[0]  // Northbank Chequing
+    static let batchId = Riv.id(601)
+    static let chequing = Riv.accounts[0]  // Northbank Chequing
 
     static func batch(
         _ status: ImportStatus, needs: ImportNeed? = nil, checksOk: Bool? = true, errorCode: String? = nil,
         format: String = "csv"
     ) -> ImportBatch {
         ImportBatch(
-            id: batchId, status: status, needs: needs, format: format, documentId: R.id(602),
-            periodFrom: R.day("2026-12-01"), periodTo: R.day("2026-12-31"),
+            id: batchId, status: status, needs: needs, format: format, documentId: Riv.id(602),
+            periodFrom: Riv.day("2026-12-01"), periodTo: Riv.day("2026-12-31"),
             counts: ["rows": 6, "accounts": 1], checksOk: checksOk, errorCode: errorCode,
-            createdAt: R.at("2026-12-20T15:02:00Z"),
-            committedAt: status == .committed ? R.at("2026-12-20T15:03:00Z") : nil)
+            createdAt: Riv.at("2026-12-20T15:02:00Z"),
+            committedAt: status == .committed ? Riv.at("2026-12-20T15:03:00Z") : nil)
     }
 
     static let rows: [ImportRow] = [
-        ImportRow(index: 0, account: "0", postedOn: R.day("2026-12-01"), amount: R.cad("-1850.00"),
-                  description: "NORTHBANK MORTGAGE PMT", balanceAfter: R.cad("3150.00")),
-        ImportRow(index: 1, account: "0", postedOn: R.day("2026-12-03"), amount: R.cad("-4.50"),
-                  description: "TIM HORTONS #1234", balanceAfter: R.cad("3145.50")),
-        ImportRow(index: 2, account: "0", postedOn: R.day("2026-12-03"), amount: R.cad("-4.50"),
-                  description: "TIM HORTONS #1234", balanceAfter: R.cad("3141.00")),
-        ImportRow(index: 3, account: "0", postedOn: R.day("2026-12-04"), amount: R.cad("3200.00"),
-                  description: "PAYROLL RIVERA ALEX", balanceAfter: R.cad("6341.00")),
-        ImportRow(index: 4, account: "0", postedOn: R.day("2026-12-09"), amount: R.cad("-1701.80"),
-                  description: "MAPLECARD PAYMENT", balanceAfter: R.cad("4639.20")),
-        ImportRow(index: 5, account: "0", postedOn: R.day("2026-12-15"), amount: R.cad("-1234.56"),
-                  description: "LOBLAWS 1234 OTTAWA", balanceAfter: R.cad("3404.64")),
+        ImportRow(index: 0, account: "0", postedOn: Riv.day("2026-12-01"), amount: Riv.cad("-1850.00"),
+                  description: "NORTHBANK MORTGAGE PMT", balanceAfter: Riv.cad("3150.00")),
+        ImportRow(index: 1, account: "0", postedOn: Riv.day("2026-12-03"), amount: Riv.cad("-4.50"),
+                  description: "TIM HORTONS #1234", balanceAfter: Riv.cad("3145.50")),
+        ImportRow(index: 2, account: "0", postedOn: Riv.day("2026-12-03"), amount: Riv.cad("-4.50"),
+                  description: "TIM HORTONS #1234", balanceAfter: Riv.cad("3141.00")),
+        ImportRow(index: 3, account: "0", postedOn: Riv.day("2026-12-04"), amount: Riv.cad("3200.00"),
+                  description: "PAYROLL RIVERA ALEX", balanceAfter: Riv.cad("6341.00")),
+        ImportRow(index: 4, account: "0", postedOn: Riv.day("2026-12-09"), amount: Riv.cad("-1701.80"),
+                  description: "MAPLECARD PAYMENT", balanceAfter: Riv.cad("4639.20")),
+        ImportRow(index: 5, account: "0", postedOn: Riv.day("2026-12-15"), amount: Riv.cad("-1234.56"),
+                  description: "LOBLAWS 1234 OTTAWA", balanceAfter: Riv.cad("3404.64")),
     ]
 
     static func account(target: ImportTarget?, checksOk: Bool? = true, failed: [String] = []) -> ImportAccountPreview {
         ImportAccountPreview(
             key: "0", name: "Northbank Chequing", kind: "depository", currency: "CAD", mask: "8901",
-            target: target, opening: R.cad("5000.00"), closing: R.cad("3404.64"),
-            closingOn: R.day("2026-12-31"), checksOk: checksOk, failedChecks: failed)
+            target: target, opening: Riv.cad("5000.00"), closing: Riv.cad("3404.64"),
+            closingOn: Riv.day("2026-12-31"), checksOk: checksOk, failedChecks: failed)
     }
 
     /// Matched to the existing account, every check passed: ready to import.
@@ -55,7 +55,7 @@ enum RiveraImports {
     /// The running balance breaks on one row: shown, flagged, importable only after confirming.
     static let checkFailed: ImportPreview = {
         var flagged = rows
-        flagged[4].balanceAfter = R.cad("4693.20")
+        flagged[4].balanceAfter = Riv.cad("4693.20")
         flagged[4].flagged = true
         return ImportPreview(
             batch: batch(.ready, checksOk: false),
@@ -66,25 +66,25 @@ enum RiveraImports {
     static let unknownPdf = ImportPreview(
         batch: ImportBatch(
             id: batchId, status: .needsInput, needs: .unknownPdf, format: "pdf",
-            createdAt: R.at("2026-12-20T15:02:00Z")),
+            createdAt: Riv.at("2026-12-20T15:02:00Z")),
         accounts: [], rows: [], rowsTotal: 0)
 
     static let dateFormat = ImportPreview(
         batch: ImportBatch(
             id: batchId, status: .needsInput, needs: .dateFormat, format: "csv", counts: ["rows": 6],
-            createdAt: R.at("2026-12-20T15:02:00Z")),
+            createdAt: Riv.at("2026-12-20T15:02:00Z")),
         accounts: [], rows: [], rowsTotal: 0, dateFormatChoices: ["DD/MM/YYYY", "MM/DD/YYYY"])
 
     static let history: [ImportBatch] = [
         batch(.committed),
         ImportBatch(
-            id: R.id(603), status: .undone, format: "ofx", periodFrom: R.day("2026-11-01"),
-            periodTo: R.day("2026-11-30"), counts: ["rows": 41], checksOk: true,
-            createdAt: R.at("2026-12-19T21:40:00Z"), committedAt: R.at("2026-12-19T21:41:00Z"),
-            undoneAt: R.at("2026-12-19T21:45:00Z")),
+            id: Riv.id(603), status: .undone, format: "ofx", periodFrom: Riv.day("2026-11-01"),
+            periodTo: Riv.day("2026-11-30"), counts: ["rows": 41], checksOk: true,
+            createdAt: Riv.at("2026-12-19T21:40:00Z"), committedAt: Riv.at("2026-12-19T21:41:00Z"),
+            undoneAt: Riv.at("2026-12-19T21:45:00Z")),
         ImportBatch(
-            id: R.id(604), status: .failed, format: "pdf", errorCode: "duplicate_file",
-            createdAt: R.at("2026-12-18T12:10:00Z")),
+            id: Riv.id(604), status: .failed, format: "pdf", errorCode: "duplicate_file",
+            createdAt: Riv.at("2026-12-18T12:10:00Z")),
     ]
 }
 

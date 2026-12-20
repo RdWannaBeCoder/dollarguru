@@ -202,17 +202,20 @@ public struct StatementUploader: Sendable {
             guard let renewed = await tokens.renewAccessToken(rejected: token) else { throw ImportError.signedOut }
             (data, status) = try await send(body, boundary: boundary, token: renewed, key: idempotencyKey)
         }
+        guard status == 200 || status == 202 else { throw Self.error(status: status, body: data) }
+        return try JSONDecoder().decode(CreatedImport.self, from: data).id
+    }
+
+    static func error(status: Int, body: Data) -> ImportError {
         switch status {
-        case 200, 202:
-            return try JSONDecoder().decode(CreatedImport.self, from: data).id
-        case 401: throw ImportError.signedOut
-        case 403: throw ImportError.forbidden
-        case 409: throw ImportError.conflict(code: Self.problemCode(data) ?? "conflict")
-        case 413: throw ImportError.tooLarge
-        case 422: throw ImportError.invalid(code: Self.problemCode(data) ?? "invalid_input")
-        case 429: throw ImportError.tooManyRequests
-        case 503: throw ImportError.unavailable
-        default: throw ImportError.server(status: status)
+        case 401: .signedOut
+        case 403: .forbidden
+        case 409: .conflict(code: problemCode(body) ?? "conflict")
+        case 413: .tooLarge
+        case 422: .invalid(code: problemCode(body) ?? "invalid_input")
+        case 429: .tooManyRequests
+        case 503: .unavailable
+        default: .server(status: status)
         }
     }
 
