@@ -25,7 +25,7 @@ struct AccountDetailScreen: View {
     let connectivity: ConnectivityModel
     let accountId: UUID
     @State private var detail: AccountDetail?
-    @State private var transactions: [Transaction] = []
+    @State private var transactions: [BankTransaction] = []
     @State private var nextCursor: String?
 
     var body: some View {
@@ -66,7 +66,7 @@ struct AccountDetailScreen: View {
         nextCursor = page.nextCursor
     }
 
-    private func decide(_ txn: Transaction, confirm: Bool) async {
+    private func decide(_ txn: BankTransaction, confirm: Bool) async {
         if await connectivity.decideDuplicate(txn, confirm: confirm) { await load() }
     }
 }

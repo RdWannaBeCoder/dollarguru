@@ -169,13 +169,13 @@ public struct LiveConnectivityAPI: ConnectivityAPI {
             status: status, hidden: a.hidden, connectionIds: Wire.uuids(a.connectionIds))
     }
 
-    static func map(_ t: Components.Schemas.TxnOut) -> Transaction? {
+    static func map(_ t: Components.Schemas.TxnOut) -> BankTransaction? {
         guard let id = Wire.uuid(t.id), let amount = money(t.amount) else { return nil }
-        return Transaction(
+        return BankTransaction(
             id: id, postedOn: t.postedOn.flatMap(Wire.day), authorizedAt: t.authorizedAt, pending: t.pending,
             amount: amount, description: t.description,
             duplicateReviewId: t.duplicate.flatMap { Wire.uuid($0.reviewId) },
-            duplicateStatus: t.duplicate.flatMap { Transaction.Review(rawValue: $0.status) })
+            duplicateStatus: t.duplicate.flatMap { BankTransaction.Review(rawValue: $0.status) })
     }
 
     static func map(_ c: Components.Schemas.ConnectionOut) -> ConnectionSummary? {

@@ -97,16 +97,16 @@ enum RiveraConnectivity {
         routes: [AccountRoute(connectionId: maplecard, adapter: "plaid", historyFrom: day("2025-12-12"))],
         findings: [])
 
-    static let visaTransactions: [Transaction] = [
-        Transaction(id: id(401), postedOn: nil, authorizedAt: at("2026-12-12T13:02:00Z"), pending: true,
+    static let visaTransactions: [BankTransaction] = [
+        BankTransaction(id: id(401), postedOn: nil, authorizedAt: at("2026-12-12T13:02:00Z"), pending: true,
                     amount: cad("-6.45"), description: "BLUE DOOR COFFEE"),
-        Transaction(id: id(402), postedOn: day("2026-12-11"), pending: false, amount: cad("-17.99"),
+        BankTransaction(id: id(402), postedOn: day("2026-12-11"), pending: false, amount: cad("-17.99"),
                     description: "STREAMFLIX", duplicateReviewId: id(501), duplicateStatus: .pending),
-        Transaction(id: id(403), postedOn: day("2026-12-11"), pending: false, amount: cad("-17.99"),
+        BankTransaction(id: id(403), postedOn: day("2026-12-11"), pending: false, amount: cad("-17.99"),
                     description: "STREAMFLIX"),
-        Transaction(id: id(404), postedOn: day("2026-12-09"), pending: false, amount: cad("-142.37"),
+        BankTransaction(id: id(404), postedOn: day("2026-12-09"), pending: false, amount: cad("-142.37"),
                     description: "FRESHCO OTTAWA"),
-        Transaction(id: id(405), postedOn: day("2026-12-05"), pending: false, amount: cad("1500.00"),
+        BankTransaction(id: id(405), postedOn: day("2026-12-05"), pending: false, amount: cad("1500.00"),
                     description: "PAYMENT THANK YOU"),
     ]
 }

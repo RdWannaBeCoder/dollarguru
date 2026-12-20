@@ -154,9 +154,9 @@ struct OfflineBanner: View {
 /// labelled, possible duplicates with Confirm / Not a duplicate).
 struct AccountDetailView: View {
     let detail: AccountDetail
-    let transactions: [Transaction]
+    let transactions: [BankTransaction]
     let hasMore: Bool
-    var onDecide: (Transaction, Bool) -> Void = { _, _ in }
+    var onDecide: (BankTransaction, Bool) -> Void = { _, _ in }
     var onLoadMore: () -> Void = {}
 
     var body: some View {
@@ -205,8 +205,8 @@ struct AccountDetailView: View {
 }
 
 struct TransactionRow: View {
-    let txn: Transaction
-    var onDecide: (Transaction, Bool) -> Void = { _, _ in }
+    let txn: BankTransaction
+    var onDecide: (BankTransaction, Bool) -> Void = { _, _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DGSpace.s) {

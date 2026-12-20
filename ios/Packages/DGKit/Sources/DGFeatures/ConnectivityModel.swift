@@ -140,7 +140,7 @@ public final class ConnectivityModel {
     }
 
     /// Confirm keeps the row out of totals; "Not a duplicate" counts it.
-    public func decideDuplicate(_ txn: Transaction, confirm: Bool) async -> Bool {
+    public func decideDuplicate(_ txn: BankTransaction, confirm: Bool) async -> Bool {
         guard let review = txn.duplicateReviewId else { return false }
         do {
             try await api.decideDuplicate(review: review, confirm: confirm, idempotencyKey: UUID().uuidString)

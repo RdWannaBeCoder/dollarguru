@@ -104,7 +104,7 @@ public struct AccountDetail: Sendable, Codable, Hashable {
     public var historyFrom: Date? { routes.compactMap(\.historyFrom).min() }
 }
 
-public struct Transaction: Sendable, Codable, Hashable, Identifiable {
+public struct BankTransaction: Sendable, Codable, Hashable, Identifiable {
     public enum Review: String, Sendable, Codable, Hashable { case pending, confirmed, dismissed }
 
     public var id: UUID
@@ -135,10 +135,10 @@ public struct Transaction: Sendable, Codable, Hashable, Identifiable {
 }
 
 public struct TransactionPage: Sendable, Codable, Hashable {
-    public var transactions: [Transaction]
+    public var transactions: [BankTransaction]
     public var nextCursor: String?
 
-    public init(transactions: [Transaction], nextCursor: String?) {
+    public init(transactions: [BankTransaction], nextCursor: String?) {
         self.transactions = transactions
         self.nextCursor = nextCursor
     }
