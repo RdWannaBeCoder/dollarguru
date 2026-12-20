@@ -31,10 +31,11 @@ MANIFEST = _load(INFRA / "secrets-manifest.yaml")["services"]
 # Database roles each service connects as (spec §4.2); the vault manifest must give no more.
 ROLES_BY_SERVICE = {
     "postgres": {"postgres", "dg_owner", "dg_app", "dg_dispatcher", "dg_auth", "dg_fx",
-                 "dg_queue", "dg_backup", "dg_ops", "dg_jobctl"},
+                 "dg_queue", "dg_backup", "dg_ops", "dg_jobctl", "dg_cred", "dg_sched",
+                 "dg_compact"},
     "migrate": {"dg_owner"},
     "api": {"dg_app", "dg_auth", "dg_ops", "dg_jobctl"},
-    "worker": {"dg_app", "dg_fx", "dg_queue", "dg_auth"},
+    "worker": {"dg_app", "dg_fx", "dg_queue", "dg_auth", "dg_cred", "dg_sched", "dg_compact"},
     "dispatcher": {"dg_app", "dg_dispatcher"},
     "ops": {"dg_backup", "dg_app"},
     "tailscale": set[str](),

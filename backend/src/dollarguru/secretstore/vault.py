@@ -49,6 +49,9 @@ DB_ROLES = (
     "dg_backup",
     "dg_ops",  # M0.8: console operator pages (read only)
     "dg_jobctl",  # M0.8: console job Retry/Cancel
+    "dg_cred",  # M1.1: connection credentials
+    "dg_sched",  # M1.1: which connections are due
+    "dg_compact",  # M1.1: /v1/sync log cleanup
 )
 
 
@@ -64,6 +67,15 @@ def generated_defaults() -> dict[str, str]:
     # restic repository password; also printed once for the recovery kit.
     values["restic_password"] = secrets.token_urlsafe(32)
     return values
+
+
+def missing_defaults(vault: Vault) -> dict[str, str]:
+    """Generated values a vault made by an older release lacks (e.g. a role added later).
+
+    Only names that are absent: an existing value is never replaced, because the database and
+    backups already depend on it.
+    """
+    return {k: v for k, v in generated_defaults().items() if k not in vault.values}
 
 
 def parse_identity(text: str) -> AgeIdentity:

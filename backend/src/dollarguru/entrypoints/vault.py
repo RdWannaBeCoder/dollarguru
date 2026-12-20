@@ -39,6 +39,7 @@ from dollarguru.secretstore.vault import (
     new_identity,
     parse_identity,
     password_name,
+    missing_defaults,
     read_vault,
     recipient_of,
     rotation_sql,
@@ -91,7 +92,17 @@ def main(
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("keygen")
     sub.add_parser("fingerprint")
-    for name in ("init", "list", "check", "unlock", "rekey", "set", "unset", "rotate-db-password"):
+    for name in (
+        "init",
+        "list",
+        "check",
+        "unlock",
+        "rekey",
+        "set",
+        "unset",
+        "rotate-db-password",
+        "add-missing",
+    ):
         p = sub.add_parser(name)
         p.add_argument("--vault", default=DEFAULT_VAULT)
         if name in ("check", "unlock"):
@@ -143,6 +154,15 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, out: TextIO) -> int:  # n
         value = stdin.read().rstrip("\n")
         write_vault(path, vault.with_value(args.name, value), identity)
         out.write(f"set {args.name}\n")
+        return 0
+    if cmd == "add-missing":
+        added = missing_defaults(vault)
+        if added:
+            updated = vault
+            for name, value in added.items():
+                updated = updated.with_value(name, value)
+            write_vault(path, updated, identity)
+        out.write("".join(f"added {n}\n" for n in sorted(added)) or "nothing to add\n")
         return 0
     if cmd == "unset":
         write_vault(path, vault.without(args.name), identity)

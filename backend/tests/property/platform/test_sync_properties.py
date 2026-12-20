@@ -59,6 +59,9 @@ class FakeStore:
     async def epoch(self) -> str:
         return "e"
 
+    async def horizon(self) -> int:
+        return 0
+
     async def watermarks(self) -> tuple[int, int]:
         xmin = min(self.db.open, default=self.db.next_xid)
         return xmin, self.db.next_xid

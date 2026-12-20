@@ -41,6 +41,9 @@ PASSWORDS = {
     "dg_backup": "backup-test-only-pw",
     "dg_ops": "ops-test-only-pw",
     "dg_jobctl": "jobctl-test-only-pw",
+    "dg_cred": "cred-test-only-pw",
+    "dg_sched": "sched-test-only-pw",
+    "dg_compact": "compact-test-only-pw",
 }
 
 
@@ -84,7 +87,10 @@ def create_database(server: str) -> str:
     name = f"dg_test_{secrets.token_hex(4)}"
     with psycopg.connect(server, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" OWNER dg_owner')  # type: ignore[arg-type]
-        roles = "dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue, dg_ops, dg_jobctl, dg_backup"
+        roles = (
+            "dg_app, dg_dispatcher, dg_auth, dg_fx, dg_queue, dg_ops, dg_jobctl, dg_backup, "
+            "dg_cred, dg_sched, dg_compact"
+        )
         conn.execute(f'GRANT CONNECT ON DATABASE "{name}" TO {roles}')  # type: ignore[arg-type]
     admin = with_login(server, *_admin_login(server), dbname=name)
     with psycopg.connect(admin, autocommit=True) as conn:
@@ -115,6 +121,9 @@ def urls_for(server: str, dbname: str) -> Urls:
         backup=with_login(server, "dg_backup", PASSWORDS["dg_backup"], dbname),
         ops=with_login(server, "dg_ops", PASSWORDS["dg_ops"], dbname),
         jobctl=with_login(server, "dg_jobctl", PASSWORDS["dg_jobctl"], dbname),
+        cred=with_login(server, "dg_cred", PASSWORDS["dg_cred"], dbname),
+        sched=with_login(server, "dg_sched", PASSWORDS["dg_sched"], dbname),
+        compact=with_login(server, "dg_compact", PASSWORDS["dg_compact"], dbname),
     )
 
 

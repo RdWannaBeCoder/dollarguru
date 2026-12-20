@@ -20,6 +20,7 @@ GLOBAL_TABLES = {
     "rule_set_version",
     "ops_run",  # M0.6: backup, drill, deploy and catch-up records (no household data)
     "sync_epoch",
+    "institution_notice",  # M1.1: operator-written notes per institution (no household data)
     # Procrastinate's job queue (M0.5): no household_id, no RLS. Job args carry ids only
     # (contexts/platform/domain/jobs.py) and dg_app can insert jobs but not read them.
     "procrastinate_events",
@@ -50,9 +51,12 @@ HOUSEHOLD_TABLES = [
     "category",
     "connection",
     "consent",
+    "data_key",
+    "data_quality_finding",
     "email_route",
     "financial_event",
     "insight",
+    "link_suggestion",
     "membership",
     "notification",
     "outbox_delivery",
@@ -66,8 +70,11 @@ HOUSEHOLD_TABLES = [
     "transfer_link",
     "txn",
     "txn_annotation",
+    "txn_duplicate_review",
     "txn_split",
 ]
+# Household tables the app role cannot touch at all; their isolation is tested with their role.
+CRED_TABLES = ["connection_credential"]  # M1.1: dg_cred only
 # Tables that also hold rows every household can read (household_id IS NULL).
 SHARED_ROWS = {"category", "sync_change"}
 
@@ -86,7 +93,7 @@ def test_catalogue_every_table_is_global_or_protected(urls: Urls) -> None:
         *sorted(t for t, _, _, has_hh, _ in tables if has_hh and t not in USER_SCOPED_TABLES),
         "household",
     ]
-    assert sorted(with_household) == sorted([*HOUSEHOLD_TABLES, "household"])
+    assert sorted(with_household) == sorted([*HOUSEHOLD_TABLES, *CRED_TABLES, "household"])
     with psycopg.connect(urls.admin) as conn:
         with_user = {
             r[0]
@@ -122,22 +129,23 @@ def _counts(urls: Urls, table: str, hh: Households) -> tuple[int, int, int]:
     return int(str(a)), int(str(b)), int(str(shared))
 
 
-@pytest.mark.parametrize("table", HOUSEHOLD_TABLES)
+@pytest.mark.parametrize("table", [*HOUSEHOLD_TABLES, *CRED_TABLES])
 def test_two_household_isolation(urls: Urls, households: Households, table: str) -> None:
+    role_url = urls.cred if table in CRED_TABLES else urls.app
     a, b, shared = _counts(urls, table, households)
     assert a > 0, f"{table}: seed household A first"
     assert b > 0, f"{table}: seed household B first"
     visible_shared = shared if table in SHARED_ROWS else 0
 
     # Reads: household A sees its rows (plus shared rows), never B's.
-    with scoped(urls.app, households.a) as conn:
+    with scoped(role_url, households.a) as conn:
         assert one(conn, f"SELECT count(*) FROM {table}") == a + visible_shared
         assert (
             one(conn, f"SELECT count(*) FROM {table} WHERE household_id = %s", (households.b,)) == 0
         )
 
     # No household set: nothing (and no error, F5).
-    with scoped(urls.app) as conn:
+    with scoped(role_url) as conn:
         assert one(conn, f"SELECT count(*) FROM {table} WHERE household_id IS NOT NULL") == 0
 
     # Writes to B's rows touch nothing (or are not allowed at all on append-only tables).
@@ -146,7 +154,7 @@ def test_two_household_isolation(urls: Urls, households: Households, table: str)
         f"DELETE FROM {table} WHERE household_id = %s",
     ):
         try:
-            with scoped(urls.app, households.a) as conn:
+            with scoped(role_url, households.a) as conn:
                 assert conn.execute(stmt, (households.b,)).rowcount == 0  # type: ignore[arg-type]
         except errors.InsufficientPrivilege:
             pass
@@ -157,7 +165,7 @@ def test_two_household_isolation(urls: Urls, households: Households, table: str)
         f"to_jsonb(x) || jsonb_build_object('household_id', %s::text))).* "
         f"FROM {table} x WHERE household_id = %s LIMIT 1"
     )
-    with pytest.raises(errors.InsufficientPrivilege), scoped(urls.app, households.a) as conn:
+    with pytest.raises(errors.InsufficientPrivilege), scoped(role_url, households.a) as conn:
         conn.execute(copy, (str(households.b), households.a))  # type: ignore[arg-type]
 
 

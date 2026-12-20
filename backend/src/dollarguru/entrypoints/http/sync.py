@@ -131,11 +131,128 @@ class SyncConsent(_Row):
     revoked_at: datetime | None
 
 
+class SyncMoney(_Row):
+    """Money as a decimal string in major units, never a JSON number (docs/02 §5)."""
+
+    amount: str
+    currency: str
+
+
+class SyncInstitutionNotice(_Row):
+    id: UUID
+    institution_id: UUID
+    severity: str
+    title: str
+    body: str
+    starts_at: datetime
+    ends_at: datetime | None
+
+
+class SyncConnection(_Row):
+    id: UUID
+    institution_id: UUID | None
+    person_id: UUID | None
+    adapter: str
+    display_name: str | None
+    status: str
+    status_since: datetime
+    last_success_at: datetime | None
+    last_error_code: str | None
+    next_sync_at: datetime | None
+    created_at: datetime
+
+
+class SyncProviderAccountLink(_Row):
+    connection_id: UUID
+    external_account_id: str
+    account_id: UUID
+    mask: str | None
+    name: str | None
+    history_from: date | None
+    first_seen_at: datetime
+    unlinked_at: datetime | None
+    invert_amounts: bool
+
+
+class SyncSyncRun(_Row):
+    id: UUID
+    connection_id: UUID
+    trigger: str
+    started_at: datetime
+    finished_at: datetime | None
+    outcome: str | None
+    error_code: str | None
+    counts: dict[str, int]
+
+
+class SyncTxn(_Row):
+    id: UUID
+    account_id: UUID
+    connection_id: UUID | None
+    posted_on: date | None
+    authorized_at: datetime | None
+    pending: bool
+    amount: SyncMoney
+    original_amount: SyncMoney | None
+    fx_rate: str | None
+    description: str
+    description_raw: str
+    merchant_id: UUID | None
+    kind: str
+    source: str
+    certainty: str
+    observed_at: datetime
+    superseded_by: UUID | None
+
+
+class SyncBalanceObservation(_Row):
+    id: UUID
+    account_id: UUID
+    as_of: datetime
+    current: SyncMoney
+    available: SyncMoney | None
+    limit: SyncMoney | None
+    source: str
+    certainty: str
+
+
+class SyncTxnDuplicateReview(_Row):
+    id: UUID
+    txn_id: UUID
+    duplicate_of_txn_id: UUID
+    score: str
+    status: str
+    decided_at: datetime | None
+
+
+class SyncDataQualityFinding(_Row):
+    id: UUID
+    account_id: UUID
+    check: str
+    detail: dict[str, Any]
+    status: str
+    fixable: bool
+    first_seen_at: datetime
+    last_seen_at: datetime
+    resolved_at: datetime | None
+
+
+class SyncLinkSuggestion(_Row):
+    id: UUID
+    connection_id: UUID
+    external_account_id: str
+    new_account_id: UUID
+    candidate_account_id: UUID
+    status: str
+    created_at: datetime
+
+
 class SyncChanges(_Row):
     """Current rows that changed, by entity, parents before children. Apply as upserts."""
 
     currency: list[SyncCurrency] = []
     institution: list[SyncInstitution] = []
+    institution_notice: list[SyncInstitutionNotice] = []
     category: list[SyncCategory] = []
     fx_rate: list[SyncFxRate] = []
     household: list[SyncHousehold] = []
@@ -144,6 +261,14 @@ class SyncChanges(_Row):
     account: list[SyncAccount] = []
     account_ownership: list[SyncAccountOwnership] = []
     consent: list[SyncConsent] = []
+    connection: list[SyncConnection] = []
+    provider_account_link: list[SyncProviderAccountLink] = []
+    sync_run: list[SyncSyncRun] = []
+    txn: list[SyncTxn] = []
+    balance_observation: list[SyncBalanceObservation] = []
+    txn_duplicate_review: list[SyncTxnDuplicateReview] = []
+    data_quality_finding: list[SyncDataQualityFinding] = []
+    link_suggestion: list[SyncLinkSuggestion] = []
 
 
 class SyncKey(_Row):
@@ -159,6 +284,8 @@ class SyncKey(_Row):
     quote: str | None = None
     as_of: str | None = None
     source: str | None = None
+    connection_id: str | None = None
+    external_account_id: str | None = None
 
 
 class SyncDeletes(_Row):
@@ -174,6 +301,15 @@ class SyncDeletes(_Row):
     account: list[SyncKey] = []
     account_ownership: list[SyncKey] = []
     consent: list[SyncKey] = []
+    institution_notice: list[SyncKey] = []
+    connection: list[SyncKey] = []
+    provider_account_link: list[SyncKey] = []
+    sync_run: list[SyncKey] = []
+    txn: list[SyncKey] = []
+    balance_observation: list[SyncKey] = []
+    txn_duplicate_review: list[SyncKey] = []
+    data_quality_finding: list[SyncKey] = []
+    link_suggestion: list[SyncKey] = []
 
 
 class SyncResponse(_Row):

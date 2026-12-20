@@ -27,6 +27,7 @@ type Row = dict[str, Any]
 
 class SyncStore(Protocol):
     async def epoch(self) -> str: ...
+    async def horizon(self) -> int: ...
     async def watermarks(self) -> tuple[int, int]: ...
     async def bounds(
         self, since: int, hi: int, limit: int
@@ -54,7 +55,7 @@ async def sync_page(store: SyncStore, cursor: SyncCursor | None, limit: int) -> 
         return await _full(
             store, SyncCursor(epoch, SYNC_SCHEMA, xmin, FullPosition(0, None)), limit
         )
-    check_continuable(cursor, epoch, xmax)
+    check_continuable(cursor, epoch, xmax, await store.horizon())
     if cursor.full is not None:
         return await _full(store, cursor, limit)
     return await _incremental(store, cursor, xmin, limit)

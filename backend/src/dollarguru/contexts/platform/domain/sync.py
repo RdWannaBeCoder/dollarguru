@@ -14,14 +14,15 @@ import json
 from dataclasses import dataclass
 
 # Bumped whenever a synced row shape changes incompatibly; clients holding an older cursor resync.
-SYNC_SCHEMA = 1
+SYNC_SCHEMA = 2  # 2: M1.1 adds connections, links, sync runs, txns, balances, reviews
 
 # The synced entities in snapshot order (parents before children, so a client applying a page
-# never sees a child whose parent it lacks). Migration 0007_sync installs a sync_log trigger on
-# exactly these tables; an integration test compares the two lists.
+# never sees a child whose parent it lacks). Migrations 0007_sync and 0008_connectivity install a
+# sync_log trigger on exactly these tables; an integration test compares the two lists.
 ENTITIES: tuple[str, ...] = (
     "currency",
     "institution",
+    "institution_notice",
     "category",
     "fx_rate",
     "household",
@@ -30,6 +31,14 @@ ENTITIES: tuple[str, ...] = (
     "account",
     "account_ownership",
     "consent",
+    "connection",
+    "provider_account_link",
+    "sync_run",
+    "txn",
+    "balance_observation",
+    "txn_duplicate_review",
+    "data_quality_finding",
+    "link_suggestion",
 )
 
 MAX_LIMIT = 1000
@@ -100,10 +109,16 @@ class SyncCursor:
         return SyncCursor(epoch, schema, xid, full)
 
 
-def check_continuable(cursor: SyncCursor, epoch: str, xmax: int) -> None:
-    """Refuse a cursor from another epoch or schema, or one ahead of every transaction this
-    server has started (only possible after a restore that kept the epoch row)."""
-    if cursor.epoch != epoch or cursor.schema != SYNC_SCHEMA or cursor.xid > xmax:
+def check_continuable(cursor: SyncCursor, epoch: str, xmax: int, horizon: int = 0) -> None:
+    """Refuse a cursor from another epoch or schema, one ahead of every transaction this server
+    has started (only possible after a restore that kept the epoch row), or one older than the
+    compaction horizon (its log rows are gone, M1.1)."""
+    if (
+        cursor.epoch != epoch
+        or cursor.schema != SYNC_SCHEMA
+        or cursor.xid > xmax
+        or cursor.xid < horizon
+    ):
         raise SyncResetRequiredError("sync_reset_required")
 
 

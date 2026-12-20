@@ -170,6 +170,18 @@ BEGIN
   RETURN NEW;
 END $function$;
 
+CREATE OR REPLACE FUNCTION public.money_doc(amount_minor bigint, code character)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE PARALLEL SAFE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT CASE WHEN amount_minor IS NULL THEN NULL ELSE jsonb_build_object(
+    'amount', round(amount_minor::numeric / (10::numeric ^ c.minor_units), c.minor_units)::text,
+    'currency', c.code) END
+  FROM currency c WHERE c.code = money_doc.code
+$function$;
+
 CREATE OR REPLACE FUNCTION public.ops_cancel_job(p_job_id bigint, p_actor text)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -190,6 +202,42 @@ BEGIN
   VALUES (NULL, p_actor, 'ops.job_cancelled', 'job', p_job_id::text,
           jsonb_build_object('task', v_task, 'was', v_status::text));
   RETURN true;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.ops_end_notice(p_notice uuid, p_actor text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF p_actor IS NULL OR p_actor !~ '^user:[0-9a-f-]{36}$' THEN
+    RAISE EXCEPTION 'actor must be user:<uuid>' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  UPDATE institution_notice SET ends_at = now() WHERE id = p_notice AND ends_at IS NULL;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO audit_log (household_id, actor, action, target_kind, target_id)
+  VALUES (NULL, p_actor, 'ops.notice_ended', 'institution_notice', p_notice::text);
+  RETURN true;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.ops_post_notice(p_institution uuid, p_severity severity, p_title text, p_body text, p_actor text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_id uuid;
+BEGIN
+  IF p_actor IS NULL OR p_actor !~ '^user:[0-9a-f-]{36}$' THEN
+    RAISE EXCEPTION 'actor must be user:<uuid>' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  INSERT INTO institution_notice (institution_id, severity, title, body, created_by)
+  VALUES (p_institution, p_severity, p_title, p_body, p_actor) RETURNING id INTO v_id;
+  INSERT INTO audit_log (household_id, actor, action, target_kind, target_id, meta)
+  VALUES (NULL, p_actor, 'ops.notice_posted', 'institution_notice', v_id::text,
+          jsonb_build_object('institution_id', p_institution, 'severity', p_severity::text));
+  RETURN v_id;
 END $function$;
 
 CREATE OR REPLACE FUNCTION public.ops_retry_job(p_job_id bigint, p_actor text)
@@ -931,9 +979,11 @@ CREATE TABLE balance_observation (
   source_ref text,
   certainty certainty NOT NULL DEFAULT 'reported'::certainty,
   ingested_at timestamp with time zone NOT NULL DEFAULT now(),
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
   CONSTRAINT balance_observation_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
   CONSTRAINT balance_observation_currency_fkey FOREIGN KEY (currency) REFERENCES currency(code),
   CONSTRAINT balance_observation_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT balance_observation_id_key UNIQUE (id),
   CONSTRAINT balance_observation_pkey PRIMARY KEY (account_id, as_of, source)
 );
 
@@ -974,7 +1024,15 @@ CREATE TABLE connection (
   last_error_code text,
   consent_id uuid,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  display_name text,
+  status_since timestamp with time zone NOT NULL DEFAULT now(),
+  first_failure_at timestamp with time zone,
+  failure_count integer NOT NULL DEFAULT 0,
+  next_sync_at timestamp with time zone,
+  CONSTRAINT connection_adapter_known CHECK ((adapter = ANY (ARRAY['plaid'::text, 'flinks'::text, 'snaptrade'::text, 'questrade'::text, 'wealthsimple'::text, 'financekit'::text, 'file'::text, 'email'::text, 'wallet'::text, 'fixture'::text]))),
   CONSTRAINT connection_consent_id_household_id_fkey FOREIGN KEY (consent_id, household_id) REFERENCES consent(id, household_id),
+  CONSTRAINT connection_error_code_known CHECK (((last_error_code IS NULL) OR (last_error_code ~ '^[A-Za-z_]+$'::text))),
+  CONSTRAINT connection_failure_count_check CHECK ((failure_count >= 0)),
   CONSTRAINT connection_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT connection_id_household_id_key UNIQUE (id, household_id),
   CONSTRAINT connection_institution_id_fkey FOREIGN KEY (institution_id) REFERENCES institution(id),
@@ -985,6 +1043,23 @@ CREATE TABLE connection (
 ALTER TABLE connection ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE connection FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE connection_credential (
+  connection_id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  key_version integer NOT NULL,
+  secret_enc bytea NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  rotated_at timestamp with time zone,
+  CONSTRAINT connection_credential_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT connection_credential_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT connection_credential_key_version_check CHECK ((key_version >= 1)),
+  CONSTRAINT connection_credential_pkey PRIMARY KEY (connection_id)
+);
+
+ALTER TABLE connection_credential ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE connection_credential FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE consent (
   id uuid NOT NULL,
@@ -1013,6 +1088,51 @@ CREATE TABLE currency (
   CONSTRAINT currency_minor_units_check CHECK (((minor_units >= 0) AND (minor_units <= 4))),
   CONSTRAINT currency_pkey PRIMARY KEY (code)
 );
+
+CREATE TABLE data_key (
+  household_id uuid NOT NULL,
+  purpose text NOT NULL,
+  version integer NOT NULL,
+  kek_version integer NOT NULL,
+  wrapped bytea NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  retired_at timestamp with time zone,
+  CONSTRAINT data_key_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT data_key_kek_version_check CHECK ((kek_version >= 1)),
+  CONSTRAINT data_key_pkey PRIMARY KEY (household_id, purpose, version),
+  CONSTRAINT data_key_purpose_check CHECK ((purpose = ANY (ARRAY['payload'::text, 'credential'::text]))),
+  CONSTRAINT data_key_version_check CHECK ((version >= 1)),
+  CONSTRAINT data_key_wrapped_check CHECK (((length(wrapped) >= 40) AND (length(wrapped) <= 128)))
+);
+
+ALTER TABLE data_key ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE data_key FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE data_quality_finding (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  account_id uuid NOT NULL,
+  check_kind text NOT NULL,
+  detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'open'::text,
+  engine_version text NOT NULL,
+  inputs_hash text NOT NULL,
+  first_seen_at timestamp with time zone NOT NULL DEFAULT now(),
+  last_seen_at timestamp with time zone NOT NULL DEFAULT now(),
+  resolved_at timestamp with time zone,
+  CONSTRAINT data_quality_finding_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT data_quality_finding_check CHECK (((status = 'open'::text) = (resolved_at IS NULL))),
+  CONSTRAINT data_quality_finding_check_kind_check CHECK ((check_kind = ANY (ARRAY['inverted_sign'::text, 'currency_mismatch'::text, 'stale_liability'::text, 'missing_balance'::text]))),
+  CONSTRAINT data_quality_finding_detail_check CHECK ((jsonb_typeof(detail) = 'object'::text)),
+  CONSTRAINT data_quality_finding_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT data_quality_finding_pkey PRIMARY KEY (id),
+  CONSTRAINT data_quality_finding_status_check CHECK ((status = ANY (ARRAY['open'::text, 'fixed'::text, 'dismissed'::text])))
+);
+
+ALTER TABLE data_quality_finding ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE data_quality_finding FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE email_route (
   id uuid NOT NULL,
@@ -1156,6 +1276,48 @@ CREATE TABLE institution (
   CONSTRAINT institution_pkey PRIMARY KEY (id),
   CONSTRAINT institution_routing_valid CHECK (institution_routing_ok(routing))
 );
+
+CREATE TABLE institution_notice (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  institution_id uuid NOT NULL,
+  severity severity NOT NULL DEFAULT 'warning'::severity,
+  title text NOT NULL,
+  body text NOT NULL,
+  starts_at timestamp with time zone NOT NULL DEFAULT now(),
+  ends_at timestamp with time zone,
+  created_by text NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT institution_notice_body_check CHECK ((length(body) <= 2000)),
+  CONSTRAINT institution_notice_check CHECK (((ends_at IS NULL) OR (ends_at >= starts_at))),
+  CONSTRAINT institution_notice_institution_id_fkey FOREIGN KEY (institution_id) REFERENCES institution(id),
+  CONSTRAINT institution_notice_pkey PRIMARY KEY (id),
+  CONSTRAINT institution_notice_title_check CHECK (((length(title) >= 1) AND (length(title) <= 120)))
+);
+
+CREATE TABLE link_suggestion (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  connection_id uuid NOT NULL,
+  external_account_id text NOT NULL,
+  new_account_id uuid NOT NULL,
+  candidate_account_id uuid NOT NULL,
+  status text NOT NULL DEFAULT 'pending'::text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  decided_at timestamp with time zone,
+  CONSTRAINT link_suggestion_candidate_account_id_household_id_fkey FOREIGN KEY (candidate_account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT link_suggestion_check CHECK ((new_account_id <> candidate_account_id)),
+  CONSTRAINT link_suggestion_check1 CHECK (((status = 'pending'::text) = (decided_at IS NULL))),
+  CONSTRAINT link_suggestion_connection_id_external_account_id_candidate_key UNIQUE (connection_id, external_account_id, candidate_account_id),
+  CONSTRAINT link_suggestion_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT link_suggestion_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT link_suggestion_new_account_id_household_id_fkey FOREIGN KEY (new_account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT link_suggestion_pkey PRIMARY KEY (id),
+  CONSTRAINT link_suggestion_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'dismissed'::text])))
+);
+
+ALTER TABLE link_suggestion ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE link_suggestion FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE membership (
   user_id uuid NOT NULL,
@@ -1353,6 +1515,10 @@ CREATE TABLE provider_account_link (
   household_id uuid NOT NULL,
   mask text,
   first_seen_at timestamp with time zone NOT NULL DEFAULT now(),
+  name text,
+  history_from date,
+  invert_amounts boolean NOT NULL DEFAULT false,
+  unlinked_at timestamp with time zone,
   CONSTRAINT provider_account_link_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
   CONSTRAINT provider_account_link_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
   CONSTRAINT provider_account_link_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
@@ -1373,9 +1539,12 @@ CREATE TABLE raw_record (
   payload_enc bytea NOT NULL,
   payload_hash text NOT NULL,
   received_at timestamp with time zone NOT NULL DEFAULT now(),
+  key_version integer NOT NULL,
   CONSTRAINT raw_record_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
   CONSTRAINT raw_record_connection_id_kind_external_id_payload_hash_key UNIQUE (connection_id, kind, external_id, payload_hash),
   CONSTRAINT raw_record_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT raw_record_key_version_check CHECK ((key_version >= 1)),
+  CONSTRAINT raw_record_kind_known CHECK ((kind = ANY (ARRAY['txn'::text, 'balance'::text, 'holding'::text, 'activity'::text, 'statement_line'::text, 'email_alert'::text, 'wallet_tap'::text]))),
   CONSTRAINT raw_record_pkey PRIMARY KEY (id),
   CONSTRAINT raw_record_sync_run_id_household_id_fkey FOREIGN KEY (sync_run_id, household_id) REFERENCES sync_run(id, household_id)
 );
@@ -1437,6 +1606,7 @@ ALTER TABLE sync_change FORCE ROW LEVEL SECURITY;
 CREATE TABLE sync_epoch (
   singleton boolean NOT NULL DEFAULT true,
   epoch uuid NOT NULL,
+  compacted_below xid8 NOT NULL DEFAULT '0'::xid8,
   CONSTRAINT sync_epoch_pkey PRIMARY KEY (singleton),
   CONSTRAINT sync_epoch_singleton_check CHECK (singleton)
 );
@@ -1452,10 +1622,17 @@ CREATE TABLE sync_run (
   cursor_before text,
   cursor_after text,
   error_detail text,
+  trigger text NOT NULL DEFAULT 'scheduled'::text,
+  error_code text,
+  adapter_version text,
   CONSTRAINT sync_run_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT sync_run_counts_object CHECK (((counts IS NULL) OR (jsonb_typeof(counts) = 'object'::text))),
+  CONSTRAINT sync_run_error_code_check CHECK (((error_code IS NULL) OR (error_code = ANY (ARRAY['auth_required'::text, 'mfa_required'::text, 'institution_down'::text, 'rate_limited'::text, 'provider_error'::text, 'bad_data'::text, 'consent_revoked'::text, 'internal'::text])))),
   CONSTRAINT sync_run_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT sync_run_id_household_id_key UNIQUE (id, household_id),
-  CONSTRAINT sync_run_pkey PRIMARY KEY (id)
+  CONSTRAINT sync_run_outcome_known CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['success'::text, 'partial'::text, 'failed'::text, 'skipped'::text])))),
+  CONSTRAINT sync_run_pkey PRIMARY KEY (id),
+  CONSTRAINT sync_run_trigger_check CHECK ((trigger = ANY (ARRAY['scheduled'::text, 'manual'::text, 'app_open'::text, 'repair'::text, 'webhook'::text])))
 );
 
 ALTER TABLE sync_run ENABLE ROW LEVEL SECURITY;
@@ -1509,9 +1686,11 @@ CREATE TABLE txn (
   superseded_by uuid,
   updated_seq bigint NOT NULL DEFAULT 0,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  connection_id uuid,
   CONSTRAINT txn_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
   CONSTRAINT txn_check CHECK (((source = ANY (ARRAY['manual'::data_source, 'derived'::data_source])) OR (source_ref IS NOT NULL))),
   CONSTRAINT txn_check1 CHECK (((orig_amount_minor IS NULL) = (orig_currency IS NULL))),
+  CONSTRAINT txn_connection_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE SET NULL (connection_id),
   CONSTRAINT txn_currency_fkey FOREIGN KEY (currency) REFERENCES currency(code),
   CONSTRAINT txn_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT txn_id_household_id_key UNIQUE (id, household_id),
@@ -1546,6 +1725,32 @@ CREATE TABLE txn_annotation (
 ALTER TABLE txn_annotation ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE txn_annotation FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE txn_duplicate_review (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  txn_id uuid NOT NULL,
+  duplicate_of_txn_id uuid NOT NULL,
+  score numeric(4,3) NOT NULL,
+  status text NOT NULL DEFAULT 'pending'::text,
+  engine_version text NOT NULL,
+  decided_by text,
+  decided_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT txn_duplicate_review_check CHECK ((txn_id <> duplicate_of_txn_id)),
+  CONSTRAINT txn_duplicate_review_check1 CHECK (((status = 'pending'::text) = (decided_at IS NULL))),
+  CONSTRAINT txn_duplicate_review_duplicate_of_txn_id_household_id_fkey FOREIGN KEY (duplicate_of_txn_id, household_id) REFERENCES txn(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT txn_duplicate_review_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT txn_duplicate_review_pkey PRIMARY KEY (id),
+  CONSTRAINT txn_duplicate_review_score_check CHECK (((score >= (0)::numeric) AND (score <= (1)::numeric))),
+  CONSTRAINT txn_duplicate_review_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'confirmed'::text, 'dismissed'::text]))),
+  CONSTRAINT txn_duplicate_review_txn_id_duplicate_of_txn_id_key UNIQUE (txn_id, duplicate_of_txn_id),
+  CONSTRAINT txn_duplicate_review_txn_id_household_id_fkey FOREIGN KEY (txn_id, household_id) REFERENCES txn(id, household_id) ON DELETE CASCADE
+);
+
+ALTER TABLE txn_duplicate_review ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE txn_duplicate_review FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE txn_split (
   txn_id uuid NOT NULL,
@@ -1611,11 +1816,17 @@ CREATE INDEX auth_session_user ON public.auth_session USING btree (user_id);
 
 CREATE UNIQUE INDEX category_system_key ON public.category USING btree (key) WHERE (household_id IS NULL);
 
+CREATE INDEX connection_due ON public.connection USING btree (next_sync_at) WHERE (status <> 'disabled'::conn_status);
+
 CREATE UNIQUE INDEX consent_one_active ON public.consent USING btree (household_id, person_id, kind) NULLS NOT DISTINCT WHERE (revoked_at IS NULL);
+
+CREATE UNIQUE INDEX data_quality_finding_open ON public.data_quality_finding USING btree (account_id, check_kind) WHERE (status = 'open'::text);
 
 CREATE INDEX email_route_person ON public.email_route USING btree (household_id, person_id);
 
 CREATE INDEX idempotency_key_expiry ON public.idempotency_key USING btree (expires_at);
+
+CREATE INDEX institution_notice_active ON public.institution_notice USING btree (institution_id) WHERE (ends_at IS NULL);
 
 CREATE INDEX ops_run_kind_started ON public.ops_run USING btree (kind, started_at DESC);
 
@@ -1639,13 +1850,25 @@ CREATE INDEX procrastinate_periodic_defers_job_id_fkey_v1 ON public.procrastinat
 
 CREATE INDEX idx_procrastinate_workers_last_heartbeat ON public.procrastinate_workers USING btree (last_heartbeat);
 
+CREATE INDEX provider_account_link_account ON public.provider_account_link USING btree (account_id);
+
+CREATE INDEX raw_record_connection_received ON public.raw_record USING btree (connection_id, received_at, id);
+
 CREATE INDEX sync_change_household_xid ON public.sync_change USING btree (household_id, change_xid);
 
 CREATE INDEX sync_change_system_xid ON public.sync_change USING btree (change_xid) WHERE (household_id IS NULL);
 
+CREATE INDEX sync_run_connection_started ON public.sync_run USING btree (connection_id, started_at DESC);
+
 CREATE INDEX txn_account_date ON public.txn USING btree (account_id, posted_on DESC);
 
+CREATE INDEX txn_account_posted ON public.txn USING btree (account_id, posted_on DESC);
+
 CREATE INDEX txn_dedupe ON public.txn USING btree (household_id, dedupe_key);
+
+CREATE INDEX txn_household_dedupe ON public.txn USING btree (household_id, dedupe_key);
+
+CREATE INDEX txn_duplicate_review_pending ON public.txn_duplicate_review USING btree (household_id) WHERE (status = 'pending'::text);
 
 CREATE INDEX webauthn_credential_user ON public.webauthn_credential USING btree (user_id);
 
@@ -1723,7 +1946,22 @@ CREATE POLICY hh_isolation ON connection AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY sched_due ON connection AS PERMISSIVE FOR SELECT TO dg_sched
+  USING (true);
+
+CREATE POLICY hh_isolation ON connection_credential AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
 CREATE POLICY hh_isolation ON consent AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON data_key AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON data_quality_finding AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
@@ -1753,6 +1991,10 @@ CREATE POLICY user_isolation ON idempotency_key AS PERMISSIVE FOR ALL TO dg_app
   WITH CHECK ((user_id = app_user_id()));
 
 CREATE POLICY hh_isolation ON insight AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON link_suggestion AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
@@ -1829,6 +2071,12 @@ CREATE POLICY hh_isolation ON rule AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY sync_change_compact ON sync_change AS PERMISSIVE FOR SELECT TO dg_compact
+  USING (true);
+
+CREATE POLICY sync_change_compact_delete ON sync_change AS PERMISSIVE FOR DELETE TO dg_compact
+  USING (true);
+
 CREATE POLICY sync_change_log ON sync_change AS PERMISSIVE FOR INSERT TO dg_owner
   WITH CHECK (true);
 
@@ -1848,6 +2096,10 @@ CREATE POLICY hh_isolation ON txn AS PERMISSIVE FOR ALL TO public
   WITH CHECK ((household_id = app_household()));
 
 CREATE POLICY hh_isolation ON txn_annotation AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON txn_duplicate_review AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
@@ -1874,9 +2126,13 @@ CREATE TRIGGER audit_log_guard BEFORE DELETE OR UPDATE ON public.audit_log FOR E
 
 CREATE TRIGGER audit_log_guard_truncate BEFORE TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION audit_log_guard();
 
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.balance_observation FOR EACH ROW EXECUTE FUNCTION sync_log('balance_observation', 'household_id', 'id');
+
 CREATE TRIGGER category_parent_check BEFORE INSERT OR UPDATE OF parent_id, household_id ON public.category FOR EACH ROW EXECUTE FUNCTION category_parent_check();
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.category FOR EACH ROW EXECUTE FUNCTION sync_log('category', 'household_id', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.connection FOR EACH ROW EXECUTE FUNCTION sync_log('connection', 'household_id', 'id');
 
 CREATE TRIGGER consent_revoke_only BEFORE UPDATE ON public.consent FOR EACH ROW EXECUTE FUNCTION consent_revoke_only();
 
@@ -1884,11 +2140,17 @@ CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.consent FOR E
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.currency FOR EACH ROW EXECUTE FUNCTION sync_log('currency', '', 'code');
 
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.data_quality_finding FOR EACH ROW EXECUTE FUNCTION sync_log('data_quality_finding', 'household_id', 'id');
+
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.fx_rate FOR EACH ROW EXECUTE FUNCTION sync_log('fx_rate', '', 'base', 'quote', 'as_of', 'source');
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.household FOR EACH ROW EXECUTE FUNCTION sync_log('household', 'id', 'id');
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.institution FOR EACH ROW EXECUTE FUNCTION sync_log('institution', '', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.institution_notice FOR EACH ROW EXECUTE FUNCTION sync_log('institution_notice', '', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.link_suggestion FOR EACH ROW EXECUTE FUNCTION sync_log('link_suggestion', 'household_id', 'id');
 
 CREATE CONSTRAINT TRIGGER membership_keeps_an_owner AFTER DELETE OR UPDATE ON public.membership DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION membership_keeps_an_owner();
 
@@ -1913,6 +2175,14 @@ CREATE TRIGGER procrastinate_trigger_scheduled_events_v1 AFTER INSERT OR UPDATE 
 CREATE TRIGGER procrastinate_trigger_status_events_insert_v1 AFTER INSERT ON public.procrastinate_jobs FOR EACH ROW WHEN ((new.status = 'todo'::procrastinate_job_status)) EXECUTE FUNCTION procrastinate_trigger_function_status_events_insert_v1();
 
 CREATE TRIGGER procrastinate_trigger_status_events_update_v1 AFTER UPDATE OF status ON public.procrastinate_jobs FOR EACH ROW EXECUTE FUNCTION procrastinate_trigger_function_status_events_update_v1();
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.provider_account_link FOR EACH ROW EXECUTE FUNCTION sync_log('provider_account_link', 'household_id', 'connection_id', 'external_account_id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.sync_run FOR EACH ROW EXECUTE FUNCTION sync_log('sync_run', 'household_id', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.txn FOR EACH ROW EXECUTE FUNCTION sync_log('txn', 'household_id', 'id');
+
+CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.txn_duplicate_review FOR EACH ROW EXECUTE FUNCTION sync_log('txn_duplicate_review', 'household_id', 'id');
 
 CREATE TRIGGER txn_split_category_check BEFORE INSERT OR UPDATE OF category_id ON public.txn_split FOR EACH ROW EXECUTE FUNCTION txn_split_category_check();
 
@@ -1941,6 +2211,10 @@ GRANT INSERT, SELECT, UPDATE ON consent TO dg_app;
 
 GRANT SELECT ON currency TO dg_app;
 
+GRANT INSERT, SELECT ON data_key TO dg_app;
+
+GRANT INSERT, SELECT, UPDATE ON data_quality_finding TO dg_app;
+
 GRANT DELETE, INSERT, SELECT, UPDATE ON email_route TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON financial_event TO dg_app;
@@ -1954,6 +2228,10 @@ GRANT DELETE, INSERT, SELECT ON idempotency_key TO dg_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON insight TO dg_app;
 
 GRANT SELECT ON institution TO dg_app;
+
+GRANT SELECT ON institution_notice TO dg_app;
+
+GRANT INSERT, SELECT, UPDATE ON link_suggestion TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON membership TO dg_app;
 
@@ -1995,6 +2273,10 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON txn TO dg_app;
 
 GRANT INSERT, SELECT ON txn_annotation TO dg_app;
 
+GRANT SELECT ON txn_current TO dg_app;
+
+GRANT INSERT, SELECT, UPDATE ON txn_duplicate_review TO dg_app;
+
 GRANT INSERT, SELECT ON txn_split TO dg_app;
 
 GRANT INSERT, SELECT ON webauthn_credential TO dg_app;
@@ -2006,6 +2288,14 @@ GRANT SELECT ON auth_session TO dg_auth;
 GRANT DELETE ON idempotency_key TO dg_auth;
 
 GRANT INSERT, SELECT ON ops_run TO dg_backup;
+
+GRANT DELETE, SELECT ON sync_change TO dg_compact;
+
+GRANT SELECT ON sync_epoch TO dg_compact;
+
+GRANT DELETE, INSERT, SELECT, UPDATE ON connection_credential TO dg_cred;
+
+GRANT INSERT, SELECT ON data_key TO dg_cred;
 
 GRANT INSERT, SELECT, UPDATE ON outbox_delivery TO dg_dispatcher;
 
@@ -2057,6 +2347,8 @@ GRANT SELECT (credential_id, id, public_key, revoked_at, sign_count, user_id) ON
 
 GRANT UPDATE (detail, finished_at, status) ON ops_run TO dg_backup;
 
+GRANT UPDATE (compacted_below) ON sync_epoch TO dg_compact;
+
 GRANT UPDATE (processed_at) ON outbox_event TO dg_dispatcher;
 
 GRANT SELECT (as_of, base, fetched_at, quote, source) ON fx_rate TO dg_ops;
@@ -2066,3 +2358,5 @@ GRANT SELECT (finished_at, host, id, kind, started_at, status) ON ops_run TO dg_
 GRANT SELECT (created_at, id, processed_at, type) ON outbox_event TO dg_ops;
 
 GRANT SELECT (attempts, id, priority, queue_name, scheduled_at, status, task_name, worker_id) ON procrastinate_jobs TO dg_ops;
+
+GRANT SELECT (household_id, id, next_sync_at, status) ON connection TO dg_sched;
