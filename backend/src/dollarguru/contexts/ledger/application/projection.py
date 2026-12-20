@@ -43,8 +43,8 @@ TXN_KINDS = frozenset(
 class TxnInput:
     txn_id: UUID  # stable: the same raw identity always projects onto the same row
     account_id: UUID
-    connection_id: UUID
-    raw_record_id: UUID
+    connection_id: UUID | None  # None for manual entries
+    raw_record_id: UUID | None  # None for manual entries (no raw record behind them)
     external_id: str
     identity: str  # "<connection>|<external id>"
     source: DataSource
@@ -147,6 +147,29 @@ def _candidate(t: TxnInput) -> Candidate:
     )
 
 
+async def review_new(store: ProjectionStore, ids: Ids, t: TxnInput, report: ApplyReport) -> None:
+    """After a new or changed row: supersede the pending row it posts, hold suspected
+    duplicates for review (FR-007)."""
+    me = _candidate(t)
+    day = me.day
+    if day is None:
+        return
+    pool = [
+        c
+        for c in await store.candidates(t.account_id, day - WINDOW, day + WINDOW)
+        if c.txn_id != t.txn_id
+    ]
+    if not me.pending:
+        pending = dedupe.match_pending(me, pool)
+        if pending is not None and await store.supersede(pending, t.txn_id):
+            report.superseded += 1
+        pool = [c for c in pool if c.txn_id != pending]
+    decided = await store.decided_pairs(t.txn_id)
+    for d in dedupe.suspected_duplicates(me, pool, decided):
+        if await store.hold_duplicate(d.txn_id, d.duplicate_of, d.score, ids.new()):
+            report.suspected_duplicates += 1
+
+
 async def apply(
     store: ProjectionStore,
     ids: Ids,
@@ -159,25 +182,10 @@ async def apply(
         key = dedupe.dedupe_key(t.account_id, t.posted_on, t.amount, t.description)
         outcome = await store.upsert_txn(t, key)
         setattr(report, f"txns_{outcome}", getattr(report, f"txns_{outcome}") + 1)
-        me = _candidate(t)
-        day = me.day
-        report.touch(t.account_id, day)
-        if outcome == "unchanged" or day is None:
+        report.touch(t.account_id, _candidate(t).day)
+        if outcome == "unchanged":
             continue
-        pool = [
-            c
-            for c in await store.candidates(t.account_id, day - WINDOW, day + WINDOW)
-            if c.txn_id != t.txn_id
-        ]
-        if not me.pending:
-            pending = dedupe.match_pending(me, pool)
-            if pending is not None and await store.supersede(pending, t.txn_id):
-                report.superseded += 1
-            pool = [c for c in pool if c.txn_id != pending]
-        decided = await store.decided_pairs(t.txn_id)
-        for d in dedupe.suspected_duplicates(me, pool, decided):
-            if await store.hold_duplicate(d.txn_id, d.duplicate_of, d.score, ids.new()):
-                report.suspected_duplicates += 1
+        await review_new(store, ids, t, report)
     for b in balances:
         if await store.add_balance(b):
             report.balances_new += 1

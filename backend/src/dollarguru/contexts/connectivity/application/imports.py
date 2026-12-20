@@ -496,6 +496,38 @@ async def delete_document(
     return discarded
 
 
+@dataclass(frozen=True, slots=True)
+class Preview:
+    batch: BatchRow
+    statement: ParsedStatement | None
+    needs: Mapping[str, Any]
+    checks: Mapping[str, Any]
+    extractor: str | None
+    review_required: bool
+
+
+async def preview(ws: ImportWorkspace, household_id: UUID, batch_id: UUID) -> Preview:
+    """What the person reviews before commit: accounts and targets, rows, checks, questions."""
+    async with ws.tx(household_id) as tx:
+        b = await _batch(tx, batch_id, lock=False)
+        ext = await tx.documents.extraction(b.extraction_id) if b.extraction_id else None
+    result = (ext.result if ext else None) or {}
+    statement = statement_from_json(result["statement"]) if result.get("statement") else None
+    return Preview(
+        batch=b,
+        statement=statement,
+        needs=result.get("needs") or {},
+        checks=ext.checks if ext else {},
+        extractor=ext.extractor if ext else None,
+        review_required=bool(ext and ext.status == "needs_review"),
+    )
+
+
+async def recent(ws: ImportWorkspace, household_id: UUID, limit: int = 50) -> list[BatchRow]:
+    async with ws.tx(household_id) as tx:
+        return await tx.imports.batches(limit)
+
+
 # ================================================================== worker side
 
 

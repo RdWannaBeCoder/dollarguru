@@ -27,6 +27,7 @@ from dollarguru.contexts.ledger.application.accounts import (
     ReviewRow,
     TxnRow,
 )
+from dollarguru.contexts.ledger.application.manual import ManualTxnRow
 from dollarguru.contexts.ledger.application.projection import BalanceInput, TxnInput
 from dollarguru.core.currency import Currency
 from dollarguru.core.money import Money
@@ -102,6 +103,31 @@ _CREATE_ACCOUNT = text(
     "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
     "institution_id) VALUES (:id, app_household(), :name, CAST(:kind AS account_kind), "
     ":subtype, :currency, :jurisdiction, :institution_id)"
+)
+_CREATE_MANUAL_ACCOUNT = text(
+    "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
+    "institution_id, visibility, opened_on) VALUES (:id, app_household(), :name, "
+    "CAST(:kind AS account_kind), :subtype, :currency, :jurisdiction, :institution_id, "
+    "CAST(:visibility AS visibility), :opened_on)"
+)
+_SET_OWNER = text(
+    "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps) "
+    "VALUES (:account_id, :person_id, app_household(), :bps)"
+)
+_PERSONS = text("SELECT id FROM person WHERE household_id = app_household()")
+_INSERT_MANUAL_TXN = text(
+    "INSERT INTO txn (id, household_id, account_id, posted_on, amount_minor, currency, "
+    "description_raw, kind, dedupe_key, source, certainty, observed_at) VALUES (:id, "
+    "app_household(), :account_id, :posted_on, :amount_minor, :currency, :description, "
+    "CAST(:kind AS txn_kind), :dedupe_key, 'manual', 'user_asserted', :observed_at)"
+)
+_MANUAL_TXN = text(
+    "SELECT id, account_id, source::text, voided_at IS NOT NULL, superseded_by IS NOT NULL "
+    "FROM txn WHERE id = :id"
+)
+_VOID_TXN = text(
+    "UPDATE txn SET voided_at = :at, void_reason = :reason, updated_seq = updated_seq + 1 "
+    "WHERE id = :id AND voided_at IS NULL"
 )
 _CREATE_OWNER = text(
     "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps) "
@@ -215,6 +241,8 @@ class SqlLedgerStore:
     # ------------------------------------------------------------------ projection
 
     async def upsert_txn(self, txn: TxnInput, dedupe_key: str) -> str:
+        if txn.raw_record_id is None:
+            raise ValueError("projected transactions come from a raw record")
         orig = txn.original_amount
         row = (
             await self._s.execute(
@@ -325,6 +353,59 @@ class SqlLedgerStore:
             await self._s.execute(
                 _CREATE_OWNER, {"account_id": new.account_id, "person_id": new.owner_person_id}
             )
+
+    # ------------------------------------------------------------------ manual entry (M1.2)
+
+    async def create_manual_account(
+        self, new: NewAccount, *, visibility: str, opened_on: date | None
+    ) -> None:
+        await self._s.execute(
+            _CREATE_MANUAL_ACCOUNT,
+            {
+                "id": new.account_id,
+                "name": new.name,
+                "kind": new.kind,
+                "subtype": new.subtype,
+                "currency": new.currency,
+                "jurisdiction": new.jurisdiction,
+                "institution_id": new.institution_id,
+                "visibility": visibility,
+                "opened_on": opened_on,
+            },
+        )
+
+    async def set_owners(self, account_id: UUID, owners: Sequence[tuple[UUID, int]]) -> None:
+        for person_id, bps in owners:
+            await self._s.execute(
+                _SET_OWNER, {"account_id": account_id, "person_id": person_id, "bps": bps}
+            )
+
+    async def person_ids(self) -> frozenset[UUID]:
+        return frozenset(r[0] for r in (await self._s.execute(_PERSONS)).all())
+
+    async def insert_manual_txn(self, txn: TxnInput, dedupe_key: str) -> None:
+        await self._s.execute(
+            _INSERT_MANUAL_TXN,
+            {
+                "id": txn.txn_id,
+                "account_id": txn.account_id,
+                "posted_on": txn.posted_on,
+                "amount_minor": txn.amount.amount_minor,
+                "currency": txn.amount.currency.code,
+                "description": txn.description,
+                "kind": txn.resolved_kind,
+                "dedupe_key": dedupe_key,
+                "observed_at": txn.observed_at,
+            },
+        )
+
+    async def manual_txn(self, txn_id: UUID) -> ManualTxnRow | None:
+        r = (await self._s.execute(_MANUAL_TXN, {"id": txn_id})).first()
+        return None if r is None else ManualTxnRow(r[0], r[1], r[2], bool(r[3]), bool(r[4]))
+
+    async def void_txn(self, txn_id: UUID, reason: str, at: datetime) -> bool:
+        result = await self._s.execute(_VOID_TXN, {"id": txn_id, "reason": reason, "at": at})
+        return _rowcount(result) == 1
 
     async def accounts_for_matching(self) -> list[tuple[UUID, UUID | None, str, str, bool]]:
         rows = (await self._s.execute(_MATCHING)).all()

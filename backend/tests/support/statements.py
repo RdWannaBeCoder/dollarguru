@@ -100,8 +100,13 @@ def rbc_chequing_pdf(lines: Sequence[Line] = RIVERA_DECEMBER, opening: Decimal =
     c.drawString(40, y - 50, f"Opening Balance  ${_money(opening)}")
     c.drawString(40, y - 65, f"Closing Balance  ${_money(closing(lines, opening))}")
     y -= 100
-    for x, label in ((40, "Date"), (100, "Description"), (330, "Withdrawals ($)"),
-                     (430, "Deposits ($)"), (520, "Balance ($)")):
+    for x, label in (
+        (40, "Date"),
+        (100, "Description"),
+        (330, "Withdrawals ($)"),
+        (430, "Deposits ($)"),
+        (520, "Balance ($)"),
+    ):
         c.drawString(x, y, label)
     y -= 15
     c.drawString(40, y, "Dec 1")

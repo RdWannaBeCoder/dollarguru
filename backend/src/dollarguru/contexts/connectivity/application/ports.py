@@ -17,8 +17,7 @@ from typing import Protocol
 from uuid import UUID
 
 from dollarguru.contexts.connectivity.domain.adapter import SourceAdapter
-from dollarguru.contexts.ledger.application.accounts import LedgerStore
-from dollarguru.contexts.ledger.application.projection import ProjectionStore
+from dollarguru.contexts.ledger.application.manual import ManualStore
 from dollarguru.contexts.platform.application.audit import AuditStore
 from dollarguru.contexts.platform.application.fx import FxReadStore
 from dollarguru.contexts.platform.application.keys import HouseholdKeys
@@ -226,8 +225,9 @@ class ConnectivityStore(Protocol):
     async def emit(self, type: str, aggregate_id: UUID, payload: Mapping[str, object]) -> None: ...
 
 
-class LedgerPort(LedgerStore, ProjectionStore, Protocol):
-    """The ledger's application-level store, as the connectivity services use it."""
+class LedgerPort(ManualStore, Protocol):
+    """The ledger's application-level store, as the connectivity services use it (accounts,
+    projection and, since M1.2, manual entry)."""
 
 
 class Tx(Protocol):

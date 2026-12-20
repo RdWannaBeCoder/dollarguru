@@ -7,8 +7,10 @@ child process. Files are synthetic Rivera statements (tests/support/statements.p
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -18,6 +20,7 @@ from typing import Any
 import psycopg
 import pytest
 from alembic import command
+from fastapi.testclient import TestClient
 
 from dollarguru.contexts.connectivity.application import imports, sync
 from dollarguru.contexts.connectivity.application.import_ports import WorkerTools
@@ -26,7 +29,11 @@ from dollarguru.contexts.connectivity.infrastructure.parse_sandbox import Sandbo
 from dollarguru.contexts.documents.application.extraction import LlmSettings
 from dollarguru.contexts.documents.application.ports import ReaderAnswer
 from dollarguru.contexts.platform.application.keys import IntakeOpener, Kek
+from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.db.engine import make_engine, make_session_factory
+from dollarguru.db.settings import DatabaseSettings
+from dollarguru.db.web import Principal, current_principal
+from dollarguru.entrypoints.api import create_app
 from dollarguru.entrypoints.connectivity import (
     SqlWorkspace,
     bind_file_source,
@@ -118,7 +125,7 @@ class Rig:
         b = await self.upload(data)
         assert await self.parse(b) == "parsed"
         b = await self.batch(b.batch_id)
-        targets = {k: imports.NEW for k in await self.account_keys(b)}
+        targets = dict.fromkeys(await self.account_keys(b), imports.NEW)
         unanswered = {k: v for k, v in targets.items() if k not in (b.options.get("targets") or {})}
         if unanswered:
             b = await imports.answer(
@@ -135,7 +142,7 @@ class Rig:
 
     async def account_keys(self, b: imports.BatchRow) -> list[str]:
         async with self.api.tx(self.hh) as tx:
-            st_ = await imports._statement(tx, b)  # noqa: SLF001 - test reads the preview
+            st_ = await imports._statement(tx, b)
         assert st_ is not None
         return [a.key for a in st_.accounts]
 
@@ -168,7 +175,7 @@ def lines(*extra: st.Line, base: tuple[st.Line, ...] = st.RIVERA_DECEMBER) -> li
 
 
 @pytest.mark.anyio
-async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> None:
+async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> None:  # noqa: PLR0915 - one story, step by step
     account = "07777-1234567"
     data = st.rbc_csv(account=account)
     b = await rig.upload(data)
@@ -180,7 +187,8 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
 
     assert await rig.parse(b) == "parsed"
     b = await rig.batch(b.batch_id)
-    assert b.status == "needs_input" and b.needs == "accounts"  # a new account: you must pick
+    assert b.status == "needs_input"
+    assert b.needs == "accounts"
     assert b.counts["rows"] == 6
     assert b.parser == "csv:rbc@1"
     assert b.document_id is not None
@@ -190,7 +198,9 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
     blob = next((rig.api.blobs_root / str(rig.hh)).rglob(blob_id))
     assert b"TIM HORTONS" not in blob.read_bytes()
     # The full account number is stored nowhere; the preview keeps the last four digits.
-    [(result,)] = q(rig.env, "SELECT result::text FROM extraction WHERE id = %s", (b.extraction_id,))
+    [(result,)] = q(
+        rig.env, "SELECT result::text FROM extraction WHERE id = %s", (b.extraction_id,)
+    )
     assert "1234567" not in result.replace("4567", "")  # only the mask "4567" may appear
     assert "07777" not in result
 
@@ -208,17 +218,20 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
         "SELECT account_number_hmac, mask FROM provider_account_link WHERE connection_id = %s",
         (b.connection_id,),
     )
-    assert len(link_hmac) == 64 and mask == "4567"
+    assert len(link_hmac) == 64
+    assert mask == "4567"
     [(adapter, nxt)] = q(
         rig.env, "SELECT adapter, next_sync_at FROM connection WHERE id = %s", (b.connection_id,)
     )
-    assert adapter == "file" and nxt is None  # no schedule for statement imports
+    assert adapter == "file"
+    assert nxt is None
 
     # The same file again: caught as a duplicate before anything is parsed.
     again = await rig.upload(data)
     assert await rig.parse(again) == "duplicate_file"
     again = await rig.batch(again.batch_id)
-    assert again.status == "failed" and again.duplicate_of == b.batch_id
+    assert again.status == "failed"
+    assert again.duplicate_of == b.batch_id
 
     # A later export overlapping the first: only the new row is added, on the same account,
     # without asking (the account number is remembered).
@@ -234,10 +247,13 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
 
     # Undo the overlap: only its own new row is voided; rows the first file vouches for stay.
     undone = await imports.undo(rig.api, rig.hh, over.batch_id, actor="u")
-    assert undone.status == "undone" and undone.counts["voided_txns"] == 1
+    assert undone.status == "undone"
+    assert undone.counts["voided_txns"] == 1
     [(voided,)] = q(rig.env, "SELECT count(*) FROM txn WHERE void_reason = 'import_undone'")
     assert voided == 1
-    [(live,)] = q(rig.env, "SELECT count(*) FROM txn_current WHERE connection_id = %s", (b.connection_id,))
+    [(live,)] = q(
+        rig.env, "SELECT count(*) FROM txn_current WHERE connection_id = %s", (b.connection_id,)
+    )
     assert live == 6
 
     # Re-projection does not bring the undone row back.
@@ -295,7 +311,8 @@ async def test_ambiguous_dates_ask_then_reparse(rig: Rig) -> None:
     b = await rig.upload(st.qif(early, dmy=True))
     assert await rig.parse(b) == "parsed"
     b = await rig.batch(b.batch_id)
-    assert b.status == "needs_input" and b.needs == "date_format"
+    assert b.status == "needs_input"
+    assert b.needs == "date_format"
     b = await imports.answer(
         rig.api, rig.hh, b.batch_id, imports.Answers(date_format="DD/MM/YYYY"), actor="u"
     )
@@ -326,7 +343,8 @@ async def test_discard_and_document_delete(rig: Rig) -> None:
     [(gone, deleted)] = q(
         rig.env, "SELECT blob_id, deleted_at FROM document WHERE id = %s", (b.document_id,)
     )
-    assert gone is None and deleted is not None
+    assert gone is None
+    assert deleted is not None
     assert not list((rig.api.blobs_root / str(rig.hh)).rglob(blob_id))
 
 
@@ -368,26 +386,35 @@ async def test_unknown_pdf_needs_consent_then_claude_reads_it_for_review(rig: Ri
     b = await rig.upload(st.unknown_pdf())
     assert await rig.parse(b) == "parsed"
     b = await rig.batch(b.batch_id)
-    assert b.status == "needs_input" and b.needs == "unknown_pdf"
+    assert b.status == "needs_input"
+    assert b.needs == "unknown_pdf"
     limits = imports.ClaudeLimits(True, LlmSettings())
     b = await imports.request_claude(rig.api, rig.hh, b.batch_id, actor="u", tools=limits)
     assert b.status == "extracting"
-    [(consents,)] = q(rig.env, "SELECT count(*) FROM consent WHERE kind = 'llm_document_extraction'")
+    [(consents,)] = q(
+        rig.env, "SELECT count(*) FROM consent WHERE kind = 'llm_document_extraction'"
+    )
     assert consents >= 1
 
     reader = FakeReader(_claude_answer("-777.77"))
     tools = WorkerTools(rig.tools.opener, rig.tools.parser, reader, LlmSettings())
     assert await imports.extract_batch(rig.worker, tools, rig.hh, b.batch_id) == "extracted"
     b = await rig.batch(b.batch_id)
-    assert b.status == "needs_input" and b.needs == "accounts"
+    assert b.status == "needs_input"
+    assert b.needs == "accounts"
     [(extractor, status, checks)] = q(
-        rig.env, "SELECT extractor, status, checks FROM extraction WHERE id = %s", (b.extraction_id,)
+        rig.env,
+        "SELECT extractor, status, checks FROM extraction WHERE id = %s",
+        (b.extraction_id,),
     )
-    assert extractor == "claude_vision:claude-opus-5-5" and status == "needs_review"
+    assert extractor == "claude_vision:claude-opus-5-5"
+    assert status == "needs_review"
     # 777.77 is not printed in the PDF: the text-layer check flags it.
     assert checks["a"]["results"]["text_layer"]["verdict"] == "fail"
     assert b.checks_ok is False
-    [(cost,)] = q(rig.env, "SELECT sum(cost_micros) FROM llm_usage WHERE document_id = %s", (b.document_id,))
+    [(cost,)] = q(
+        rig.env, "SELECT sum(cost_micros) FROM llm_usage WHERE document_id = %s", (b.document_id,)
+    )
     assert cost == 12_000 * 4 + 3_000 * 20
 
 
@@ -399,3 +426,193 @@ async def test_claude_cap_is_enforced(rig: Rig) -> None:
     with pytest.raises(imports.ImportConflictError) as err:
         await imports.request_claude(rig.api, rig.hh, b.batch_id, actor="u", tools=tight)
     assert err.value.code == "cap_reached"
+
+
+# ------------------------------------------------------------------ HTTP API
+
+
+def _user(key: str) -> uuid.UUID:
+    import yaml  # noqa: PLC0415 - only the API tests need the seed's namespace
+
+    data = yaml.safe_load(
+        (Path(__file__).parents[3] / "seed" / "rivera_household.yaml").read_text()
+    )
+    return uuid.uuid5(uuid.UUID(data["meta"]["id_namespace"]), f"user:{key}")
+
+
+@contextmanager
+def _client(
+    env: Env, blobs: Path, household: uuid.UUID, role: str = "owner"
+) -> Iterator[TestClient]:
+    app = create_app(DatabaseSettings(app_url=env.urls.app))
+    app.dependency_overrides[current_principal] = lambda: Principal(
+        UserId(_user("alex_user")), HouseholdId(household), role=role
+    )
+    with TestClient(app) as client:
+        app.state.connectivity = SqlWorkspace(
+            app.state.session_factory, None, build_adapters({}), clock=Clock(NOW), blobs_root=blobs
+        )
+        yield client
+
+
+def _worker(env: Env, blobs: Path, job: Callable[[SqlWorkspace, WorkerTools], Any]) -> Any:
+    """Run one worker step on its own engine and event loop, as the worker process would."""
+
+    async def go() -> Any:
+        engine = make_engine(env.urls.app, pool_size=2)
+        try:
+            ws = SqlWorkspace(
+                make_session_factory(engine),
+                KEK,
+                build_adapters({}),
+                clock=Clock(NOW),
+                blobs_root=blobs,
+            )
+            bind_file_source(ws)
+            opener = IntakeOpener(KEK)
+            await publish_intake_key(ws.sessions, opener)
+            return await job(ws, WorkerTools(opener, SandboxParser(), None, LlmSettings()))
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(go())
+
+
+def test_api_upload_preview_answer_commit_and_isolation(env: Env, tmp_path: Path) -> None:
+    hh = env.hh.a
+    _worker(env, tmp_path, lambda ws, tools: asyncio.sleep(0))  # publishes the intake key
+    with _client(env, tmp_path, hh) as c:
+        r = c.post(
+            "/v1/documents",
+            files={"file": ("ignored.csv", st.tangerine_csv(), "text/csv")},
+            data={"captured_via": "console"},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert r.status_code == 202, r.text
+        batch = r.json()
+        assert batch["status"] == "parsing"
+        assert batch["format"] == "csv"
+        batch_id = uuid.UUID(batch["id"])
+
+        out = _worker(env, tmp_path, lambda ws, tools: imports.parse_batch(ws, tools, hh, batch_id))
+        assert out == "parsed"
+
+        r = c.get(f"/v1/imports/{batch_id}", params={"limit": 2})
+        assert r.status_code == 200, r.text
+        detail = r.json()
+        assert detail["batch"]["needs"] == "accounts"
+        assert len(detail["rows"]) == 2
+        assert detail["rows_total"] > 2
+        assert detail["review_required"] is False
+        key = detail["accounts"][0]["key"]
+        assert detail["accounts"][0]["target"] is None
+
+        r = c.patch(f"/v1/imports/{batch_id}", json={"targets": {key: "new"}})
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "ready"
+        r = c.post(f"/v1/imports/{batch_id}/commit", json={})
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "committed"
+        assert [i["id"] for i in c.get("/v1/imports").json()["imports"]].count(str(batch_id)) == 1
+
+        # Committed imports cannot be discarded or answered again.
+        assert c.post(f"/v1/imports/{batch_id}/discard").status_code == 409
+        r = c.post("/v1/documents", files={"file": ("x.bin", b"\x00\x01\x02", "application/x")})
+        assert r.status_code == 422
+        assert r.json()["code"] == "unsupported_format"
+
+    # Household B cannot see A's import, nor its document.
+    with _client(env, tmp_path, env.hh.b) as c:
+        assert c.get(f"/v1/imports/{batch_id}").status_code == 404
+        assert c.post(f"/v1/imports/{batch_id}/undo").status_code == 404
+        assert str(batch_id) not in c.get("/v1/imports").text
+        assert c.delete(f"/v1/documents/{batch['id']}").status_code == 404
+
+    # A viewer may read but not upload.
+    with _client(env, tmp_path, hh, role="viewer") as c:
+        assert c.get(f"/v1/imports/{batch_id}").status_code == 200
+        r = c.post("/v1/documents", files={"file": ("a.csv", st.tangerine_csv(), "text/csv")})
+        assert r.status_code == 403
+
+
+def test_api_manual_account_balance_transactions(env: Env, tmp_path: Path) -> None:
+    hh = env.hh.a
+    [(person,)] = q(env, "SELECT id FROM person WHERE household_id = %s ORDER BY id LIMIT 1", (hh,))
+    with _client(env, tmp_path, hh) as c:
+        r = c.post(
+            "/v1/accounts",
+            json={
+                "name": "Cash envelope",
+                "kind": "cash",
+                "currency": "CAD",
+                "owners": [{"person_id": str(person), "share_bps": 10_000}],
+                "opening_balance": {"amount": "120.00", "currency": "CAD"},
+                "opening_on": "2026-12-01",
+            },
+        )
+        assert r.status_code == 201, r.text
+        account = r.json()["id"]
+        bad = c.post(
+            "/v1/accounts",
+            json={
+                "name": "x",
+                "kind": "cash",
+                "currency": "CAD",
+                "owners": [{"person_id": str(person), "share_bps": 5_000}],
+            },
+        )
+        assert bad.status_code == 422
+
+        r = c.post(
+            f"/v1/accounts/{account}/balances",
+            json={"amount": {"amount": "95.50", "currency": "CAD"}, "on": "2026-12-15"},
+        )
+        assert r.status_code == 201, r.text
+        [(minor, source, certainty)] = q(
+            env,
+            "SELECT current_minor, source::text, certainty::text FROM balance_observation "
+            "WHERE account_id = %s ORDER BY as_of DESC LIMIT 1",
+            (account,),
+        )
+        assert (minor, source, certainty) == (9550, "manual", "user_asserted")
+
+        txn = {
+            "posted_on": "2026-12-10",
+            "amount": {"amount": "-24.50", "currency": "CAD"},
+            "description": "Farmers market",
+        }
+        r = c.post(f"/v1/accounts/{account}/transactions", json=txn)
+        assert r.status_code == 201, r.text
+        first = r.json()["id"]
+        r = c.post(f"/v1/accounts/{account}/transactions", json=txn)
+        assert r.status_code == 201
+        assert r.json()["suspected_duplicates"] == 1
+
+        r = c.post(
+            f"/v1/transactions/{first}/correct",
+            json={**txn, "account_id": account, "amount": {"amount": "-25.40", "currency": "CAD"}},
+        )
+        assert r.status_code == 200, r.text
+        corrected = r.json()["id"]
+        assert corrected != first
+        r = c.post(f"/v1/transactions/{corrected}/void")
+        assert r.status_code == 200
+        assert r.json()["voided"] is True
+        [(reason,)] = q(env, "SELECT void_reason FROM txn WHERE id = %s", (corrected,))
+        assert reason == "manual_void"
+        # A synced or imported row is not a manual one: it cannot be voided by hand.
+        [(synced,)] = q(
+            env,
+            "SELECT id FROM txn WHERE household_id = %s AND source::text <> 'manual' LIMIT 1",
+            (hh,),
+        )
+        assert c.post(f"/v1/transactions/{synced}/void").status_code == 409
+        assert c.post(f"/v1/transactions/{corrected}/void").status_code == 409  # already removed
+
+    with _client(env, tmp_path, env.hh.b) as c:
+        r = c.post(
+            f"/v1/accounts/{account}/balances",
+            json={"amount": {"amount": "1.00", "currency": "CAD"}, "on": "2026-12-16"},
+        )
+        assert r.status_code == 404
+        assert c.post(f"/v1/transactions/{first}/void").status_code == 404
