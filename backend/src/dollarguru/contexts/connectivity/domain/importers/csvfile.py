@@ -58,6 +58,12 @@ class ColumnMapping:
     negate_kinds: tuple[str, ...] = ()  # account kinds whose outflows are written positive
     skip_values: tuple[tuple[int, str], ...] = ()  # rows to ignore, e.g. (status col, "pending")
     currency: str = "CAD"
+    # A column saying which way the money went ("Debit"/"Credit"), when the file's own sign
+    # cannot be trusted across account types: the amount's size is kept, its sign comes from
+    # here. A value not listed leaves the file's sign as it is.
+    direction: int | None = None
+    directions: tuple[tuple[str, int], ...] = ()  # (value casefolded, -1 out / +1 in)
+    account_kind: str | None = None  # every account in the file is of this kind
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -270,8 +276,13 @@ def _build(
         amount, cur = _amount(row, m)
         number = row[m.account].strip() if m.account is not None else None
         kind = kinds.get(row[m.kind].strip().casefold()) if m.kind is not None else None
+        kind = kind or m.account_kind
         if m.negate or (kind is not None and kind in m.negate_kinds):
             amount = -amount
+        if m.direction is not None:
+            way = dict(m.directions).get(row[m.direction].strip().casefold())
+            if way is not None:
+                amount = abs(amount) if way > 0 else -abs(amount)
         key = (number or "", cur)
         if key not in accounts:
             accounts[key] = ParsedAccount(
@@ -280,7 +291,8 @@ def _build(
         balance = None
         if m.balance is not None and row[m.balance].strip():
             balance = parse_amount(row[m.balance], currency(cur))
-        description = " ".join(row[c].strip() for c in m.description if row[c].strip())
+        # Exports pad descriptions with runs of spaces; one space is the same text.
+        description = " ".join(" ".join(row[c] for c in m.description).split())
         parsed.append(
             ParsedRow(
                 account_key=accounts[key].key,

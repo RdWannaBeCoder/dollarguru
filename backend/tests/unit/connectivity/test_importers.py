@@ -84,6 +84,27 @@ def test_the_same_statement_reads_the_same_in_csv_ofx_qif_and_pdf() -> None:
         assert got == want, result.statement.parser
 
 
+def test_scotiabank_exports_from_your_layouts() -> None:
+    want = [(x.on, Money.of(x.amount, CAD)) for x in st.RIVERA_DECEMBER]
+    cheq = parse(st.scotia_chequing_csv())
+    assert cheq.statement is not None
+    assert cheq.statement.parser == "csv:scotiabank@2"
+    assert [(r.posted_on, r.amount) for r in cheq.statement.rows] == want
+    assert cheq.statement.rows[0].description == "NORTHBANK MORTGAGE PMT Ref 123"
+    assert cheq.statement.rows[-1].balance_after == Money.of(st.closing(), CAD)
+    assert cheq.statement.warnings == ()
+
+    card = parse(st.scotia_card_csv())
+    assert card.statement is not None
+    assert card.statement.parser == "csv:scotiabank_card@1"
+    # Purchases print positive; "Type of Transaction" gives the direction. Pending is left out.
+    assert [(r.posted_on, r.amount) for r in card.statement.rows] == want
+    [account] = card.statement.accounts
+    assert account.kind == "credit_card"
+    assert account.mask == "4242"
+    assert card.statement.rows[1].description == "TIM HORTONS #1234 Restaurants (Point of sale)"
+
+
 def test_pdf_template_reads_opening_and_closing() -> None:
     result = parse(st.rbc_chequing_pdf())
     assert result.statement is not None
@@ -306,3 +327,37 @@ def test_cost_uses_the_dearest_price_for_an_unknown_model() -> None:
     prices = {"a": sd.Price(4, 20), "b": sd.Price(8, 40)}
     assert sd.cost_micros(prices, "a", 1000, 100) == 4000 + 2000
     assert sd.cost_micros(prices, "zzz", 1000, 100) == 8000 + 4000
+
+
+def test_pdf_wrapped_tail_joins_the_row_above() -> None:
+    """A description-only line followed by a dated row is the tail of the row before it."""
+    import io  # noqa: PLC0415
+
+    from reportlab.pdfgen import canvas  # noqa: PLC0415
+
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(612, 792))
+    c.drawString(45, 740, "Your RBC personal banking account statement")
+    c.drawString(45, 725, "FromDecember1,2026toDecember31,2026")
+    c.drawString(45, 710, "Openingbalance $10.00  Closingbalance $3205.50")
+    for x, label in ((45, "Date"), (90, "Description"), (319, "Withdrawals($)"),
+                     (424, "Deposits($)"), (554, "Balance($)")):  # fmt: skip
+        c.drawString(x, 680, label)
+    c.drawString(45, 665, "01Dec")
+    c.drawString(90, 665, "COFFEE")
+    c.drawRightString(370, 665, "4.50")
+    c.drawRightString(600, 665, "5.50")
+    c.drawString(90, 653, "SHOP #12")
+    c.drawString(45, 641, "03Dec")
+    c.drawString(90, 641, "PAYROLL")
+    c.drawRightString(470, 641, "3,200.00")
+    c.drawRightString(600, 641, "3,205.50")
+    c.drawString(90, 629, "Closingbalance")
+    c.save()
+    result = parse(buf.getvalue())
+    assert result.statement is not None
+    rows = [(r.posted_on.day, r.description, r.amount) for r in result.statement.rows]
+    assert rows == [
+        (1, "COFFEE SHOP #12", Money.of(Decimal("-4.50"), CAD)),
+        (3, "PAYROLL", Money.of(Decimal("3200.00"), CAD)),
+    ]

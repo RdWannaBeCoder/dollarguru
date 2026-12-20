@@ -56,10 +56,45 @@ TANGERINE = CsvProfile(
     provisional=True,
 )
 
+# Scotiabank's current "Download transactions" CSV, rebuilt from import_sniff.py layouts of
+# Rahul's own exports (2026-12-20). Both start with a "Filter" column that only the first row
+# fills (the search used for the export); it is ignored. Files are UTF-8 with a BOM and CRLF.
+_SCOTIA_DIRECTIONS = (("debit", -1), ("credit", 1))
+
 SCOTIABANK = CsvProfile(
     key="scotiabank",
+    version=2,
+    institution="scotiabank",
+    # Bank accounts: Amount is already signed, Balance is the running balance.
+    header=(
+        "filter",
+        "date",
+        "description",
+        "sub-description",
+        "type of transaction",
+        "amount",
+        "balance",
+    ),
+    shape=None,
+    mapping=ColumnMapping(
+        date=1,
+        description=(2, 3),
+        amounts=((5, "CAD"),),
+        balance=6,
+        direction=4,
+        directions=_SCOTIA_DIRECTIONS,
+    ),
+    date_format="YYYY-MM-DD",
+)
+
+SCOTIABANK_CARD = CsvProfile(
+    key="scotiabank_card",
     version=1,
     institution="scotiabank",
+    # Credit cards: purchases are written positive and payments negative, so the sign comes
+    # from "Type of Transaction" (Debit = money out). "Associated card number" is masked to its
+    # last four digits by the bank; it still tells two cards in one file apart. Pending rows are
+    # left out: they post later under another description and would only reach duplicate review.
     header=(
         "filter",
         "date",
@@ -68,15 +103,20 @@ SCOTIABANK = CsvProfile(
         "status",
         "type of transaction",
         "amount",
+        "associated card number",
     ),
     shape=None,
-    # Pending rows are left out: they post later under another description and would only
-    # reach the duplicate review. Posted rows are the record.
     mapping=ColumnMapping(
-        date=1, description=(2, 3), amounts=((6, "CAD"),), skip_values=((4, "pending"),)
+        date=1,
+        description=(2, 3),
+        amounts=((6, "CAD"),),
+        account=7,
+        skip_values=((4, "pending"),),
+        direction=5,
+        directions=_SCOTIA_DIRECTIONS,
+        account_kind="credit_card",
     ),
-    date_format=None,
-    provisional=True,
+    date_format="YYYY-MM-DD",
 )
 
 SCOTIABANK_LEGACY = CsvProfile(
@@ -91,4 +131,10 @@ SCOTIABANK_LEGACY = CsvProfile(
     provisional=True,
 )
 
-CSV_PROFILES: tuple[CsvProfile, ...] = (RBC, TANGERINE, SCOTIABANK, SCOTIABANK_LEGACY)
+CSV_PROFILES: tuple[CsvProfile, ...] = (
+    RBC,
+    TANGERINE,
+    SCOTIABANK,
+    SCOTIABANK_CARD,
+    SCOTIABANK_LEGACY,
+)

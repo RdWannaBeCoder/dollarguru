@@ -6,6 +6,7 @@ profiles and templates until they are rebuilt from `tools/import_sniff.py` outpu
 
 from __future__ import annotations
 
+import csv
 import io
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -57,6 +58,62 @@ def tangerine_csv(lines: Sequence[Line] = RIVERA_DECEMBER) -> bytes:
     return ("\n".join(out) + "\n").encode()
 
 
+_SCOTIA_FILTER = (
+    "Search filter (Posted dates and amounts), From date=2026-12-01, To date=2026-12-31"
+)
+
+
+def _crlf_bom(rows: Sequence[Sequence[str]]) -> bytes:
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\r\n").writerows(rows)
+    return b"\xef\xbb\xbf" + out.getvalue().encode()
+
+
+def scotia_chequing_csv(lines: Sequence[Line] = RIVERA_DECEMBER) -> bytes:
+    """Scotiabank's bank-account export as import_sniff.py showed it: a Filter column only the
+    first row fills, Amount signed, a running Balance, UTF-8 with BOM and CRLF."""
+    rows: list[list[str]] = [
+        ["Filter", "Date", "Description", "Sub-description", "Type of Transaction", "Amount",
+         "Balance"],
+    ]  # fmt: skip
+    bal = OPENING
+    for i, ln in enumerate(lines):
+        bal += ln.amount
+        rows.append([
+            _SCOTIA_FILTER if i == 0 else "",
+            ln.on.isoformat(),
+            ln.description,
+            "Ref 123 ",
+            "Debit" if ln.amount < 0 else "Credit",
+            f"{ln.amount:.2f}",
+            f"{bal:.2f}",
+        ])  # fmt: skip
+    return _crlf_bom(rows)
+
+
+def scotia_card_csv(lines: Sequence[Line] = RIVERA_DECEMBER, last4: str = "4242") -> bytes:
+    """Scotiabank's credit-card export: purchases positive, payments negative, a Status column
+    and the card number masked to its last four digits by the bank."""
+    rows: list[list[str]] = [
+        ["Filter", "Date", "Description", "Sub-description", "Status", "Type of Transaction",
+         "Amount", "Associated card number"],
+    ]  # fmt: skip
+    for i, ln in enumerate(lines):
+        rows.append([
+            _SCOTIA_FILTER if i == 0 else "",
+            ln.on.isoformat(),
+            f"{ln.description}   ",
+            "Restaurants (Point of sale)",
+            "posted",
+            "Debit" if ln.amount < 0 else "Credit",
+            f"{-ln.amount:.2f}",
+            f"************{last4}",
+        ])  # fmt: skip
+    rows.append(["", "2026-12-19", "PENDING THING", "", "pending", "Debit", "9.99",
+                 f"************{last4}"])  # fmt: skip
+    return _crlf_bom(rows)
+
+
 def ofx(lines: Sequence[Line] = RIVERA_DECEMBER, acctid: str = "5678901") -> bytes:
     trns = "".join(
         f"<STMTTRN><TRNTYPE>{'DEBIT' if ln.amount < 0 else 'CREDIT'}"
@@ -89,41 +146,51 @@ def _money(v: Decimal) -> str:
 
 
 def rbc_chequing_pdf(lines: Sequence[Line] = RIVERA_DECEMBER, opening: Decimal = OPENING) -> bytes:
+    """An RBC chequing statement in the layout import_sniff.py showed for real ones: words of the
+    summary run together, "01Dec" dates only on a day's first row, each row's description on one
+    line and its amounts on the next, and a reference code printed in the left margin."""
     from reportlab.pdfgen import canvas  # noqa: PLC0415 - test-only dependency
 
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(612, 792))
-    y = 750
-    c.drawString(40, y, "Royal Bank of Canada  Personal Banking Statement")
-    c.drawString(40, y - 15, "Rivera Household  Account 01234-5678901")
-    c.drawString(40, y - 30, "From December 1, 2026 to December 31, 2026")
-    c.drawString(40, y - 50, f"Opening Balance  ${_money(opening)}")
-    c.drawString(40, y - 65, f"Closing Balance  ${_money(closing(lines, opening))}")
-    y -= 100
+    end = closing(lines, opening)
+    c.drawString(286, 740, "Your RBC personal banking")
+    c.drawString(387, 715, "account statement")
+    c.drawString(420, 690, "FromDecember1,2026toDecember31,2026")
+    c.drawString(45, 650, "RiveraHousehold 01234-5678901")
+    c.drawString(45, 620, "YouropeningbalanceonDecember1,2026")
+    c.drawRightString(380, 620, f"${_money(opening)}")
+    c.drawString(45, 605, "YourclosingbalanceonDecember31,2026")
+    c.drawRightString(380, 605, f"={'-' if end < 0 else ''}${_money(end)}")
+    y = 560
     for x, label in (
-        (40, "Date"),
-        (100, "Description"),
-        (330, "Withdrawals ($)"),
-        (430, "Deposits ($)"),
-        (520, "Balance ($)"),
+        (45, "Date"),
+        (90, "Description"),
+        (319, "Withdrawals($)"),
+        (424, "Deposits($)"),
+        (554, "Balance($)"),
     ):
         c.drawString(x, y, label)
-    y -= 15
-    c.drawString(40, y, "Dec 1")
-    c.drawString(100, y, "Opening Balance")
-    c.drawRightString(580, y, _money(opening))
+    y -= 12
+    c.drawString(90, y, "Openingbalance")
+    c.drawRightString(600, y, _money(opening))
+    c.drawString(15, y - 6, "-1-2026-0-01-ABC1234567")  # margin print, not part of the table
     bal = opening
+    last_day = None
     for ln in lines:
-        y -= 15
+        y -= 12
         bal += ln.amount
-        c.drawString(40, y, f"Dec {ln.on.day}")
-        c.drawString(100, y, ln.description)
-        col = 410 if ln.amount < 0 else 500
+        if ln.on != last_day:
+            c.drawString(45, y, ln.on.strftime("%d%b"))
+            last_day = ln.on
+        c.drawString(90, y, ln.description)
+        y -= 12
+        col = 370 if ln.amount < 0 else 470
         c.drawRightString(col, y, _money(ln.amount))
-        c.drawRightString(580, y, _money(bal))
-    y -= 15
-    c.drawString(100, y, "Closing Balance")
-    c.drawRightString(580, y, _money(bal))
+        c.drawRightString(600, y, _money(bal))
+    y -= 12
+    c.drawString(90, y, "Closingbalance")
+    c.drawRightString(600, y, f"${_money(bal)}")
     c.save()
     return buf.getvalue()
 
