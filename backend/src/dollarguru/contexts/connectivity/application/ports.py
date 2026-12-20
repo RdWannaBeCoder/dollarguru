@@ -70,6 +70,7 @@ class LinkRow:
     invert_amounts: bool
     history_from: date | None
     unlinked_at: datetime | None
+    role: str = "primary"  # `secondary`: stored, not projected (joint account, M1.3 §3.6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,8 +149,16 @@ class ConnectivityStore(Protocol):
 
     async def last_started(self, connection_id: UUID) -> datetime | None: ...
     async def links(self, connection_id: UUID | None = None) -> list[LinkRow]: ...
-    async def link_adapters(self) -> list[tuple[UUID, str | None, str]]:
-        """(account_id, mask, adapter) for every link in the household."""
+    async def link_adapters(self) -> list[tuple[UUID, str | None, str, bool]]:
+        """(account_id, mask, adapter, shadowable) for every live link in the household.
+
+        `shadowable`: the link's connection is not disabled and not a statement route, so a
+        new route of the same adapter becomes a secondary link (M1.3 §3.6)."""
+        ...
+
+    async def set_role(self, connection_id: UUID, external_account_id: str, role: str) -> bool: ...
+    async def demote_others(self, account_id: UUID, connection_id: UUID) -> list[UUID]:
+        """Make every other live primary link of the account secondary; their connections."""
         ...
 
     async def add_link(
@@ -161,6 +170,7 @@ class ConnectivityStore(Protocol):
         mask: str | None,
         name: str,
         history_from: date | None,
+        role: str = "primary",
     ) -> None: ...
     async def touch_link(
         self,
@@ -260,7 +270,13 @@ class JobDeferrer(Protocol):
         """Queue a sync run; None when one is already queued for the connection."""
         ...
 
-    async def reproject(self, household_id: UUID, connection_id: UUID) -> int | None: ...
+    async def reproject(
+        self, household_id: UUID, connection_id: UUID, *, since: datetime | None = None
+    ) -> int | None: ...
+    async def followup(self, household_id: UUID, connection_id: UUID, at: datetime) -> int | None:
+        """A `followup` sync not before `at` (after a manual provider refresh)."""
+        ...
+
     async def forget_credential(self, household_id: UUID, connection_id: UUID) -> int | None: ...
 
 

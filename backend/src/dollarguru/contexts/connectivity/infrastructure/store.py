@@ -58,18 +58,29 @@ _LAST_STARTED = text(
 )
 _LINKS = text(
     "SELECT connection_id, external_account_id, account_id, mask, invert_amounts, history_from, "
-    "unlinked_at FROM provider_account_link "
+    "unlinked_at, role FROM provider_account_link "
     "WHERE CAST(:conn AS uuid) IS NULL OR connection_id = CAST(:conn AS uuid) "
     "ORDER BY connection_id, external_account_id"
 )
 _LINK_ADAPTERS = text(
-    "SELECT l.account_id, l.mask, c.adapter FROM provider_account_link l "
+    "SELECT l.account_id, l.mask, c.adapter, (c.status <> 'disabled' AND c.adapter <> 'file') "
+    "FROM provider_account_link l "
     "JOIN connection c ON c.id = l.connection_id WHERE l.unlinked_at IS NULL"
+)
+_SET_ROLE = text(
+    "UPDATE provider_account_link SET role = :role "
+    "WHERE connection_id = :conn AND external_account_id = :ext AND role <> :role"
+)
+_DEMOTE_OTHERS = text(
+    "UPDATE provider_account_link SET role = 'secondary' WHERE account_id = :account "
+    "AND connection_id <> :conn AND unlinked_at IS NULL AND role = 'primary' "
+    "RETURNING connection_id"
 )
 _ADD_LINK = text(
     "INSERT INTO provider_account_link (connection_id, external_account_id, account_id, "
-    "household_id, mask, name, history_from) VALUES (:conn, :ext, :account, app_household(), "
-    ":mask, :name, :history_from) ON CONFLICT (connection_id, external_account_id) DO NOTHING"
+    "household_id, mask, name, history_from, role) VALUES (:conn, :ext, :account, "
+    "app_household(), :mask, :name, :history_from, :role) "
+    "ON CONFLICT (connection_id, external_account_id) DO NOTHING"
 )
 _TOUCH_LINK = text(
     "UPDATE provider_account_link SET mask = COALESCE(:mask, mask), name = :name, "
@@ -257,12 +268,26 @@ class SqlConnectivityStore:
                 bool(r.invert_amounts),
                 r.history_from,
                 r.unlinked_at,
+                r.role,
             )
             for r in rows
         ]
 
-    async def link_adapters(self) -> list[tuple[UUID, str | None, str]]:
-        return [(r[0], r[1], r[2]) for r in (await self._s.execute(_LINK_ADAPTERS)).all()]
+    async def link_adapters(self) -> list[tuple[UUID, str | None, str, bool]]:
+        rows = (await self._s.execute(_LINK_ADAPTERS)).all()
+        return [(r[0], r[1], r[2], bool(r[3])) for r in rows]
+
+    async def set_role(self, connection_id: UUID, external_account_id: str, role: str) -> bool:
+        result = await self._s.execute(
+            _SET_ROLE, {"conn": connection_id, "ext": external_account_id, "role": role}
+        )
+        return int(getattr(result, "rowcount", 0)) == 1
+
+    async def demote_others(self, account_id: UUID, connection_id: UUID) -> list[UUID]:
+        rows = (
+            await self._s.execute(_DEMOTE_OTHERS, {"account": account_id, "conn": connection_id})
+        ).all()
+        return sorted({r[0] for r in rows}, key=str)
 
     async def add_link(
         self,
@@ -273,6 +298,7 @@ class SqlConnectivityStore:
         mask: str | None,
         name: str,
         history_from: date | None,
+        role: str = "primary",
     ) -> None:
         await self._s.execute(
             _ADD_LINK,
@@ -283,6 +309,7 @@ class SqlConnectivityStore:
                 "mask": mask,
                 "name": name,
                 "history_from": history_from,
+                "role": role,
             },
         )
 

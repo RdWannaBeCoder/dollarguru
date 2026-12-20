@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 import procrastinate
 from sqlalchemy import text
@@ -28,7 +29,8 @@ from dollarguru.db.settings import libpq_url
 
 _DEFER = text(
     "SELECT (procrastinate_defer_jobs_v2(ARRAY[ROW(:queue, :task, 0, :lock, :queueing_lock, "
-    "CAST(:args AS jsonb), NULL, NULL)::procrastinate_job_to_defer_v2]))[1]"
+    "CAST(:args AS jsonb), CAST(:scheduled_at AS timestamptz), NULL)"
+    "::procrastinate_job_to_defer_v2]))[1]"
 )
 
 
@@ -46,6 +48,7 @@ class SqlJobQueue:
         queue: str,
         queueing_lock: str | None,
         lock: str | None = None,
+        scheduled_at: datetime | None = None,
     ) -> int:
         result = await self._session.execute(
             _DEFER,
@@ -55,6 +58,7 @@ class SqlJobQueue:
                 "queueing_lock": queueing_lock,
                 "lock": lock,
                 "args": json.dumps(dict(args), sort_keys=True),
+                "scheduled_at": scheduled_at,
             },
         )
         return int(result.scalar_one())

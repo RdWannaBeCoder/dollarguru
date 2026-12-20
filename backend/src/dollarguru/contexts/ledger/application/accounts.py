@@ -72,6 +72,7 @@ class NewAccount:
     jurisdiction: str
     institution_id: UUID | None
     owner_person_id: UUID | None
+    registered_plan: str | None = None  # a registered_plan enum value (TFSA, RRSP, ...)
 
 
 @dataclass(frozen=True, slots=True)

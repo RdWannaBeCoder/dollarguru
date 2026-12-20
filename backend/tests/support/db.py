@@ -213,6 +213,11 @@ def populate_extras(admin: str, household: uuid.UUID) -> None:
             "format, created_by) VALUES (%s, %s, %s, %s, 'ready', 'csv', 'system:test')",
             (uuid.uuid4(), household, document, extraction),
         )
+        conn.execute(
+            "INSERT INTO link_session (id, household_id, user_id, adapter, mode, status, "
+            "expires_at) VALUES (%s, %s, %s, 'plaid', 'create', 'pending', now())",
+            (uuid.uuid4(), household, uuid.uuid4()),
+        )
         event = conn.execute(
             "INSERT INTO outbox_event (household_id, aggregate, type, payload, processed_at) "
             "VALUES (%s, 'test', 'test.seeded', '{}', now()) RETURNING id",

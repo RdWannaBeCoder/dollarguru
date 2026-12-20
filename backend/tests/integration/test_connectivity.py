@@ -442,7 +442,7 @@ async def test_compaction_moves_the_horizon(env: Env) -> None:
 
 
 def test_adapter_registry_refuses_overrides_outside_dev() -> None:
-    assert set(build_adapters({"DG_ENV": "prod"})) == {"file"}  # statement imports (M1.2)
+    assert set(build_adapters({"DG_ENV": "prod"})) == {"file", "plaid"}
     with pytest.raises(RuntimeError, match="only allowed"):
         build_adapters({"DG_ENV": "prod", "DG_ADAPTER_OVERRIDES": "plaid:fixture"})
     dev = build_adapters({"DG_ENV": "dev", "DG_ADAPTER_OVERRIDES": "plaid:fixture"})

@@ -162,6 +162,19 @@ def render() -> str:
                 allow_indirect_imports="True",
             )
         )
+    # The Plaid SDK also ships money-movement sub-clients (INV-10), so only the Plaid gateway
+    # package may import it; everything else goes through that gateway (docs/specs/M1.3.md).
+    blocks.append(
+        _block(
+            "plaid-sdk-confined",
+            name="Only connectivity.infrastructure.plaid imports the Plaid SDK",
+            type="forbidden",
+            source_modules=[PKG],
+            forbidden_modules=["plaid"],
+            ignored_imports=[f"{PKG}.contexts.connectivity.infrastructure.plaid.** -> plaid"],
+            allow_indirect_imports="True",
+        )
+    )
     blocks.append(
         _block(
             "inv-10-no-money-movement-packages",

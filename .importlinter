@@ -336,6 +336,17 @@ forbidden_modules =
     dollarguru.contexts.tax.domain
 allow_indirect_imports = True
 
+[importlinter:contract:plaid-sdk-confined]
+name = Only connectivity.infrastructure.plaid imports the Plaid SDK
+type = forbidden
+source_modules =
+    dollarguru
+forbidden_modules =
+    plaid
+ignored_imports =
+    dollarguru.contexts.connectivity.infrastructure.plaid.** -> plaid
+allow_indirect_imports = True
+
 [importlinter:contract:inv-10-no-money-movement-packages]
 name = INV-10: no payment, transfer or trading SDKs (see tools/check_money_movement.py)
 type = forbidden

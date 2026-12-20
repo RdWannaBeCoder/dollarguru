@@ -21,7 +21,7 @@ import logging
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID, uuid5
 
 from dollarguru.contexts.connectivity.application.ports import (
@@ -41,6 +41,7 @@ from dollarguru.contexts.connectivity.domain.adapter import (
     RawItem,
     SourceAdapter,
     TxnFact,
+    TxnRemoval,
 )
 from dollarguru.contexts.ledger.application import accounts as ledger_accounts
 from dollarguru.contexts.ledger.application.projection import (
@@ -68,7 +69,14 @@ log = logging.getLogger(__name__)
 # so annotations, splits and transfer links survive re-projection and repair.
 TXN_NS = UUID("6f1c3a52-6d55-4b8e-9a0e-2f4b1c7d9e01")
 ACCOUNT_NS = UUID("0d6b8a3e-1f7c-4c2a-8e55-7a9b3c2d1e04")
-TRIGGERS = frozenset({"scheduled", "manual", "app_open", "repair", "webhook", "import"})
+# `link`: the first sync of a new Plaid Item; `followup`: the syncs a minute or two after a
+# manual Plaid refresh, which pick up what Plaid fetched without webhooks (M1.3 §3.4, Q4).
+TRIGGERS = frozenset(
+    {"scheduled", "manual", "app_open", "repair", "webhook", "import", "link", "followup"}
+)
+# A secondary route takes over a joint account when every primary route has had no successful
+# sync for this long (the same 72 h after which a balance is stale, NFR-036).
+PROMOTE_AFTER = timedelta(hours=72)
 REPROJECT_BATCH = 500
 
 # The data_source recorded on facts from each adapter. The fixture replays Plaid-shaped data and
@@ -152,7 +160,7 @@ async def run_sync(
         )
 
     credential = await credentials.read(household_id, connection_id)
-    ctx = FetchContext(household_id, connection_id, credential, started)
+    ctx = FetchContext(household_id, connection_id, credential, started, trigger)
     progress = _Progress()
     cursor = conn.cursor
     pages = 0
@@ -176,7 +184,7 @@ async def run_sync(
 
     outcome = Outcome.SUCCESS if error is None else Outcome.PARTIAL if pages else Outcome.FAILED
     progress.counts["pages"] = pages
-    end = _RunEnd(run_id, outcome, error, detail, cursor)
+    end = _RunEnd(run_id, outcome, error, detail, cursor, trigger)
     return await _finish(ws, conn, adapter, end, progress)
 
 
@@ -230,6 +238,36 @@ async def _record_skip(
         )
 
 
+async def _candidates(
+    tx: Tx,
+) -> tuple[list[account_match.LedgerAccount], dict[UUID, tuple[set[str], set[str], set[str]]]]:
+    """Every ledger account as a linking candidate, with the masks and adapters of its links."""
+    ledger_rows = await tx.ledger.accounts_for_matching()
+    link_info: dict[UUID, tuple[set[str], set[str], set[str]]] = {}
+    for account, mask, adapter, shadowable in await tx.store.link_adapters():
+        masks, adapters, live = link_info.setdefault(account, (set(), set(), set()))
+        if mask:
+            masks.add(mask)
+        adapters.add(adapter)
+        if shadowable:
+            live.add(adapter)
+    empty: tuple[set[str], set[str], set[str]] = (set(), set(), set())
+    candidates = [
+        account_match.LedgerAccount(
+            account_id=a_id,
+            institution_id=inst,
+            currency=currency,
+            kind=kind,
+            masks=frozenset(link_info.get(a_id, empty)[0]),
+            adapters=frozenset(link_info.get(a_id, empty)[1]),
+            closed=closed,
+            live_adapters=frozenset(link_info.get(a_id, empty)[2]),
+        )
+        for a_id, inst, currency, kind, closed in ledger_rows
+    ]
+    return candidates, link_info
+
+
 async def _link_accounts(
     tx: Tx,
     ws: Workspace,
@@ -252,25 +290,7 @@ async def _link_accounts(
             )
     if not pending:
         return links
-    ledger_rows = await tx.ledger.accounts_for_matching()
-    link_info: dict[UUID, tuple[set[str], set[str]]] = {}
-    for account, mask, adapter in await tx.store.link_adapters():
-        masks, adapters = link_info.setdefault(account, (set(), set()))
-        if mask:
-            masks.add(mask)
-        adapters.add(adapter)
-    candidates = [
-        account_match.LedgerAccount(
-            account_id=a_id,
-            institution_id=inst,
-            currency=currency,
-            kind=kind,
-            masks=frozenset(link_info.get(a_id, (set[str](), set[str]()))[0]),
-            adapters=frozenset(link_info.get(a_id, (set[str](), set[str]()))[1]),
-            closed=closed,
-        )
-        for a_id, inst, currency, kind, closed in ledger_rows
-    ]
+    candidates, link_info = await _candidates(tx)
     for s in pending:
         kind = s.kind if s.kind in ledger_accounts.ACCOUNT_KINDS else "other_asset"
         found = account_match.match(
@@ -278,9 +298,11 @@ async def _link_accounts(
             conn.adapter,
             candidates,
         )
+        role = "primary"
         if found.link_to is not None:
             target = found.link_to
-            progress.counts["accounts_linked"] += 1
+            role = "secondary" if found.secondary else "primary"
+            progress.counts["accounts_secondary" if found.secondary else "accounts_linked"] += 1
         else:
             target = account_id_for(conn.household_id, conn.connection_id, s.external_account_id)
             await ledger_accounts.create_linked_account(
@@ -294,6 +316,7 @@ async def _link_accounts(
                     jurisdiction=conn.institution_country or "CA",
                     institution_id=conn.institution_id,
                     owner_person_id=conn.person_id,
+                    registered_plan=s.registered_plan,
                 ),
             )
             progress.counts["accounts_created"] += 1
@@ -309,12 +332,20 @@ async def _link_accounts(
             mask=s.mask,
             name=s.name,
             history_from=s.history_from,
+            role=role,
         )
         if s.closed:
             progress.closed.add(target)
-        link_info.setdefault(target, (set(), set()))[1].add(conn.adapter)
+        link_info.setdefault(target, (set(), set(), set()))[1].add(conn.adapter)
         links[s.external_account_id] = LinkRow(
-            conn.connection_id, s.external_account_id, target, s.mask, False, s.history_from, None
+            conn.connection_id,
+            s.external_account_id,
+            target,
+            s.mask,
+            False,
+            s.history_from,
+            None,
+            role,
         )
     return links
 
@@ -376,20 +407,28 @@ async def _project(
     source = SOURCE_BY_ADAPTER[conn.adapter]
     txns: list[TxnInput] = []
     balances: list[BalanceInput] = []
+    removals: list[tuple[UUID, UUID, datetime]] = []
     for raw_id, item in raws:
         for fact in adapter.project(item):
             link = links.get(fact.external_account_id)
             if link is None or link.unlinked_at is not None:
                 progress.counts["facts_unlinked"] += 1
                 continue
-            if isinstance(fact, TxnFact):
+            if link.role == "secondary":
+                # Another live route already books this account (joint account, §3.6).
+                progress.counts["facts_secondary"] += 1
+                continue
+            if isinstance(fact, TxnRemoval):
+                removed = txn_id(conn.household_id, conn.connection_id, fact.external_id)
+                removals.append((removed, link.account_id, item.observed_at))
+            elif isinstance(fact, TxnFact):
                 txn = _txn_input(conn, link, raw_id, item, fact, source, currencies, progress)
                 if txn is not None:
                     txns.append(txn)
             else:
                 balances.append(_balance_input(conn, link, fact, source, currencies, progress))
     filtered = [b for b in balances if b.current.currency.code == currencies[b.account_id]]
-    await apply(tx.ledger, ws.ids, txns, filtered, progress.report)
+    await apply(tx.ledger, ws.ids, txns, filtered, progress.report, removals=removals)
 
 
 def _txn_input(
@@ -462,6 +501,20 @@ class _RunEnd:
     error: ErrorCode | None
     detail: str | None
     cursor: str | None
+    trigger: str = "scheduled"
+
+
+# Adapters whose manual sync asks the provider to refresh, and the follow-up syncs that pick up
+# what it fetched (no webhooks, M1.3 Q4).
+REFRESH_FOLLOWUPS: Mapping[str, tuple[timedelta, ...]] = {
+    "plaid": (timedelta(minutes=2), timedelta(minutes=10)),
+}
+# After a new Item's first sync: Plaid gathers up to two years of history in the background
+# (minutes, sometimes longer) and no webhook tells us when it is done.
+LINK_FOLLOWUPS: Mapping[str, tuple[timedelta, ...]] = {
+    "plaid": (timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2)),
+}
+_FOLLOWUPS = {"manual": REFRESH_FOLLOWUPS, "link": LINK_FOLLOWUPS}
 
 
 async def _finish(
@@ -483,6 +536,8 @@ async def _finish(
         current = await tx.store.connection(conn.connection_id, lock=True)
         if current is None:  # deleted while syncing (household deletion): nothing to record
             return SyncOutcome(run_id, outcome.value, "not_found")
+        if outcome is Outcome.SUCCESS:
+            await _promote_secondaries(tx, conn, finished, progress)
         touched = sorted(progress.report.accounts)
         quality = await _quality(tx, ws, adapter, touched, progress, finished)
         progress.counts["findings_open"] = quality
@@ -520,9 +575,60 @@ async def _finish(
         if state.status is not current.status:
             await _status_event(tx, current, state.status)
         await _changed_event(tx, progress.report)
+        if end.trigger in _FOLLOWUPS and outcome is not Outcome.FAILED:
+            for delay in _FOLLOWUPS[end.trigger].get(conn.adapter, ()):
+                await tx.jobs.followup(conn.household_id, conn.connection_id, finished + delay)
     return SyncOutcome(
         run_id, outcome.value, error.value if error else None, progress.totals(), state.status
     )
+
+
+async def _promote_secondaries(
+    tx: Tx, conn: ConnectionRow, at: datetime, progress: _Progress
+) -> None:
+    """A secondary route takes over an account whose primary routes stopped working (§3.6).
+
+    Runs after a successful sync of the secondary's own connection. The account is re-projected
+    from this connection's stored records; the old primary becomes secondary, so the two routes
+    never both count.
+    """
+    mine = [link for link in await tx.store.links(conn.connection_id) if link.role == "secondary"]
+    if not mine:
+        return
+    by_id = {c.connection_id: c for c in await tx.store.connections()}
+    others = [link for link in await tx.store.links() if link.connection_id != conn.connection_id]
+    promoted = False
+    since: datetime | None = None
+    for link in mine:
+        if link.unlinked_at is not None:
+            continue
+        primaries = [
+            by_id[o.connection_id]
+            for o in others
+            if o.account_id == link.account_id
+            and o.unlinked_at is None
+            and o.role == "primary"
+            and o.connection_id in by_id
+        ]
+        working = [
+            c
+            for c in primaries
+            if c.status is not ConnStatus.DISABLED
+            and c.last_success_at is not None
+            and at - c.last_success_at < PROMOTE_AFTER
+        ]
+        if working:
+            continue
+        # Project only what this route stored after the old primary's last good sync, so the
+        # history the old route already booked is not booked twice.
+        last = max((c.last_success_at for c in primaries if c.last_success_at), default=None)
+        since = last if since is None or last is None else min(since, last)
+        await tx.store.demote_others(link.account_id, conn.connection_id)
+        await tx.store.set_role(conn.connection_id, link.external_account_id, "primary")
+        progress.counts["links_promoted"] += 1
+        promoted = True
+    if promoted:
+        await tx.jobs.reproject(conn.household_id, conn.connection_id, since=since)
 
 
 async def _quality(
@@ -577,15 +683,21 @@ class ReprojectOutcome:
     counts: dict[str, int] = field(default_factory=dict[str, int])
 
 
-async def reproject(ws: Workspace, household_id: UUID, connection_id: UUID) -> ReprojectOutcome:
+async def reproject(
+    ws: Workspace,
+    household_id: UUID,
+    connection_id: UUID,
+    since: datetime | None = None,
+) -> ReprojectOutcome:
     """Decrypt every raw record of the connection, oldest first, and re-apply its facts.
 
     Deterministic and idempotent: rows that come out the same are not written (INV-04).
-    Run after a parser fix, an `invert_amounts` fix or an accepted link suggestion.
+    Run after a parser fix, an `invert_amounts` fix or an accepted link suggestion; with
+    `since`, only records received from then on (a promoted secondary route, M1.3 §3.6).
     """
     out = ReprojectOutcome()
     progress = _Progress()
-    after: tuple[datetime, UUID] | None = None
+    after: tuple[datetime, UUID] | None = (since, UUID(int=0)) if since is not None else None
     adapter: SourceAdapter | None = None
     while True:
         async with ws.tx(household_id) as tx:

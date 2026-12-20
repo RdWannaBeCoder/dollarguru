@@ -12,6 +12,7 @@ import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,16 @@ from dollarguru.contexts.connectivity.infrastructure.import_store import (
     SqlImportStore,
 )
 from dollarguru.contexts.connectivity.infrastructure.jobs import SqlConnectivityJobs
+from dollarguru.contexts.connectivity.infrastructure.link_store import SqlLinkStore
 from dollarguru.contexts.connectivity.infrastructure.parse_sandbox import SandboxParser
+from dollarguru.contexts.connectivity.infrastructure.plaid.adapter import PlaidAdapter
+from dollarguru.contexts.connectivity.infrastructure.plaid.gateway import (
+    Gateway,
+    PlaidEnv,
+    PlaidGateway,
+    PlaidSettings,
+)
+from dollarguru.contexts.connectivity.infrastructure.plaid.linker import PlaidLinker
 from dollarguru.contexts.connectivity.infrastructure.store import SqlConnectivityStore
 from dollarguru.contexts.documents.application.extraction import LlmSettings
 from dollarguru.contexts.documents.infrastructure.claude_reader import ClaudeStatementReader
@@ -83,6 +93,7 @@ class _SqlTx:
         self.jobs = SqlConnectivityJobs(session, SqlJobQueue(session))
         self.imports = SqlImportStore(session)
         self.documents = SqlDocumentStore(session)
+        self.linking = SqlLinkStore(session)
 
     @property
     def keys(self) -> HouseholdKeys:
@@ -184,20 +195,59 @@ def rivera_data() -> dict[str, Any]:
     return data
 
 
-def build_adapters(env: Mapping[str, str] | None = None) -> dict[str, SourceAdapter]:
+def plaid_env(env: Mapping[str, str] | None = None) -> PlaidEnv:
+    """DG_PLAID_ENV: `sandbox` in dev and test, `production` in prod; never crossed.
+
+    CLAUDE.md: never point dev at real provider credentials, and prod never talks to Sandbox.
+    """
+    env = os.environ if env is None else env
+    dev = env.get("DG_ENV") in DEV_ENVS
+    value = env.get("DG_PLAID_ENV") or ("sandbox" if dev else "production")
+    chosen = PlaidEnv(value)
+    if dev and chosen is PlaidEnv.PRODUCTION:
+        raise RuntimeError("DG_PLAID_ENV=production is refused when DG_ENV is dev or test")
+    if not dev and chosen is PlaidEnv.SANDBOX:
+        raise RuntimeError("DG_PLAID_ENV=sandbox is refused outside dev and test")
+    return chosen
+
+
+def plaid_configured() -> bool:
+    store = secret_store_from_env()
+    return store is not None and store.has("plaid_client_id") and store.has("plaid_secret")
+
+
+def plaid_gateway(env: Mapping[str, str] | None = None) -> PlaidGateway | None:
+    """Worker only: the gateway holds Plaid's secret (M1.3 Q3). None when not configured."""
+    store = secret_store_from_env()
+    if store is None or not (store.has("plaid_client_id") and store.has("plaid_secret")):
+        return None
+    settings = PlaidSettings(
+        plaid_env(env), store.get("plaid_client_id"), store.get("plaid_secret")
+    )
+    return PlaidGateway(settings)
+
+
+def plaid_linker(gateway: Gateway | None) -> PlaidLinker | None:
+    return None if gateway is None else PlaidLinker(gateway)
+
+
+def build_adapters(
+    env: Mapping[str, str] | None = None, *, plaid: Gateway | None = None
+) -> dict[str, SourceAdapter]:
     """Adapters by connection.adapter value.
 
     `file` (statement imports, M1.2) is registered everywhere; the worker binds its batch
-    source. The fixture adapter is registered only in dev and test; DG_ADAPTER_OVERRIDES
-    (`plaid:fixture,flinks:fixture`) lets Rivera's seeded connections sync from it there, and is
-    refused anywhere else.
+    source. `plaid` is registered everywhere too: the API process gets it without a gateway
+    (repair advice and refresh limits only), the worker with one. The fixture adapter is
+    registered only in dev and test; DG_ADAPTER_OVERRIDES (`plaid:fixture,flinks:fixture`) lets
+    Rivera's seeded connections sync from it there, and is refused anywhere else.
     """
     env = os.environ if env is None else env
     dev = env.get("DG_ENV") in DEV_ENVS
     overrides = env.get("DG_ADAPTER_OVERRIDES", "").strip()
     if overrides and not dev:
         raise RuntimeError("DG_ADAPTER_OVERRIDES is only allowed when DG_ENV is dev or test")
-    adapters: dict[str, SourceAdapter] = {"file": FileAdapter()}
+    adapters: dict[str, SourceAdapter] = {"file": FileAdapter(), "plaid": PlaidAdapter(plaid)}
     if not dev:
         return adapters
     fixture = FixtureAdapter(rivera_data())
@@ -254,6 +304,17 @@ def worker_tools(kek: Kek) -> WorkerTools:
     if store is not None and store.has("anthropic_api_key"):
         reader = ClaudeStatementReader(store.get("anthropic_api_key"), settings)
     return WorkerTools(IntakeOpener(kek), SandboxParser(), reader, settings)
+
+
+async def publish_plaid_ready(
+    sessions: SessionFactory, gateway: PlaidGateway | None, at: datetime
+) -> None:
+    """Tell the API whether this worker can link Plaid in its environment (it holds no keys)."""
+    env = gateway.env if gateway is not None else plaid_env()
+    async with system_scope(sessions) as session:
+        await SqlLinkStore(session).set_worker_ready(
+            "plaid", env.value, at if gateway is not None else None
+        )
 
 
 async def publish_intake_key(sessions: SessionFactory, opener: IntakeOpenerLike) -> None:

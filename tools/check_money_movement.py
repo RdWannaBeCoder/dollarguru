@@ -8,7 +8,9 @@ checker closes that gap. It fails on any of:
 2. an import of a denylisted module path (``import``, ``from ... import``, and
    ``importlib.import_module`` / ``__import__`` with a literal string);
 3. a reference to a denylisted attribute or function name (e.g. ``client.transfer_create``);
-4. a denylisted Plaid product requested via ``Products("...")`` or a ``*products=`` argument.
+4. a denylisted Plaid product requested via ``Products("...")`` or a ``*products=`` argument;
+5. in a module that imports ``plaid``, a money-movement sub-client attribute of the
+   Fern-generated client (``client.transfer.create(...)``, ``getattr(client, "wallet")``).
 
 Rule data lives in tools/money_movement_denylist.toml. There is deliberately no inline
 suppression comment: exemptions are made by editing that file in a reviewed PR.
@@ -48,6 +50,7 @@ class Denylist:
     modules: tuple[Rule, ...]
     names: tuple[Rule, ...]
     plaid_products: tuple[Rule, ...]
+    plaid_client_attributes: tuple[Rule, ...] = ()
 
     @classmethod
     def load(cls, path: Path = DENYLIST_PATH) -> Denylist:
@@ -60,6 +63,9 @@ class Denylist:
             names=tuple(Rule(n["pattern"], n["reason"]) for n in data.get("names", [])),
             plaid_products=tuple(
                 Rule(p["name"], p["reason"]) for p in data.get("plaid_products", [])
+            ),
+            plaid_client_attributes=tuple(
+                Rule(a["name"], a["reason"]) for a in data.get("plaid_client_attributes", [])
             ),
         )
 
@@ -111,10 +117,18 @@ def check_lockfile(lock_path: Path, denylist: Denylist) -> list[Violation]:
 
 
 class _Visitor(ast.NodeVisitor):
-    def __init__(self, path: str, denylist: Denylist) -> None:
+    def __init__(self, path: str, denylist: Denylist, *, uses_plaid: bool = False) -> None:
         self.path = path
         self.denylist = denylist
+        self.uses_plaid = uses_plaid
         self.found: list[Violation] = []
+
+    def _check_plaid_attribute(self, node: ast.AST, name: str) -> None:
+        if not self.uses_plaid:
+            return
+        rule = _match(name, self.denylist.plaid_client_attributes)
+        if rule is not None:
+            self._add(node, "plaid-client", f"uses the Plaid {name} sub-client", rule.reason)
 
     def _add(self, node: ast.AST, rule: str, detail: str, reason: str) -> None:
         self.found.append(Violation(self.path, getattr(node, "lineno", 1), rule, detail, reason))
@@ -156,6 +170,7 @@ class _Visitor(ast.NodeVisitor):
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         self._check_name(node, node.attr)
+        self._check_plaid_attribute(node, node.attr)
         if _callee_name(node.value) == "Products":
             self._check_product(node, node)
         self.generic_visit(node)
@@ -194,6 +209,10 @@ class _Visitor(ast.NodeVisitor):
                 self._check_module(node, first.value)
         if callee == "Products" and node.args:
             self._check_product(node, node.args[0])
+        if callee == "getattr" and len(node.args) >= 2:  # noqa: PLR2004 - getattr(obj, name)
+            name = node.args[1]
+            if isinstance(name, ast.Constant) and isinstance(name.value, str):
+                self._check_plaid_attribute(node, name.value)
         for kw in node.keywords:
             if kw.arg and kw.arg.endswith("products"):
                 items = (
@@ -216,9 +235,24 @@ def _callee_name(node: ast.AST) -> str | None:
     return None
 
 
+def _imports_plaid(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(
+            a.name.split(".", 1)[0] == "plaid" for a in node.names
+        ):
+            return True
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and (node.module or "").split(".", 1)[0] == "plaid"
+        ):
+            return True
+    return False
+
+
 def check_source(source: str, path: str, denylist: Denylist) -> list[Violation]:
     tree = ast.parse(source, filename=path)
-    visitor = _Visitor(path, denylist)
+    visitor = _Visitor(path, denylist, uses_plaid=_imports_plaid(tree))
     visitor.visit(tree)
     return visitor.found
 

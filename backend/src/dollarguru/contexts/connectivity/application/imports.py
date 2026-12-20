@@ -799,7 +799,7 @@ async def _propose(
         for a_id, inst, cur, kind, closed in rows
     ]
     masks: dict[UUID, set[str]] = {}
-    for account_id, mask, _adapter in await tx.store.link_adapters():
+    for account_id, mask, _adapter, _live in await tx.store.link_adapters():
         if mask:
             masks.setdefault(account_id, set()).add(mask)
     ledger = [replace(a, masks=frozenset(masks.get(a.account_id, set()))) for a in ledger]

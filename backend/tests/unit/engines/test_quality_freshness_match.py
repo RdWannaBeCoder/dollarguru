@@ -152,3 +152,21 @@ def test_account_match_exact_and_suggestions() -> None:
     assert match(SeenAccount(None, "CAD", "depository", "0917"), "file", [ledger(1)]).suggest == ()
     other_kind = match(seen, "file", [ledger(1, kind="credit_card")])
     assert (other_kind.link_to, other_kind.suggest) == (None, (UUID(int=1),))
+
+
+def test_account_match_joint_account_becomes_a_secondary_route() -> None:
+    """Sam links the joint account Alex's Plaid Item already brings in (spec §3.6)."""
+    seen = SeenAccount(INST, "CAD", "depository", "0917")
+    alex = replace(ledger(1), adapters=frozenset({"plaid"}), live_adapters=frozenset({"plaid"}))
+    joint = match(seen, "plaid", [alex])
+    assert (joint.link_to, joint.secondary) == (UUID(int=1), True)
+    # A disconnected (or file) route doesn't shadow: nothing to be secondary to.
+    gone = replace(alex, live_adapters=frozenset())
+    assert match(seen, "plaid", [gone]).link_to is None
+    # Two live look-alikes: never guess.
+    twin = replace(ledger(2), adapters=frozenset({"plaid"}), live_adapters=frozenset({"plaid"}))
+    assert match(seen, "plaid", [alex, twin]).link_to is None
+    # An exact match on another route wins over a shadowed one.
+    stmt = replace(ledger(3), adapters=frozenset({"file"}))
+    assert match(seen, "plaid", [alex, stmt]) == match(seen, "plaid", [stmt])
+    assert match(seen, "plaid", [alex, stmt]).secondary is False

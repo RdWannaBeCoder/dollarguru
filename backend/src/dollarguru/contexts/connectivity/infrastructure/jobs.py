@@ -7,6 +7,7 @@ runs in a savepoint, so a refused duplicate does not abort the caller's transact
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +20,9 @@ REPROJECT_TASK = "connectivity:reproject"
 FORGET_TASK = "connectivity:forget_credential"
 PARSE_IMPORT_TASK = "connectivity:parse_import"
 EXTRACT_IMPORT_TASK = "connectivity:extract_import"
+LINK_TOKEN_TASK = "connectivity:create_link_token"  # noqa: S105 - a task name, not a secret
+COMPLETE_LINK_TASK = "connectivity:complete_link"
+LINK_QUEUE = "link"  # its own queue: a person is waiting on the phone (M1.3 §3.3)
 SYNC_QUEUE = "sync"
 IMPORT_QUEUE = "imports"
 
@@ -32,7 +36,9 @@ class SqlConnectivityJobs:
         self._session = session
         self._queue = queue
 
-    async def _defer(self, task: str, lock: str, **args: object) -> int | None:
+    async def _defer(
+        self, task: str, lock: str, scheduled_at: datetime | None = None, **args: object
+    ) -> int | None:
         try:
             async with self._session.begin_nested():
                 return await defer(
@@ -40,6 +46,7 @@ class SqlConnectivityJobs:
                     task,
                     queue=SYNC_QUEUE,
                     queueing_lock=lock,
+                    scheduled_at=scheduled_at,
                     # One connection never has two jobs running at once (sync and reproject
                     # both write its rows).
                     lock=f"connection:{args['connection_id']}",
@@ -57,12 +64,34 @@ class SqlConnectivityJobs:
             trigger=trigger,
         )
 
-    async def reproject(self, household_id: UUID, connection_id: UUID) -> int | None:
+    async def reproject(
+        self, household_id: UUID, connection_id: UUID, *, since: datetime | None = None
+    ) -> int | None:
+        if since is None:
+            return await self._defer(
+                REPROJECT_TASK,
+                f"reproject:{connection_id}",
+                household_id=household_id,
+                connection_id=connection_id,
+            )
         return await self._defer(
             REPROJECT_TASK,
             f"reproject:{connection_id}",
             household_id=household_id,
             connection_id=connection_id,
+            since=since.isoformat(),
+        )
+
+    async def followup(self, household_id: UUID, connection_id: UUID, at: datetime) -> int | None:
+        # Its own queueing lock per slot, so the 2- and 10-minute follow-ups can both wait; the
+        # per-connection `lock` still keeps them from running alongside another sync.
+        return await self._defer(
+            SYNC_TASK,
+            f"followup:{connection_id}@{at.isoformat()}",
+            scheduled_at=at,
+            household_id=household_id,
+            connection_id=connection_id,
+            trigger="followup",
         )
 
     async def _defer_import(self, task: str, household_id: UUID, batch_id: UUID) -> int | None:
@@ -85,6 +114,27 @@ class SqlConnectivityJobs:
 
     async def extract_import(self, household_id: UUID, batch_id: UUID) -> int | None:
         return await self._defer_import(EXTRACT_IMPORT_TASK, household_id, batch_id)
+
+    async def _defer_link(self, task: str, household_id: UUID, session_id: UUID) -> int | None:
+        try:
+            async with self._session.begin_nested():
+                return await defer(
+                    self._queue,
+                    task,
+                    queue=LINK_QUEUE,
+                    queueing_lock=f"{task}:{session_id}",
+                    lock=f"link:{session_id}",
+                    household_id=household_id,
+                    session_id=session_id,
+                )
+        except IntegrityError:
+            return None  # one is already waiting for this session
+
+    async def link_token(self, household_id: UUID, session_id: UUID) -> int | None:
+        return await self._defer_link(LINK_TOKEN_TASK, household_id, session_id)
+
+    async def complete_link(self, household_id: UUID, session_id: UUID) -> int | None:
+        return await self._defer_link(COMPLETE_LINK_TASK, household_id, session_id)
 
     async def forget_credential(self, household_id: UUID, connection_id: UUID) -> int | None:
         return await self._defer(

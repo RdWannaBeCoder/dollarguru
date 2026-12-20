@@ -24,6 +24,8 @@ dependencies = [
     "uvicorn>=0.38,<1",
     "pdfplumber>=0.11.11,<0.12",
     "anthropic>=2.23,<3",
+    # Read-only use only; INV-10 bans its money-movement sub-clients (tools/money_movement_denylist.toml).
+    "plaid-python>=49,<50",
 ]
 
 [build-system]

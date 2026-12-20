@@ -24,9 +24,19 @@ from dollarguru.core.provenance import Certainty
 from dollarguru.core.secrets import SecretValue
 from dollarguru.engines.connection_health import ErrorCode
 
-# Raw kinds an adapter may produce (raw_record.kind check in 0008_connectivity).
+# Raw kinds an adapter may produce (raw_record.kind check in 0008_connectivity; `liability`
+# added by 0010_plaid for Plaid's credit, mortgage and student loan details, projected in M2.4).
 RAW_KINDS = frozenset(
-    {"txn", "balance", "holding", "activity", "statement_line", "email_alert", "wallet_tap"}
+    {
+        "txn",
+        "balance",
+        "holding",
+        "activity",
+        "liability",
+        "statement_line",
+        "email_alert",
+        "wallet_tap",
+    }
 )
 MAX_ERROR_DETAIL = 500
 
@@ -65,6 +75,7 @@ class AccountSeen:
     subtype: str | None = None
     history_from: date | None = None  # earliest transaction the provider can return (FR-004)
     closed: bool = False  # provider reports the account closed or paid off
+    registered_plan: str | None = None  # a registered_plan value (TFSA, RRSP, ...), if known
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +100,7 @@ class FetchContext:
     connection_id: UUID
     credential: SecretValue | None
     as_of: datetime
+    trigger: str | None = None  # why the run started; Plaid refreshes on a manual sync (M1.3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +129,19 @@ class BalanceFact:
     source_ref: str | None = None  # default "<connection>|<external account>"
 
 
-type LedgerFact = TxnFact | BalanceFact
+@dataclass(frozen=True, slots=True)
+class TxnRemoval:
+    """The provider withdrew a transaction it sent before (Plaid's `removed`, M1.3).
+
+    The ledger voids the row with the same stable id instead of deleting it, so its history and
+    any annotations stay (append-only facts, CLAUDE.md #5).
+    """
+
+    external_account_id: str
+    external_id: str
+
+
+type LedgerFact = TxnFact | BalanceFact | TxnRemoval
 
 
 class AdapterError(Exception):
