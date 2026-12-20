@@ -12,6 +12,7 @@ import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -19,15 +20,35 @@ from uuid import UUID
 import yaml
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from dollarguru.contexts.connectivity.application import imports
+from dollarguru.contexts.connectivity.application.import_ports import (
+    IntakeOpenerLike,
+    WorkerTools,
+)
 from dollarguru.contexts.connectivity.application.ports import Ids
-from dollarguru.contexts.connectivity.domain.adapter import SourceAdapter
+from dollarguru.contexts.connectivity.domain.adapter import FetchPage, SourceAdapter
 from dollarguru.contexts.connectivity.infrastructure.credentials import CredentialStore
+from dollarguru.contexts.connectivity.infrastructure.file_adapter import FileAdapter
 from dollarguru.contexts.connectivity.infrastructure.fixture_adapter import FixtureAdapter
+from dollarguru.contexts.connectivity.infrastructure.import_store import (
+    FileIntakeStore,
+    SqlImportStore,
+)
 from dollarguru.contexts.connectivity.infrastructure.jobs import SqlConnectivityJobs
+from dollarguru.contexts.connectivity.infrastructure.parse_sandbox import SandboxParser
 from dollarguru.contexts.connectivity.infrastructure.store import SqlConnectivityStore
+from dollarguru.contexts.documents.application.extraction import LlmSettings
+from dollarguru.contexts.documents.infrastructure.claude_reader import ClaudeStatementReader
+from dollarguru.contexts.documents.infrastructure.store import SqlDocumentStore
 from dollarguru.contexts.ledger.infrastructure.store import SqlLedgerStore
-from dollarguru.contexts.platform.application.keys import HouseholdKeys, Kek, KeyCache
+from dollarguru.contexts.platform.application.keys import (
+    HouseholdKeys,
+    IntakeOpener,
+    Kek,
+    KeyCache,
+)
 from dollarguru.contexts.platform.infrastructure.audit_store import SqlAuditStore
+from dollarguru.contexts.platform.infrastructure.blobs import FileBlobStore
 from dollarguru.contexts.platform.infrastructure.fx_store import SqlFxReadStore
 from dollarguru.contexts.platform.infrastructure.jobs import SqlJobQueue
 from dollarguru.contexts.platform.infrastructure.key_store import SqlDataKeyStore
@@ -35,12 +56,18 @@ from dollarguru.core.clock import Clock, SystemClock
 from dollarguru.core.ids import HouseholdId, SystemIdGenerator
 from dollarguru.core.secrets import SecretError
 from dollarguru.db.engine import SessionFactory
-from dollarguru.db.session import household_scope
+from dollarguru.db.session import household_scope, system_scope
 from dollarguru.secretstore import from_env as secret_store_from_env
 
 REPO = Path(__file__).resolve().parents[4]
 RIVERA = REPO / "seed" / "rivera_household.yaml"
 DEV_ENVS = frozenset({"dev", "test"})
+
+
+def blobs_dir(env: Mapping[str, str] | None = None) -> Path:
+    """The encrypted blob volume (M0.6 `blobs`), shared by the API and the worker."""
+    env = os.environ if env is None else env
+    return Path(env.get("DG_BLOBS_DIR", "/blobs"))
 
 
 class _SqlTx:
@@ -54,6 +81,8 @@ class _SqlTx:
         self.fx = SqlFxReadStore(session)
         self.audit = SqlAuditStore(session)
         self.jobs = SqlConnectivityJobs(session, SqlJobQueue(session))
+        self.imports = SqlImportStore(session)
+        self.documents = SqlDocumentStore(session)
 
     @property
     def keys(self) -> HouseholdKeys:
@@ -74,10 +103,19 @@ class SqlWorkspace:
     clock: Clock = field(default_factory=SystemClock)
     ids: Ids = field(default_factory=SystemIdGenerator)
     cache: KeyCache | None = None
+    blobs_root: Path = field(default_factory=blobs_dir)
 
     def __post_init__(self) -> None:
         if self.cache is None:
             self.cache = KeyCache(self.clock)
+
+    @property
+    def intake(self) -> FileIntakeStore:
+        return FileIntakeStore(self.blobs_root)
+
+    @property
+    def blobs(self) -> FileBlobStore:
+        return FileBlobStore(self.blobs_root)
 
     def keys_for(self, session: AsyncSession) -> HouseholdKeys:
         if self.kek is None or self.cache is None:
@@ -120,6 +158,14 @@ class BoundWorkspace:
     def adapter(self, kind: str) -> SourceAdapter | None:
         return self.parent.adapter(kind)
 
+    @property
+    def intake(self) -> FileIntakeStore:
+        return self.parent.intake
+
+    @property
+    def blobs(self) -> FileBlobStore:
+        return self.parent.blobs
+
 
 def load_kek(env: Mapping[str, str] | None = None) -> Kek:
     """kek_v<N> from the SecretStore; in dev and test only, DG_KEK_V1_FILE may name a file."""
@@ -141,16 +187,17 @@ def rivera_data() -> dict[str, Any]:
 def build_adapters(env: Mapping[str, str] | None = None) -> dict[str, SourceAdapter]:
     """Adapters by connection.adapter value.
 
-    M1.1 ships no production adapter (Plaid is M1.3, files M1.2). The fixture adapter is
-    registered only in dev and test; DG_ADAPTER_OVERRIDES (`plaid:fixture,flinks:fixture`)
-    lets Rivera's seeded connections sync from it there, and is refused anywhere else.
+    `file` (statement imports, M1.2) is registered everywhere; the worker binds its batch
+    source. The fixture adapter is registered only in dev and test; DG_ADAPTER_OVERRIDES
+    (`plaid:fixture,flinks:fixture`) lets Rivera's seeded connections sync from it there, and is
+    refused anywhere else.
     """
     env = os.environ if env is None else env
     dev = env.get("DG_ENV") in DEV_ENVS
     overrides = env.get("DG_ADAPTER_OVERRIDES", "").strip()
     if overrides and not dev:
         raise RuntimeError("DG_ADAPTER_OVERRIDES is only allowed when DG_ENV is dev or test")
-    adapters: dict[str, SourceAdapter] = {}
+    adapters: dict[str, SourceAdapter] = {"file": FileAdapter()}
     if not dev:
         return adapters
     fixture = FixtureAdapter(rivera_data())
@@ -165,3 +212,51 @@ def build_adapters(env: Mapping[str, str] | None = None) -> dict[str, SourceAdap
 
 def credential_store(cred_sessions: SessionFactory, ws: SqlWorkspace) -> CredentialStore:
     return CredentialStore(cred_sessions, ws.keys_for)
+
+
+# ------------------------------------------------------------------ statement imports (M1.2)
+
+
+def bind_file_source(ws: SqlWorkspace) -> None:
+    """Give the `file` adapter its batch source (worker only: it decrypts)."""
+    adapter = ws.adapters.get("file")
+    if isinstance(adapter, FileAdapter):
+
+        async def source(
+            household_id: UUID, connection_id: UUID, after_seq: int
+        ) -> list[FetchPage]:
+            return await imports.read_batches(ws, household_id, connection_id, after_seq)
+
+        adapter.source = source
+
+
+def llm_settings(env: Mapping[str, str] | None = None) -> LlmSettings:
+    """DG_LLM_MODEL / DG_LLM_EFFORT / DG_LLM_MONTHLY_CAP_USD override the defaults (§3.8)."""
+    env = os.environ if env is None else env
+    base = LlmSettings()
+    cap = env.get("DG_LLM_MONTHLY_CAP_USD")
+    return LlmSettings(
+        model=env.get("DG_LLM_MODEL") or base.model,
+        effort=env.get("DG_LLM_EFFORT") or base.effort,
+        monthly_cap_micros=int(Decimal(cap) * 1_000_000) if cap else base.monthly_cap_micros,
+    )
+
+
+def claude_enabled() -> bool:
+    store = secret_store_from_env()
+    return store is not None and store.has("anthropic_api_key")
+
+
+def worker_tools(kek: Kek) -> WorkerTools:
+    settings = llm_settings()
+    store = secret_store_from_env()
+    reader = None
+    if store is not None and store.has("anthropic_api_key"):
+        reader = ClaudeStatementReader(store.get("anthropic_api_key"), settings)
+    return WorkerTools(IntakeOpener(kek), SandboxParser(), reader, settings)
+
+
+async def publish_intake_key(sessions: SessionFactory, opener: IntakeOpenerLike) -> None:
+    """The API seals uploads to this key; publishing is idempotent per version."""
+    async with system_scope(sessions) as session:
+        await SqlImportStore(session).publish_intake_key(opener.version, opener.public_key)

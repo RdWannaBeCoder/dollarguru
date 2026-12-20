@@ -110,7 +110,7 @@ def test_balance_at_risk() -> None:
     assert result.value.total == Money(123456 + 50000 + 13800, CAD)
     assert result.value.account_ids == (UUID(int=1), UUID(int=2), UUID(int=6))
     assert result.value.rates == (usd,)
-    assert result.engine_version == "freshness/1"
+    assert result.engine_version == "freshness/2"
 
 
 def test_balance_at_risk_needs_rates() -> None:

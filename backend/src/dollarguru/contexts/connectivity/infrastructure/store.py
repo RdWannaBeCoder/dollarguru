@@ -112,14 +112,17 @@ _DECIDE_SUGGESTION = text(
 )
 _INSERT_RAW = text(
     "INSERT INTO raw_record (id, household_id, connection_id, sync_run_id, kind, external_id, "
-    "payload_enc, payload_hash, key_version) VALUES (:id, app_household(), :conn, :run, :kind, "
-    ":ext, :payload, :hash, :version) "
+    "payload_enc, payload_hash, key_version, import_batch_id) VALUES (:id, app_household(), "
+    ":conn, :run, :kind, :ext, :payload, :hash, :version, :batch) "
     "ON CONFLICT (connection_id, kind, external_id, payload_hash) DO NOTHING"
 )
 _RAW = text(
-    "SELECT id, kind, external_id, payload_enc, key_version, received_at FROM raw_record "
+    "SELECT id, kind, external_id, payload_enc, key_version, received_at FROM raw_record r "
     "WHERE connection_id = :conn AND (CAST(:after_at AS timestamptz) IS NULL "
     "OR (received_at, id) > (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid))) "
+    # An undone import's records stay stored but are never projected again (M1.2 §3.1).
+    "AND NOT EXISTS (SELECT 1 FROM import_batch b WHERE b.id = r.import_batch_id "
+    "AND b.status = 'undone') "
     "ORDER BY received_at, id LIMIT :limit"
 )
 _SET_CURSOR = text("UPDATE connection SET cursor = :cursor WHERE id = :id")
@@ -350,7 +353,7 @@ class SqlConnectivityStore:
         )
         return _rowcount(result) == 1
 
-    async def insert_raw(
+    async def insert_raw(  # noqa: PLR0913 - one column each, the last keyword-only
         self,
         raw_id: UUID,
         connection_id: UUID,
@@ -360,6 +363,8 @@ class SqlConnectivityStore:
         payload_enc: bytes,
         payload_hash: str,
         key_version: int,
+        *,
+        import_batch_id: UUID | None = None,
     ) -> bool:
         result = await self._s.execute(
             _INSERT_RAW,
@@ -372,6 +377,7 @@ class SqlConnectivityStore:
                 "payload": payload_enc,
                 "hash": payload_hash,
                 "version": key_version,
+                "batch": import_batch_id,
             },
         )
         return _rowcount(result) == 1

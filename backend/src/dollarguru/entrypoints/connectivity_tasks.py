@@ -21,9 +21,14 @@ from uuid import UUID
 import procrastinate
 from procrastinate import exceptions as procrastinate_errors
 
-from dollarguru.contexts.connectivity.application import sync
+from dollarguru.contexts.connectivity.application import imports, sync
+from dollarguru.contexts.connectivity.application.import_ports import WorkerTools
 from dollarguru.contexts.connectivity.infrastructure.credentials import CredentialStore
-from dollarguru.contexts.connectivity.infrastructure.jobs import SYNC_QUEUE, sync_lock
+from dollarguru.contexts.connectivity.infrastructure.jobs import (
+    IMPORT_QUEUE,
+    SYNC_QUEUE,
+    sync_lock,
+)
 from dollarguru.contexts.connectivity.infrastructure.scheduler import due_connections
 from dollarguru.db.engine import SessionFactory
 from dollarguru.db.session import system_scope
@@ -38,6 +43,8 @@ SCHEDULE_CRON = "*/5 * * * *"
 SYNC_TASK = "sync_connection"
 REPROJECT_TASK = "reproject"
 FORGET_TASK = "forget_credential"
+PARSE_IMPORT_TASK = "parse_import"
+EXTRACT_IMPORT_TASK = "extract_import"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +52,7 @@ class ConnectivityRuntime:
     workspace: SqlWorkspace
     credentials: CredentialStore
     sched_sessions: SessionFactory | None
+    tools: WorkerTools | None = None
 
 
 _runtime: ConnectivityRuntime | None = None
@@ -75,6 +83,30 @@ async def sync_connection(household_id: str, connection_id: str, trigger: str) -
 async def reproject(household_id: str, connection_id: str) -> None:
     out = await sync.reproject(runtime().workspace, UUID(household_id), UUID(connection_id))
     log.info("reprojected %s: %d raw records", connection_id, out.raw_records)
+
+
+def _tools() -> WorkerTools:
+    tools = runtime().tools
+    if tools is None:
+        raise RuntimeError("statement import tools are not configured")
+    return tools
+
+
+@blueprint.task(name=PARSE_IMPORT_TASK, queue=IMPORT_QUEUE)
+async def parse_import(household_id: str, batch_id: str) -> None:
+    out = await imports.parse_batch(
+        runtime().workspace, _tools(), UUID(household_id), UUID(batch_id)
+    )
+    # Ids and outcome codes only: never file names or contents.
+    log.info("import %s parse: %s", batch_id, out)
+
+
+@blueprint.task(name=EXTRACT_IMPORT_TASK, queue=IMPORT_QUEUE)
+async def extract_import(household_id: str, batch_id: str) -> None:
+    out = await imports.extract_batch(
+        runtime().workspace, _tools(), UUID(household_id), UUID(batch_id)
+    )
+    log.info("import %s claude extraction: %s", batch_id, out)
 
 
 @blueprint.task(

@@ -27,6 +27,7 @@ from dollarguru.contexts.ledger.application.accounts import (
     ReviewRow,
     TxnRow,
 )
+from dollarguru.contexts.ledger.application.manual import ManualTxnRow
 from dollarguru.contexts.ledger.application.projection import BalanceInput, TxnInput
 from dollarguru.core.currency import Currency
 from dollarguru.core.money import Money
@@ -54,6 +55,12 @@ _UPSERT_TXN = text(
     "observed_at = GREATEST(txn.observed_at, EXCLUDED.observed_at), "
     "raw_record_ids = CASE WHEN CAST(:raw AS uuid) = ANY (txn.raw_record_ids) "
     "THEN txn.raw_record_ids ELSE txn.raw_record_ids || CAST(:raw AS uuid) END, "
+    # A row voided by an undone import comes back when another import sends it again (a new
+    # raw record); re-projecting the undone batch's own raw records leaves it void (§3.1).
+    "voided_at = CASE WHEN txn.void_reason = 'import_undone' "
+    "AND NOT (CAST(:raw AS uuid) = ANY (txn.raw_record_ids)) THEN NULL ELSE txn.voided_at END, "
+    "void_reason = CASE WHEN txn.void_reason = 'import_undone' "
+    "AND NOT (CAST(:raw AS uuid) = ANY (txn.raw_record_ids)) THEN NULL ELSE txn.void_reason END, "
     "updated_seq = txn.updated_seq + 1 "
     # A re-projection that changes nothing writes nothing (INV-04, and no /v1/sync churn).
     "WHERE (txn.account_id, txn.posted_on, txn.authorized_at, txn.amount_minor, txn.currency, "
@@ -67,7 +74,7 @@ _CANDIDATES = text(
     "SELECT t.id, t.account_id, t.amount_minor, t.currency, c.minor_units, t.description_raw, "
     "t.posted_on, (t.authorized_at AT TIME ZONE 'UTC')::date AS authorized_on, "
     "t.connection_id, t.source_ref FROM txn t JOIN currency c ON c.code = t.currency "
-    "WHERE t.account_id = :account_id AND t.superseded_by IS NULL "
+    "WHERE t.account_id = :account_id AND t.superseded_by IS NULL AND t.voided_at IS NULL "
     "AND COALESCE(t.posted_on, (t.authorized_at AT TIME ZONE 'UTC')::date) "
     "BETWEEN :start AND :end"
 )
@@ -89,12 +96,38 @@ _BALANCE = text(
     "available_minor, limit_minor, currency, source, source_ref, certainty) VALUES "
     "(:account_id, app_household(), :as_of, :current, :available, :limit, :currency, "
     "CAST(:source AS data_source), :source_ref, CAST(:certainty AS certainty)) "
-    "ON CONFLICT (account_id, as_of, source) DO NOTHING"
+    "ON CONFLICT (account_id, as_of, source) WHERE source <> 'manual' AND voided_at IS NULL "
+    "DO NOTHING"
 )
 _CREATE_ACCOUNT = text(
     "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
     "institution_id) VALUES (:id, app_household(), :name, CAST(:kind AS account_kind), "
     ":subtype, :currency, :jurisdiction, :institution_id)"
+)
+_CREATE_MANUAL_ACCOUNT = text(
+    "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
+    "institution_id, visibility, opened_on) VALUES (:id, app_household(), :name, "
+    "CAST(:kind AS account_kind), :subtype, :currency, :jurisdiction, :institution_id, "
+    "CAST(:visibility AS visibility), :opened_on)"
+)
+_SET_OWNER = text(
+    "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps) "
+    "VALUES (:account_id, :person_id, app_household(), :bps)"
+)
+_PERSONS = text("SELECT id FROM person WHERE household_id = app_household()")
+_INSERT_MANUAL_TXN = text(
+    "INSERT INTO txn (id, household_id, account_id, posted_on, amount_minor, currency, "
+    "description_raw, kind, dedupe_key, source, certainty, observed_at) VALUES (:id, "
+    "app_household(), :account_id, :posted_on, :amount_minor, :currency, :description, "
+    "CAST(:kind AS txn_kind), :dedupe_key, 'manual', 'user_asserted', :observed_at)"
+)
+_MANUAL_TXN = text(
+    "SELECT id, account_id, source::text, voided_at IS NOT NULL, superseded_by IS NOT NULL "
+    "FROM txn WHERE id = :id"
+)
+_VOID_TXN = text(
+    "UPDATE txn SET voided_at = :at, void_reason = :reason, updated_seq = updated_seq + 1 "
+    "WHERE id = :id AND voided_at IS NULL"
 )
 _CREATE_OWNER = text(
     "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps) "
@@ -110,7 +143,8 @@ _ACCOUNTS = text(
     "a.visibility::text AS visibility, b.current_minor, b.available_minor, b.as_of, "
     "b.currency AS b_currency, bc.minor_units AS b_mu "
     "FROM account a LEFT JOIN LATERAL (SELECT current_minor, available_minor, as_of, currency "
-    "FROM balance_observation bo WHERE bo.account_id = a.id ORDER BY as_of DESC LIMIT 1) b "
+    "FROM balance_observation bo WHERE bo.account_id = a.id AND bo.voided_at IS NULL "
+    "ORDER BY as_of DESC, ingested_at DESC LIMIT 1) b "
     "ON true LEFT JOIN currency bc ON bc.code = b.currency "
     "WHERE CAST(:id AS uuid) IS NULL OR a.id = CAST(:id AS uuid) "
     "ORDER BY a.kind, a.name, a.id"
@@ -123,7 +157,8 @@ _TXNS = text(
     "FROM txn t JOIN currency c ON c.code = t.currency "
     "LEFT JOIN LATERAL (SELECT id, status FROM txn_duplicate_review r WHERE r.txn_id = t.id "
     "ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 1) d ON true "
-    "WHERE t.account_id = :account_id AND (:superseded OR t.superseded_by IS NULL) "
+    "WHERE t.account_id = :account_id AND t.voided_at IS NULL "
+    "AND (:superseded OR t.superseded_by IS NULL) "
     "AND (CAST(:before_day AS date) IS NULL OR "
     "(COALESCE(t.posted_on, DATE '9999-12-31'), t.id) < "
     "(CAST(:before_day AS date), CAST(:before_id AS uuid))) "
@@ -131,22 +166,28 @@ _TXNS = text(
 )
 _RECENT = text(
     "SELECT amount_minor FROM txn WHERE account_id = :a AND superseded_by IS NULL "
+    "AND voided_at IS NULL "
     "AND posted_on IS NOT NULL ORDER BY posted_on DESC, id DESC LIMIT 30"
 )
 _ACCOUNT_FACTS = text(
-    "SELECT a.kind::text, (SELECT max(posted_on) FROM txn WHERE account_id = a.id) AS last_on, "
-    "EXISTS (SELECT 1 FROM txn WHERE account_id = a.id) AS has_txns, "
-    "(SELECT current_minor FROM balance_observation WHERE account_id = a.id "
-    " ORDER BY as_of DESC LIMIT 1) AS latest "
+    "SELECT a.kind::text, (SELECT max(posted_on) FROM txn WHERE account_id = a.id "
+    "AND voided_at IS NULL) AS last_on, "
+    "EXISTS (SELECT 1 FROM txn WHERE account_id = a.id AND voided_at IS NULL) AS has_txns, "
+    "(SELECT current_minor FROM balance_observation WHERE account_id = a.id AND voided_at IS NULL "
+    " ORDER BY as_of DESC, ingested_at DESC LIMIT 1) AS latest "
     "FROM account a WHERE a.id = :a"
 )
 # The first day the latest balance value was seen: after the last observation with another value.
 _UNCHANGED_SINCE = text(
     "WITH latest AS (SELECT current_minor FROM balance_observation WHERE account_id = :a "
-    "ORDER BY as_of DESC LIMIT 1), changed AS (SELECT max(as_of) AS at FROM balance_observation "
-    "WHERE account_id = :a AND current_minor <> (SELECT current_minor FROM latest)) "
+    "AND voided_at IS NULL "
+    "ORDER BY as_of DESC, ingested_at DESC LIMIT 1), "
+    "changed AS (SELECT max(as_of) AS at FROM balance_observation "
+    "WHERE account_id = :a AND voided_at IS NULL "
+    "AND current_minor <> (SELECT current_minor FROM latest)) "
     "SELECT (min(as_of) AT TIME ZONE 'UTC')::date FROM balance_observation "
-    "WHERE account_id = :a AND as_of > COALESCE((SELECT at FROM changed), '-infinity')"
+    "WHERE account_id = :a AND voided_at IS NULL "
+    "AND as_of > COALESCE((SELECT at FROM changed), '-infinity')"
 )
 _SAVE_FINDING = text(
     "INSERT INTO data_quality_finding (id, household_id, account_id, check_kind, detail, "
@@ -200,6 +241,8 @@ class SqlLedgerStore:
     # ------------------------------------------------------------------ projection
 
     async def upsert_txn(self, txn: TxnInput, dedupe_key: str) -> str:
+        if txn.raw_record_id is None:
+            raise ValueError("projected transactions come from a raw record")
         orig = txn.original_amount
         row = (
             await self._s.execute(
@@ -310,6 +353,59 @@ class SqlLedgerStore:
             await self._s.execute(
                 _CREATE_OWNER, {"account_id": new.account_id, "person_id": new.owner_person_id}
             )
+
+    # ------------------------------------------------------------------ manual entry (M1.2)
+
+    async def create_manual_account(
+        self, new: NewAccount, *, visibility: str, opened_on: date | None
+    ) -> None:
+        await self._s.execute(
+            _CREATE_MANUAL_ACCOUNT,
+            {
+                "id": new.account_id,
+                "name": new.name,
+                "kind": new.kind,
+                "subtype": new.subtype,
+                "currency": new.currency,
+                "jurisdiction": new.jurisdiction,
+                "institution_id": new.institution_id,
+                "visibility": visibility,
+                "opened_on": opened_on,
+            },
+        )
+
+    async def set_owners(self, account_id: UUID, owners: Sequence[tuple[UUID, int]]) -> None:
+        for person_id, bps in owners:
+            await self._s.execute(
+                _SET_OWNER, {"account_id": account_id, "person_id": person_id, "bps": bps}
+            )
+
+    async def person_ids(self) -> frozenset[UUID]:
+        return frozenset(r[0] for r in (await self._s.execute(_PERSONS)).all())
+
+    async def insert_manual_txn(self, txn: TxnInput, dedupe_key: str) -> None:
+        await self._s.execute(
+            _INSERT_MANUAL_TXN,
+            {
+                "id": txn.txn_id,
+                "account_id": txn.account_id,
+                "posted_on": txn.posted_on,
+                "amount_minor": txn.amount.amount_minor,
+                "currency": txn.amount.currency.code,
+                "description": txn.description,
+                "kind": txn.resolved_kind,
+                "dedupe_key": dedupe_key,
+                "observed_at": txn.observed_at,
+            },
+        )
+
+    async def manual_txn(self, txn_id: UUID) -> ManualTxnRow | None:
+        r = (await self._s.execute(_MANUAL_TXN, {"id": txn_id})).first()
+        return None if r is None else ManualTxnRow(r[0], r[1], r[2], bool(r[3]), bool(r[4]))
+
+    async def void_txn(self, txn_id: UUID, reason: str, at: datetime) -> bool:
+        result = await self._s.execute(_VOID_TXN, {"id": txn_id, "reason": reason, "at": at})
+        return _rowcount(result) == 1
 
     async def accounts_for_matching(self) -> list[tuple[UUID, UUID | None, str, str, bool]]:
         rows = (await self._s.execute(_MATCHING)).all()

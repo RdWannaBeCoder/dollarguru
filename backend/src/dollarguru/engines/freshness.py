@@ -21,13 +21,18 @@ from dollarguru.core.errors import FxError
 from dollarguru.core.fx import FxRate, convert
 from dollarguru.core.money import Money
 
-ENGINE_VERSION = "freshness/1"
+ENGINE_VERSION = "freshness/2"
 STALE_AFTER = timedelta(hours=72)
+# An account whose only route is a statement file is refreshed once per statement cycle, not by
+# a sync: one monthly cycle plus a few days to download the statement (M1.2 spec Q5). A 72 h
+# window would mark every imported account out of date for most of the month.
+FILE_STALE_AFTER = timedelta(days=35)
 
 
-def is_stale(balance_as_of: datetime | None, as_of: datetime) -> bool:
-    """True when there is no balance or it is older than 72 h."""
-    return balance_as_of is None or as_of - balance_as_of > STALE_AFTER
+def is_stale(balance_as_of: datetime | None, as_of: datetime, *, file_only: bool = False) -> bool:
+    """True when there is no balance or it is older than its window (72 h, or 35 days)."""
+    window = FILE_STALE_AFTER if file_only else STALE_AFTER
+    return balance_as_of is None or as_of - balance_as_of > window
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +42,7 @@ class AccountBalance:
     balance_as_of: datetime | None
     linked: bool  # synced by a connection (not manual)
     connection_healthy: bool
+    file_only: bool = False  # every live route is a statement import (35-day window)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +69,7 @@ def balance_at_risk(
     for a in accounts:
         if not a.linked or a.balance is None:
             continue
-        if a.connection_healthy and not is_stale(a.balance_as_of, as_of):
+        if a.connection_healthy and not is_stale(a.balance_as_of, as_of, file_only=a.file_only):
             continue
         amount = abs(a.balance)
         if amount.currency != base:
@@ -85,6 +91,7 @@ def balance_at_risk(
                 "at": a.balance_as_of,
                 "linked": a.linked,
                 "healthy": a.connection_healthy,
+                "file_only": a.file_only,
             }
             for a in accounts
         ],

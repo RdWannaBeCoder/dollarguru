@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Imports{% endblock %}
+{% block main %}
+<h1>Statement imports</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if can_manage %}
+<form method="post" action="/console/imports" enctype="multipart/form-data" class="card form" id="form-upload">
+  <h3>Import a statement</h3>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div class="field">
+    <label for="upload-file">CSV, OFX, QFX, QIF or PDF, up to {{ max_mb }} MB</label>
+    <input id="upload-file" name="file" type="file" accept=".csv,.ofx,.qfx,.qif,.pdf,text/csv,application/pdf" required>
+    <small>Nothing reaches your accounts until you review the preview and commit it.</small>
+  </div>
+  <button type="submit">Upload</button>
+</form>
+{% endif %}
+<section class="card">
+  <table>
+    <thead><tr><th>Uploaded</th><th>Format</th><th>Status</th><th>Period</th><th>Rows</th><th></th></tr></thead>
+    <tbody>
+    {% for b in imports %}
+      <tr>
+        <td>{{ b.created_at|dt }}</td>
+        <td>{{ b.format|upper }}{% if b.parser %} <small class="muted">{{ b.parser }}</small>{% endif %}</td>
+        <td><span class="pill {% if b.status == 'committed' %}ok{% elif b.status in ('failed',) %}fail{% elif b.status in ('needs_input', 'ready') %}warn{% endif %}">{{ b.status|replace("_", " ") }}</span>{% if b.needs %} <small>{{ b.needs|replace("_", " ") }}</small>{% endif %}{% if b.error_code %} <small>{{ b.error_code }}</small>{% endif %}</td>
+        <td>{% if b.period_from %}{{ b.period_from }} to {{ b.period_to }}{% endif %}</td>
+        <td>{{ b.counts.get("rows", "") }}</td>
+        <td><a href="/console/imports/{{ b.batch_id }}">Open</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6">No imports yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

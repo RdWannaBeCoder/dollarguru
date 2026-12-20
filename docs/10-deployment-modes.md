@@ -40,6 +40,8 @@ DollarGuru runs in one of two deployment modes. Both use the **same container im
 
 Unchanged from ADR-021 and `02-system-architecture.md` §6: Compose project `dollarguru-prod` on your Mac, Tailscale-only through a sidecar node, Keychain-held vault identity, restic to the internal disk plus an S3 `ca-central-1` copy (M0.6), monthly restore drill. A Mac mini at home is the same mode on different hardware.
 
+**Outbound connections (M1.2).** Besides the bank aggregators, the worker calls `api.anthropic.com` only when you ask Claude to read a statement PDF no template knows. Set `DG_LLM_EXTRACTION=off` on the API to turn that offer off; without an `anthropic_api_key` in the vault the worker reports it as unavailable. Spend is capped per household per month (`DG_LLM_MONTHLY_CAP_USD`, default 5).
+
 **Monthly cost (estimate):**
 
 | Item | Monthly |

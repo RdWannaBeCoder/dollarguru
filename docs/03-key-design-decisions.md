@@ -175,6 +175,8 @@ Details in `05-ai-agent-design.md`.
 
 **Revisit when.** Thousands of users with diverse documents. Then benchmark a commercial receipt API against Claude vision on cost and accuracy.
 
+**As built for statements (M1.2, `docs/specs/M1.2.md` §13).** Template parsers read the PDF text layer with word positions (RBC chequing, rebuilt from the layout of real statements; RBC credit card still provisional). CSV, OFX/QFX and QIF go through built-in profiles or a saved column mapping. A PDF no template knows goes to Claude Opus 5.5 only with the person's consent for that one file, with a JSON schema, a US$5 monthly household cap, and every row reviewed before commit (rows are stored as `estimated`). Parsing runs in a resource-limited child process with no network.
+
 ---
 
 ## ADR-011 · Hosting for Phases 0–4 (superseded by ADR-021)

@@ -22,6 +22,8 @@ dependencies = [
     "pyrage>=1.4,<2",
     "croniter>=6,<8",
     "uvicorn>=0.38,<1",
+    "pdfplumber>=0.11.11,<0.12",
+    "anthropic>=2.23,<3",
 ]
 
 [build-system]

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros/forms.html" import form %}
+{% block title %}Accounts{% endblock %}
+{% block main %}
+<h1>Accounts</h1>
+<section class="card">
+  <table>
+    <thead><tr><th>Account</th><th>Kind</th><th>Balance</th><th>As of</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for v in accounts %}
+      {% set a = v.account %}
+      <tr>
+        <td><a href="/console/accounts/{{ a.account_id }}">{{ a.nickname or a.name }}</a></td>
+        <td>{{ a.kind|replace("_", " ") }}</td>
+        <td class="mono">{% if a.balance %}{{ a.balance.to_json()["amount"] }} {{ a.currency }}{% endif %}</td>
+        <td>{{ a.balance_as_of|dt }}</td>
+        <td>{{ v.status.value }}{% if v.stale %} <span class="pill warn">stale</span>{% endif %}{% if not v.connection_ids %} <small class="muted">manual</small>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">No accounts yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if can_manage %}{{ form(form_state, csrf) }}{% endif %}
+{% endblock %}

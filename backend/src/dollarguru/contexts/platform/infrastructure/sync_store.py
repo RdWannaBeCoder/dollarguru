@@ -135,6 +135,8 @@ _SQL: dict[str, EntitySql] = {
         "'description_raw', description_raw, 'merchant_id', merchant_id, 'kind', kind, "
         "'source', source, 'certainty', certainty, 'observed_at', observed_at, "
         "'superseded_by', superseded_by",
+        # A voided row (undone import, manual void) leaves the app's cache as a delete.
+        scope="voided_at IS NULL",
     ),
     "balance_observation": EntitySql(
         "balance_observation",
@@ -143,6 +145,7 @@ _SQL: dict[str, EntitySql] = {
         "'current', money_doc(current_minor, currency), "
         "'available', money_doc(available_minor, currency), "
         "'limit', money_doc(limit_minor, currency), 'source', source, 'certainty', certainty",
+        scope="voided_at IS NULL",
     ),
     "txn_duplicate_review": EntitySql(
         "txn_duplicate_review",

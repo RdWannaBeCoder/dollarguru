@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -153,3 +154,17 @@ def test_duplicates_sorted_by_score() -> None:
     b = cand(2, -2599, "Netflix com", posted=date(2026, 12, 2))
     found = suspected_duplicates(new, [a, b], frozenset())
     assert [d.duplicate_of for d in found] == [uid(2), uid(1)]
+
+
+def test_rows_of_one_file_route_are_never_each_others_duplicates() -> None:
+    """dedupe/2: two identical coffees in one statement file are two purchases (M1.2 §3.5)."""
+
+    day = date(2026, 12, 3)
+    a = replace(cand(1, -450, posted=day, identity="conn|file:aa"), external_id="file:aa")
+    b = replace(cand(2, -450, posted=day, identity="conn|file:bb"), external_id="file:bb")
+    assert suspected_duplicates(b, [a], frozenset()) == []
+    # The same row from another connection (a manual entry, a bank feed) is still suspected.
+    other = replace(cand(3, -450, posted=day, identity="other|file:cc"), external_id="file:cc")
+    assert [d.duplicate_of for d in suspected_duplicates(other, [a], frozenset())] == [uid(1)]
+    manual = cand(4, -450, posted=day, identity="none|4")
+    assert [d.duplicate_of for d in suspected_duplicates(manual, [a], frozenset())] == [uid(1)]

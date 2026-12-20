@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "macros/forms.html" import form %}
+{% block title %}{{ view.account.name }}{% endblock %}
+{% block main %}
+{% set a = view.account %}
+<p><a href="/console/accounts">All accounts</a></p>
+<h1>{{ a.nickname or a.name }}</h1>
+<p class="muted">{{ a.kind|replace("_", " ") }} · {{ a.currency }}{% if a.balance %} · balance {{ a.balance.to_json()["amount"] }} as of {{ a.balance_as_of|dt }}{% endif %}{% for r in routes %} · {{ r[1] }}{% endfor %}</p>
+{% if can_manage %}
+<div class="grid">
+  {{ form(balance, csrf) }}
+  {{ form(txn, csrf) }}
+</div>
+{% endif %}
+<section class="card">
+  <h3>Recent transactions</h3>
+  <table>
+    <thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Source</th><th></th></tr></thead>
+    <tbody>
+    {% for t in txns %}
+      <tr>
+        <td>{{ t.posted_on or "pending" }}</td><td>{{ t.description }}</td>
+        <td class="mono">{{ t.amount.to_json()["amount"] }}</td>
+        <td>{{ t.source }}{% if t.duplicate_review == "pending" %} <span class="pill warn">possible duplicate</span>{% endif %}</td>
+        <td>{% if can_manage and t.source == "manual" %}
+          <form method="post" action="/console/transactions/{{ t.txn_id }}/void" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="account_id" value="{{ a.account_id }}"><button type="submit" class="small secondary">Remove</button></form>
+        {% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">No transactions.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

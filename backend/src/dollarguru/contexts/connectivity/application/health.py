@@ -162,8 +162,16 @@ def _account_view(snap: _Snapshot, a: ledger.AccountRow, as_of: datetime) -> Acc
             AccountStatus.DISCONNECTED,
         ]
         status = min(statuses, key=order.index)
-    stale = bool(links) and freshness.is_stale(a.balance_as_of, as_of)
+    stale = bool(links) and freshness.is_stale(
+        a.balance_as_of, as_of, file_only=_file_only(snap, live)
+    )
     return AccountView(a, ledger.side(a.kind), status, stale, tuple(sorted(live, key=str)))
+
+
+def _file_only(snap: _Snapshot, live: Sequence[UUID]) -> bool:
+    """Every live route is a statement import: freshness uses the statement-cycle window."""
+    adapters = {c.connection_id: c.adapter for c in snap.connections}
+    return bool(live) and all(adapters.get(cid) == "file" for cid in live)
 
 
 async def _rates(
@@ -192,6 +200,7 @@ def _balances(snap: _Snapshot, only: set[UUID] | None = None) -> list[freshness.
                 a.balance_as_of,
                 linked=bool(live),
                 connection_healthy=any(cid in healthy for cid in live),
+                file_only=_file_only(snap, live),
             )
         )
     return out
