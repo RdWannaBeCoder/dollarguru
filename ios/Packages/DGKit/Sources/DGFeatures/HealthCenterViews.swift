@@ -7,6 +7,8 @@ import SwiftUI
 struct HealthCenterView: View {
     let health: HealthCenter?
     let isOffline: Bool
+    /// "synced 2 hours ago" is relative to this (fixed in snapshot tests).
+    var now = Date()
     var destination: (ConnectionSummary) -> AnyView = { _ in AnyView(EmptyView()) }
 
     var body: some View {
@@ -21,14 +23,14 @@ struct HealthCenterView: View {
                 if !health.attention.isEmpty {
                     Section("Needs attention") {
                         ForEach(health.attention) { c in
-                            NavigationLink { destination(c) } label: { ConnectionRow(connection: c) }
+                            NavigationLink { destination(c) } label: { ConnectionRow(connection: c, now: now) }
                         }
                     }
                 }
                 if !health.healthy.isEmpty {
                     Section("Healthy") {
                         ForEach(health.healthy) { c in
-                            NavigationLink { destination(c) } label: { ConnectionRow(connection: c) }
+                            NavigationLink { destination(c) } label: { ConnectionRow(connection: c, now: now) }
                         }
                     }
                 }
@@ -85,6 +87,7 @@ struct SummaryCard: View {
 
 struct ConnectionRow: View {
     let connection: ConnectionSummary
+    var now = Date()
 
     var body: some View {
         VStack(alignment: .leading, spacing: DGSpace.xs) {
@@ -105,9 +108,15 @@ struct ConnectionRow: View {
         var parts = [connection.routeName, accounts]
         if let last = connection.lastSuccessAt {
             parts.append(
-                String(localized: "synced \(last.formatted(.relative(presentation: .named)))"))
+                String(localized: "synced \(Self.relative.localizedString(for: last, relativeTo: now))"))
         }
         return parts.joined(separator: " · ")
+    }
+
+    private static var relative: RelativeDateTimeFormatter {
+        let f = RelativeDateTimeFormatter()
+        f.dateTimeStyle = .named
+        return f
     }
 }
 

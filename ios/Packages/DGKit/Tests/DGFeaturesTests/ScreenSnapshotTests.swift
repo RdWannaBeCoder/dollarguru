@@ -98,7 +98,10 @@ struct ScreenSnapshotTests {
 
     @Test func healthCenter() {
         assertScreens(
-            NavigationStack { HealthCenterView(health: RiveraConnectivity.health, isOffline: false) },
+            NavigationStack {
+                HealthCenterView(
+                    health: RiveraConnectivity.health, isOffline: false, now: RiveraConnectivity.health.asOf)
+            },
             named: "health-center")
     }
 
@@ -136,6 +139,11 @@ struct ScreenSnapshotTests {
     @Test func lockAndPrivacyCover() {
         assertScreens(LockView(unlock: {}), named: "lock")
         assertScreens(DGPrivacyCover(), named: "privacy-cover")
+    }
+
+    @Test func calendarDaysAreNotShiftedByTheTimeZone() {
+        // 2026-12-11 is stored as midnight UTC; in Toronto that instant is still Dec 10.
+        #expect(AccountDetailView.dayFormat.format(Self.dec11) == "Dec 11, 2026")
     }
 
     @Test func rateFormatting() {

@@ -55,7 +55,7 @@ public struct HomeView: View {
                 Text("US dollar in Canadian dollars").font(.subheadline).foregroundStyle(DGColor.ink2)
                 if let rate = snapshot.usdCad {
                     Text(Self.format(rate.rate)).font(.dgFigure).foregroundStyle(DGColor.ink)
-                    Text("Bank of Canada, \(rate.asOf, format: Self.dayFormat)")
+                    Text("Bank of Canada, \(Self.dayFormat.format(rate.asOf))")
                         .font(.caption).foregroundStyle(DGColor.muted)
                 } else {
                     Text("Not available yet").font(.body).foregroundStyle(DGColor.muted)
@@ -70,9 +70,11 @@ public struct HomeView: View {
         rate.formatted(.number.precision(.fractionLength(4)).locale(Locale(identifier: "en_CA")))
     }
 
+    /// `asOf` is a calendar day stored as midnight UTC. Format it to a String here: `Text(_:format:)`
+    /// would apply the screen's time zone and show the day before in Canada.
     static let dayFormat: Date.FormatStyle = {
         var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
-        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt  // asOf is a calendar day
+        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt
         return style
     }()
 }

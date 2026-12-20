@@ -174,7 +174,7 @@ struct AccountDetailView: View {
                     }
                     StatusBadge(status: detail.account.status, stale: detail.account.stale)
                     if let from = detail.historyFrom {
-                        Text("History from \(from, format: Self.dayFormat)")
+                        Text("History from \(Self.dayFormat.format(from))")
                             .font(.caption).foregroundStyle(DGColor.muted)
                     }
                 }
@@ -199,7 +199,9 @@ struct AccountDetailView: View {
 
     static let dayFormat: Date.FormatStyle = {
         var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
-        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt  // a calendar day
+        // A calendar day (midnight UTC). Callers format to a String: `Text(_:format:)` would apply
+        // the screen's time zone and show the day before in Canada.
+        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt
         return style
     }()
 }
@@ -217,7 +219,7 @@ struct TransactionRow: View {
                         if txn.pending {
                             Text("Pending").font(.caption.weight(.medium)).foregroundStyle(DGColor.warning)
                         } else if let day = txn.postedOn {
-                            Text(day, format: AccountDetailView.dayFormat).font(.caption).foregroundStyle(DGColor.muted)
+                            Text(AccountDetailView.dayFormat.format(day)).font(.caption).foregroundStyle(DGColor.muted)
                         }
                         if txn.duplicateReviewId != nil && txn.duplicateStatus != .dismissed {
                             Text(txn.duplicateStatus == .confirmed ? "Duplicate" : "Possible duplicate")
