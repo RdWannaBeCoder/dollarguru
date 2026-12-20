@@ -10,7 +10,9 @@ struct MainTabView: View {
         TabView {
             Tab("Home", systemImage: "house") {
                 NavigationStack {
-                    HomeView(snapshot: model.home, isOffline: model.isOffline)
+                    HomeView(
+                        snapshot: model.home, isOffline: model.isOffline, health: model.connectivity.health,
+                        hasAccounts: !model.connectivity.accounts.isEmpty)
                         .refreshable { await model.refresh() }
                         .toolbar {
                             NavigationLink {
@@ -22,10 +24,7 @@ struct MainTabView: View {
                 }
             }
             Tab("Money", systemImage: "creditcard") {
-                PlaceholderScreen(
-                    title: "Money", symbol: "list.bullet.rectangle",
-                    heading: "Transactions and budgets",
-                    message: "Your accounts, spending and budgets appear here once you connect a bank (Phase 1).")
+                MoneyScreen(model: model)
             }
             Tab("Wealth", systemImage: "chart.line.uptrend.xyaxis") {
                 PlaceholderScreen(

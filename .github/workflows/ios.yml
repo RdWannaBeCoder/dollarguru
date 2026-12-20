@@ -40,12 +40,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Snapshot references are recorded with Xcode 27.2 and the iOS 27.2 iPhone 17 simulator
-      # (Rahul's Mac, 2026-12-14); another major Xcode/iOS renders text differently.
-      - name: Select Xcode 27
+      # (Rahul's Mac, 2026-12-14); another major Xcode/iOS renders text differently. Until the
+      # hosted image ships Xcode 27, CI builds and runs every other test with the newest Xcode it
+      # has, and the snapshot suite runs on the reference Mac before merge (ios-release.md).
+      - name: Select Xcode
+        id: xcode
         run: |
           xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
-          test -n "$xcode" || { echo "::error::no Xcode 27 on this runner image"; exit 1; }
+          if [ -n "$xcode" ]; then
+            echo "snapshots=yes" >> "$GITHUB_OUTPUT"
+          else
+            xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+            echo "snapshots=no" >> "$GITHUB_OUTPUT"
+            echo "::warning::no Xcode 27 on this runner image; using $xcode and skipping the snapshot suite"
+          fi
           sudo xcode-select -s "$xcode"
+          xcodebuild -version
       - name: Tools
         run: brew install xcodegen swiftlint
       - name: SwiftLint
@@ -58,10 +68,12 @@ jobs:
         run: git diff --exit-code -- ios/DollarGuru/DollarGuru.entitlements
       - name: DGKit tests (unit + snapshots)
         working-directory: ios/Packages/DGKit
+        env:
+          SKIP: ${{ steps.xcode.outputs.snapshots == 'no' && '-skip-testing:DGFeaturesTests/ScreenSnapshotTests' || '' }}
         run: >
           xcodebuild test -scheme DGKit-Package
           -destination 'platform=iOS Simulator,name=iPhone 17'
-          -skipPackagePluginValidation -skipMacroValidation
+          -skipPackagePluginValidation -skipMacroValidation $SKIP
           CODE_SIGNING_ALLOWED=NO | tail -200
       - name: App builds (simulator, unsigned)
         if: success() || failure()

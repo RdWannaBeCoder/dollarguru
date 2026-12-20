@@ -1,0 +1,56 @@
+import DGModels
+import Foundation
+import GRDB
+
+struct ReadModelRow: Codable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "readModel"
+    var key: String
+    var json: Data
+    var savedAt: Date
+}
+
+/// A read model as last fetched, and when.
+public struct Saved<Value: Sendable>: Sendable {
+    public var value: Value
+    public var savedAt: Date
+}
+
+extension CacheStore {
+    public enum ReadModelKey {
+        public static let accounts = "accounts"
+        public static let healthCenter = "health-center"
+        public static func account(_ id: UUID) -> String { "account:\(id.uuidString)" }
+        public static func transactions(_ id: UUID) -> String { "transactions:\(id.uuidString)" }
+        public static func connection(_ id: UUID) -> String { "connection:\(id.uuidString)" }
+    }
+
+    /// Keep the server's answer so the screen opens offline. Amounts are encoded as their exact
+    /// minor units (Money is Codable through Int64), never as Double.
+    public func save(_ value: some Encodable & Sendable, as key: String, at now: Date) throws {
+        let json = try JSONEncoder.cache.encode(value)
+        try writer.write { db in try ReadModelRow(key: key, json: json, savedAt: now).upsert(db) }
+    }
+
+    public func load<Value: Decodable & Sendable>(_ type: Value.Type, key: String) throws -> Saved<Value>? {
+        guard let row = try writer.read({ db in try ReadModelRow.fetchOne(db, key: key) }) else { return nil }
+        // A model that no longer decodes (the app changed) is just a cache miss.
+        guard let value = try? JSONDecoder.cache.decode(type, from: row.json) else { return nil }
+        return Saved(value: value, savedAt: row.savedAt)
+    }
+}
+
+extension JSONEncoder {
+    fileprivate static var cache: JSONEncoder {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }
+}
+
+extension JSONDecoder {
+    fileprivate static var cache: JSONDecoder {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }
+}

@@ -26,7 +26,7 @@ extension CacheStore {
     /// Forget everything (410 from the server, or sign-out).
     public func wipe() throws {
         try writer.write { db in
-            for table in ["household", "person", "currency", "fxRate", "account", "syncState"] {
+            for table in ["household", "person", "currency", "fxRate", "account", "syncState", "readModel"] {
                 try db.execute(sql: "DELETE FROM \(table)")
             }
         }

@@ -28,3 +28,17 @@ def test_other_unions_and_nested_nodes() -> None:
         "a": [{"anyOf": [{"type": "string"}, {"type": "integer"}]}],
         "b": {"properties": {"x": {"type": ["boolean", "null"]}}},
     }
+
+
+def test_required_nullable_ref_leaves_required() -> None:
+    ref = {"$ref": "#/components/schemas/MoneyOut"}
+    obj = {
+        "type": "object",
+        "properties": {"balance": {"anyOf": [ref, {"type": "null"}]}, "name": {"type": "string"}},
+        "required": ["balance", "name"],
+    }
+    assert nullable_as_type_arrays(obj) == {
+        "type": "object",
+        "properties": {"balance": ref, "name": {"type": "string"}},
+        "required": ["name"],
+    }

@@ -4386,8 +4386,6 @@
           "currency",
           "registered_plan",
           "institution_id",
-          "balance",
-          "available",
           "balance_as_of",
           "stale",
           "status",
@@ -4747,8 +4745,7 @@
           "next_sync_at",
           "syncing",
           "account_ids",
-          "balance_at_risk",
-          "repair"
+          "balance_at_risk"
         ],
         "title": "ConnectionOut"
       },
@@ -6159,8 +6156,6 @@
           "account_id",
           "as_of",
           "current",
-          "available",
-          "limit",
           "source",
           "certainty"
         ],
@@ -7470,7 +7465,6 @@
           "authorized_at",
           "pending",
           "amount",
-          "original_amount",
           "fx_rate",
           "description",
           "description_raw",
@@ -7653,8 +7647,7 @@
           "kind",
           "source",
           "certainty",
-          "superseded_by",
-          "duplicate"
+          "superseded_by"
         ],
         "title": "TxnOut"
       },

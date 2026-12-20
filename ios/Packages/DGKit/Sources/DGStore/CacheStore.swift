@@ -35,7 +35,7 @@ public final class CacheStore: Sendable {
     }
 
     /// Bump `schemaVersion` with any table change: the app then wipes and resyncs.
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     static var migrator: DatabaseMigrator {
         var m = DatabaseMigrator()
@@ -78,6 +78,15 @@ public final class CacheStore: Sendable {
                 t.primaryKey("singleton", .integer).check { $0 == 1 }
                 t.column("cursor", .text)
                 t.column("lastSynced", .datetime)
+            }
+        }
+        // M1.1: the last answer of each read endpoint (accounts, Health Center, account and
+        // connection detail), so those screens open offline. JSON of app models, keyed by screen.
+        m.registerMigration("v2") { db in
+            try db.create(table: "readModel") { t in
+                t.primaryKey("key", .text)
+                t.column("json", .blob).notNull()
+                t.column("savedAt", .datetime).notNull()
             }
         }
         return m

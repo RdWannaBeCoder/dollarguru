@@ -25,6 +25,8 @@ public final class AppModel {
     public private(set) var devices: [DeviceSummary] = []
     /// True whenever the UI must be hidden (locked, or the app switcher is showing).
     public var showsPrivacyCover = false
+    /// Accounts and the Connection Health Center (M1.1).
+    public let connectivity: ConnectivityModel
 
     private let session: SessionManager
     private let store: CacheStore
@@ -41,17 +43,20 @@ public final class AppModel {
 
     public init(
         session: SessionManager, store: CacheStore, sync: any SyncAPI, households: any HouseholdAPI,
-        gate: BiometricGate = .init()
+        connectivity: any ConnectivityAPI, gate: BiometricGate = .init()
     ) {
         self.session = session
         self.store = store
         self.engine = SyncEngine(api: sync, store: store)
         self.households = households
+        self.connectivity = ConnectivityModel(api: connectivity, store: store)
         self.gate = gate
+        self.connectivity.onSignedOut = { [weak self] in self?.phase = .signedOut }
     }
 
     public func start() async {
         home = (try? store.homeSnapshot()) ?? home
+        connectivity.loadSaved()
         phase = await session.state == .signedOut ? .signedOut : .locked
     }
 
@@ -129,6 +134,7 @@ public final class AppModel {
     public func signOut() async {
         await session.signOut()
         try? store.wipe()
+        connectivity.clear()
         home = .init(household: nil, usdCad: nil, accountCount: 0, lastSynced: nil)
         phase = .signedOut
     }
@@ -169,11 +175,14 @@ public final class AppModel {
 
     // MARK: sync
 
+    /// App open, unlock and pull-to-refresh: sync the cache, ask the server to sync the bank
+    /// connections that are due (it throttles), then reload accounts and the Health Center.
     public func refresh() async {
         lastSyncAttempt = Date()
         do {
             try await engine.sync()
             isOffline = false
+            if phase == .ready { await connectivity.refreshAll() }
         } catch SyncError.signedOut {
             phase = .signedOut
         } catch SyncError.householdRequired {
