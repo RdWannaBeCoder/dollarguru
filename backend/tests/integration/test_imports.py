@@ -23,7 +23,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 
 from dollarguru.contexts.connectivity.application import imports, sync
-from dollarguru.contexts.connectivity.application.import_ports import WorkerTools
+from dollarguru.contexts.connectivity.application.import_ports import BatchRow, WorkerTools
 from dollarguru.contexts.connectivity.infrastructure.credentials import NoCredentials
 from dollarguru.contexts.connectivity.infrastructure.parse_sandbox import SandboxParser
 from dollarguru.contexts.documents.application.extraction import LlmSettings
@@ -108,19 +108,19 @@ class Rig:
     def hh(self) -> uuid.UUID:
         return self.env.hh.a
 
-    async def upload(self, data: bytes, **kw: Any) -> imports.BatchRow:
+    async def upload(self, data: bytes, **kw: Any) -> BatchRow:
         return await imports.upload(self.api, self.hh, data, actor="user:test", **kw)
 
-    async def parse(self, batch: imports.BatchRow) -> str:
+    async def parse(self, batch: BatchRow) -> str:
         return await imports.parse_batch(self.worker, self.tools, self.hh, batch.batch_id)
 
-    async def batch(self, batch_id: uuid.UUID) -> imports.BatchRow:
+    async def batch(self, batch_id: uuid.UUID) -> BatchRow:
         async with self.api.tx(self.hh) as tx:
             found = await tx.imports.batch(batch_id)
         assert found is not None
         return found
 
-    async def import_new(self, data: bytes) -> imports.BatchRow:
+    async def import_new(self, data: bytes) -> BatchRow:
         """Upload, parse, map every account to a new ledger account, commit and sync."""
         b = await self.upload(data)
         assert await self.parse(b) == "parsed"
@@ -133,14 +133,14 @@ class Rig:
             )
         return await self.commit_and_sync(b)
 
-    async def commit_and_sync(self, b: imports.BatchRow, force: bool = False) -> imports.BatchRow:
+    async def commit_and_sync(self, b: BatchRow, force: bool = False) -> BatchRow:
         b = await imports.commit(self.api, self.hh, b.batch_id, actor="user:test", force=force)
         assert b.connection_id is not None
         out = await sync.run_sync(self.worker, CREDS, self.hh, b.connection_id, "import")
         assert out.outcome == "success", out
         return b
 
-    async def account_keys(self, b: imports.BatchRow) -> list[str]:
+    async def account_keys(self, b: BatchRow) -> list[str]:
         async with self.api.tx(self.hh) as tx:
             st_ = await imports._statement(tx, b)
         assert st_ is not None
@@ -257,6 +257,7 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
     assert live == 6
 
     # Re-projection does not bring the undone row back.
+    assert b.connection_id is not None
     await sync.reproject(rig.worker, rig.hh, b.connection_id)
     [(voided_after,)] = q(rig.env, "SELECT count(*) FROM txn WHERE void_reason = 'import_undone'")
     assert voided_after == 1

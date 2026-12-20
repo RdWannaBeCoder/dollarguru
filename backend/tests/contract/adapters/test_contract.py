@@ -65,7 +65,8 @@ async def test_declares_its_identity(case: AdapterCase) -> None:
     assert adapter.kind
     assert adapter.version
     assert adapter.capabilities
-    assert adapter.min_refresh.total_seconds() > 0
+    # A file connection has no refresh to rate-limit; every network adapter has one.
+    assert adapter.min_refresh.total_seconds() > 0 or adapter.kind == "file"
     for code in [None, *ErrorCode]:
         action = adapter.repair(code)
         assert isinstance(action, RepairAction)
