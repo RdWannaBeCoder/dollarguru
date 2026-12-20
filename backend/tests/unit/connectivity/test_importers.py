@@ -48,6 +48,7 @@ def parse(data: bytes, **options: Any) -> ParseResult:
         (st.ofx(), "ofx"),
         (st.qif(), "qif"),
         (st.rbc_chequing_pdf(), "pdf"),
+        (st.tangerine_chequing_pdf(), "pdf"),
     ],
 )
 def test_sniff_format(data: bytes, kind: str) -> None:
@@ -77,7 +78,15 @@ def test_ofx_with_doctype_or_entity_is_refused(decl: bytes) -> None:
 def test_the_same_statement_reads_the_same_in_csv_ofx_qif_and_pdf() -> None:
     """Golden: four layouts of one month give the same dated amounts and descriptions."""
     want = [(x.on, Money.of(x.amount, CAD), x.description) for x in st.RIVERA_DECEMBER]
-    for data in (st.rbc_csv(), st.tangerine_csv(), st.ofx(), st.qif(), st.rbc_chequing_pdf()):
+    for data in (
+        st.rbc_csv(),
+        st.tangerine_csv(),
+        st.ofx(),
+        st.qif(),
+        st.rbc_chequing_pdf(),
+        st.tangerine_chequing_pdf(),
+        st.tangerine_card_pdf(),
+    ):
         result = parse(data)
         assert result.statement is not None, data[:40]
         got = [(r.posted_on, r.amount, r.description) for r in result.statement.rows]
@@ -111,6 +120,49 @@ def test_pdf_template_reads_opening_and_closing() -> None:
     [account] = result.statement.accounts
     assert account.opening == Money.of(st.OPENING, CAD)
     assert account.closing == Money.of(st.closing(), CAD)
+
+
+def test_tangerine_chequing_signs_amounts_from_the_running_balance() -> None:
+    """The Amount column is unsigned; opening and closing come from the table's own rows."""
+    result = parse(st.tangerine_chequing_pdf())
+    assert result.statement is not None
+    assert result.statement.parser == "template:tangerine_chequing@1"
+    assert result.statement.warnings == ()
+    [account] = result.statement.accounts
+    assert (account.kind, account.period_from, account.period_to) == (
+        "chequing",
+        date(2026, 12, 1),
+        date(2026, 12, 31),
+    )
+    assert account.opening == Money.of(st.OPENING, CAD)
+    assert account.closing == Money.of(st.closing(), CAD)
+    assert result.statement.rows[-1].balance_after == account.closing
+
+
+def test_tangerine_card_reads_a_liability_and_skips_totals() -> None:
+    previous = Decimal("812.40")
+    result = parse(st.tangerine_card_pdf(previous=previous))
+    assert result.statement is not None
+    assert result.statement.parser == "template:tangerine_credit_card@1"
+    [account] = result.statement.accounts
+    assert account.kind == "credit_card"
+    owed = previous - sum((x.amount for x in st.RIVERA_DECEMBER), Decimal(0))
+    assert account.opening == Money.of(-previous, CAD)
+    assert account.closing == Money.of(-owed, CAD)
+    # "Total purchases $9.99" sits in the table with no date: not a row.
+    assert len(result.statement.rows) == len(st.RIVERA_DECEMBER)
+
+
+def test_card_period_without_a_start_year_spans_new_year() -> None:
+    lines = (
+        st.Line(date(2026, 12, 20), "COFFEE", Decimal("-4.50")),
+        st.Line(date(2027, 1, 5), "GROCER", Decimal("-20.00")),
+    )
+    result = parse(st.tangerine_card_pdf(lines, period="Dec. 9 to Jan. 8, 2027"))
+    assert result.statement is not None
+    [account] = result.statement.accounts
+    assert (account.period_from, account.period_to) == (date(2026, 12, 9), date(2027, 1, 8))
+    assert [r.posted_on for r in result.statement.rows] == [date(2026, 12, 20), date(2027, 1, 5)]
 
 
 def test_unknown_pdf_asks_for_claude() -> None:

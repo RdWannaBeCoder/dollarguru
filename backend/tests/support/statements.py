@@ -204,3 +204,122 @@ def unknown_pdf() -> bytes:
     c.drawString(40, 730, "2026-12-03  COFFEE  4.50")
     c.save()
     return buf.getvalue()
+
+
+def _three_lines(description: str) -> tuple[str, str, str]:
+    """Split a description over the lines above, on and below a row's date line."""
+    words = description.split()
+    if len(words) < 3:  # short descriptions stay on the date line
+        return "", description, ""
+    return words[0], " ".join(words[1:-1]), words[-1]
+
+
+def tangerine_chequing_pdf(
+    lines: Sequence[Line] = RIVERA_DECEMBER, opening: Decimal = OPENING
+) -> bytes:
+    """A Tangerine chequing statement in the layout import_sniff.py showed for a real one: the
+    title spread over three lines, a period line with no "From", "01 Dec 2026" dates, one
+    unsigned Amount column, Opening and Closing Balance rows, long descriptions wrapped above
+    and below the date line, and footer text after the table."""
+    from reportlab.pdfgen import canvas  # noqa: PLC0415 - test-only dependency
+
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(612, 792))
+    c.drawString(470, 760, "Tangerine")
+    c.drawString(470, 748, "Chequing")
+    c.drawString(470, 736, "statement")
+    c.drawString(43, 700, "Rivera Household")
+    c.drawString(330, 700, "December 1, 2026 To December 31, 2026")
+    c.drawString(43, 685, "Account 4012345678")
+    y = 640
+    for x, label in (
+        (43, "Transaction Date"),
+        (203, "Transaction Description"),
+        (438, "Amount($)"),
+        (523, "Balance($)"),
+    ):
+        c.drawString(x, y, label)
+    y -= 24
+    c.drawString(43, y, "01 Dec 2026")
+    c.drawString(203, y, "Opening Balance")
+    c.drawRightString(570, y, _money(opening))
+    bal = opening
+    for ln in lines:
+        y -= 24
+        bal += ln.amount
+        above, on, below = _three_lines(ln.description)
+        c.drawString(43, y, ln.on.strftime("%d %b %Y"))
+        if above:
+            c.drawString(203, y + 6, above)
+        c.drawString(203, y, on)
+        if below:
+            c.drawString(203, y - 6, below)
+        c.drawRightString(480, y, _money(abs(ln.amount)))
+        c.drawRightString(570, y, _money(bal))
+    y -= 24
+    c.drawString(43, y, "31 Dec 2026")
+    c.drawString(203, y, "Closing Balance")
+    c.drawRightString(570, y, _money(bal))
+    c.drawString(43, y - 40, "Interest rates are subject to change. 1.00 per cent paid monthly.")
+    c.save()
+    return buf.getvalue()
+
+
+def tangerine_card_pdf(
+    lines: Sequence[Line] = RIVERA_DECEMBER,
+    previous: Decimal = Decimal("812.40"),
+    period: str = "Dec 1 to Dec 31, 2026",
+) -> bytes:
+    """A Tangerine Mastercard statement in the layout import_sniff.py showed for a real one:
+    a page 1 summary, then a table with two dates per row ("09-Nov-2026"), a description printed
+    3pt above and 6pt below the date line, an unknown column between Description and Amount, a
+    rewards column after Amount, purchases printed positive, and a sidebar on the right."""
+    from reportlab.pdfgen import canvas  # noqa: PLC0415 - test-only dependency
+
+    owed = previous - sum((ln.amount for ln in lines), Decimal(0))
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(612, 1008))
+    c.drawString(42, 960, "Tangerine World Mastercard")
+    c.drawString(42, 930, f"Statement period {period}")
+    c.drawString(42, 900, "Previous balance")
+    c.drawRightString(300, 900, f"${_money(previous)}")
+    c.drawString(42, 885, "New balance")
+    c.drawRightString(300, 885, f"${_money(owed)}")
+    c.drawString(42, 860, f"Your new balance is ${_money(owed)}.")
+    c.showPage()
+    c.setFont("Helvetica", 7)  # the real table is set small: two dates fit in 49pt
+    y = 900
+    for x, label in (
+        (42, "Transaction"),
+        (91, "Posted"),
+        (140, "Description"),
+        (259, "Category"),
+        (300, "Amount"),
+        (334, "Reward"),
+    ):
+        c.drawString(x, y, label)
+    c.drawString(42, y - 10, "Date")
+    c.drawString(91, y - 10, "Date")
+    c.drawString(420, y, "Your rewards")
+    y -= 34
+    for i, ln in enumerate(lines):
+        # The description prints on its own lines, 3pt above and 6pt below the date line.
+        words = ln.description.split()
+        half = max(1, len(words) // 2)
+        day = ln.on.strftime("%d-%b-%Y")
+        c.drawString(42, y, day)
+        c.drawString(91, y, day)
+        c.drawString(140, y + 3, " ".join(words[:half]))
+        if words[half:]:
+            c.drawString(140, y - 6, " ".join(words[half:]))
+        c.drawString(259, y, "Other")
+        printed = -ln.amount  # purchases positive, payments and credits negative
+        c.drawRightString(332, y, f"{'-' if printed < 0 else ''}${_money(abs(printed))}")
+        c.drawString(345, y, "\u2013" if printed < 0 else "0.02")
+        c.drawString(420, y, f"Sidebar note {i}")
+        c.drawRightString(590, y, "$1.23")
+        y -= 24
+    c.drawString(140, y, "Total purchases")
+    c.drawRightString(332, y, "$9.99")
+    c.save()
+    return buf.getvalue()

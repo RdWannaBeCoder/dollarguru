@@ -13,6 +13,8 @@ preview and commit it. Spec: `docs/specs/M1.2.md` (as built §13).
 | RBC, any account | "Download transactions" CSV | profile `rbc@1` (**provisional**) |
 | Scotiabank, bank accounts | Account › Download transactions › CSV | profile `scotiabank@2`, built from your export |
 | Scotiabank, credit cards | Same, from the card | profile `scotiabank_card@1`, built from your export |
+| Tangerine, chequing | PDF statement | template `tangerine_chequing@1`, built from your statement |
+| Tangerine, Mastercard | PDF statement | template `tangerine_credit_card@1`, built from your statement |
 | Tangerine | CSV or QFX download | profile `tangerine@1` (**provisional**) or OFX |
 | Any bank | OFX / QFX ("Quicken" or "Money") | `ofx@1`; best when offered, it carries the bank's own transaction ids |
 | Any other CSV | | the column mapper in the console (§3), saved per layout |
