@@ -105,13 +105,13 @@ sequenceDiagram
     participant W as worker
     participant A as SourceAdapter
     participant DB as Postgres
-    S->>W: sync_connection(conn_id) (every 4–6 h, or Plaid webhook)
+    S->>W: sync_connection(conn_id) (every 6 h ± jitter, app open, pull-to-refresh, or Plaid webhook)
     W->>A: fetch(cursor)
-    A-->>W: raw items + new cursor
-    W->>DB: INSERT raw_record ON CONFLICT DO NOTHING
-    W->>DB: SyncRun(outcome, counts)
+    A-->>W: page: raw items + accounts + cursor
+    W->>DB: per page, one transaction: seal + INSERT raw_record ON CONFLICT DO NOTHING, project, upsert txn / balance_observation, commit cursor
     W->>W: project(raw → Transaction / Holding / Balance)
-    W->>W: dedupe (dedupe_key, pending→posted, CSV↔provider match)
+    W->>W: dedupe (dedupe_key, pending→posted, possible duplicates held for review)
+    W->>DB: SyncRun(outcome, counts), data-quality findings, next_sync_at
     W->>W: transfer pairing (amount ± fx, ±3 days, own accounts)
     W->>W: categorize (user rules → learned rules → merchant default → ML/LLM suggestion)
     W->>DB: Transaction + TransactionAnnotation + OutboxEvent(TransactionsChanged)
@@ -120,6 +120,7 @@ sequenceDiagram
     W->>W: notifier → APNs (respecting budget and quiet hours)
 ```
 
+- **As built in M1.1** (`contexts/connectivity`, spec `docs/specs/M1.1.md` §13): the scheduler task (`connectivity:schedule_syncs`, every 5 min, role `dg_sched`) defers `sync_connection` for due connections with a per-connection queueing lock, so a connection never syncs twice at once. Each page commits with its cursor, so a crash resumes after the last committed page (NFR-034). Raw payloads are sealed with the household's data key (ChaCha20-Poly1305, AAD bound to the row). Only the worker holds `kek_v1`; the API process never decrypts. A failure maps to a normalised `ErrorCode`, the status engine sets the connection's status and backoff, and the adapter offers a repair. `reproject` rebuilds a connection's ledger rows from its raw records (after a parser or sign fix) with the same transaction ids. `sync_change` rows older than 30 days are compacted daily (`dg_compact`), and a `/v1/sync` cursor below the horizon gets 410.
 - **Fast spend signals (ADR-022)** fill the hours between Plaid syncs. Neither is a source of record: each becomes a `RawRecord` that the dedupe step later matches to the provider or statement transaction (amount, card, merchant similarity, ±2 days), and unmatched signals expire into a review list after 10 days.
     - **Apple Wallet taps (primary).** iOS lets no app read another app's notifications, so the bank apps' push alerts can't be used. Instead, each person adds the Shortcuts *Transaction* automation ("when I pay with any Wallet card") pointing to DollarGuru's App Intent *Log card purchase*. The intent receives the amount, merchant and card name and posts them to `/v1/signals/wallet-tap` as `RawRecord(kind=wallet_tap, source=wallet_tap)`. It covers Apple Pay only: physical-card and card-number purchases and e-Transfers are not seen, and the automation does not always fire. A card-name → account mapping is set once in the app.
     - **Bank alert emails (optional, per person).** For card and e-Transfer alerts that Wallet can't see, through the person's `EmailRoute` (§3.4).

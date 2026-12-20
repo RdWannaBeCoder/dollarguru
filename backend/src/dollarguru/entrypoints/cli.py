@@ -4,6 +4,8 @@ python -m dollarguru.entrypoints.cli dev-token --user alex_user [--key-out path.
 python -m dollarguru.entrypoints.cli operator grant|revoke --user <uuid> [--note "..."]
 python -m dollarguru.entrypoints.cli operator list
 python -m dollarguru.entrypoints.cli dev-sync
+python -m dollarguru.entrypoints.cli reproject --household <uuid> [--connection <uuid>]
+                                           [--adapter <kind>]
 
 `operator` (M0.8) runs as the owner role (DG_DATABASE_URL_OWNER): it is the only way to make
 someone a console operator, so no web route can (docs/specs/M0.8.md §3.2).
@@ -15,6 +17,11 @@ API refuses software keys outside dev (docs/specs/M0.4.md §3.1).
 `dev-sync` (M1.1, spec Q8) syncs every aggregator connection of the Rivera household once through
 the `fixture` adapter, so `make dev` exercises the real pipeline: raw records, projection, dedupe,
 balances and data quality. It refuses unless DG_ENV=dev, and needs DG_KEK_V1_FILE.
+
+`reproject` (M1.1) queues the re-projection job for one connection, or for every connection of the
+household (optionally only those of one adapter), after an adapter's parser fix bumps its
+`version`. The worker rebuilds the ledger rows from the raw records with the same transaction ids,
+so annotations survive (docs/runbooks/connections.md).
 """
 
 from __future__ import annotations
@@ -179,6 +186,29 @@ async def _dev_sync() -> list[dict[str, object]]:
     return out
 
 
+async def _reproject(household: UUID, connection: UUID | None, adapter: str | None) -> list[str]:
+    db = DatabaseSettings.from_env()
+    engine = make_engine(db.app_url, pool_size=1)
+    ws = SqlWorkspace(make_session_factory(engine), None, {})
+    queued: list[str] = []
+    try:
+        async with ws.tx(household) as tx:
+            conns = [
+                c.connection_id
+                for c in await tx.store.connections()
+                if (connection is None or c.connection_id == connection)
+                and (adapter is None or c.adapter == adapter)
+            ]
+            if connection is not None and not conns:
+                raise SystemExit("no such connection in that household")
+            for cid in conns:
+                job = await tx.jobs.reproject(household, cid)
+                queued.append(f"{cid}: {'queued' if job is not None else 'already queued'}")
+    finally:
+        await engine.dispose()
+    return queued
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dollarguru")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -190,7 +220,15 @@ def main(argv: list[str] | None = None) -> int:
     op.add_argument("--user", type=UUID, help="the app_user id")
     op.add_argument("--note", help="why (kept with the grant)")
     sub.add_parser("dev-sync", help="dev only: sync Rivera's connections from the fixture adapter")
+    rp = sub.add_parser("reproject", help="queue re-projection of a household's connections")
+    rp.add_argument("--household", type=UUID, required=True)
+    rp.add_argument("--connection", type=UUID, help="only this connection")
+    rp.add_argument("--adapter", help="only connections of this adapter kind (e.g. plaid)")
     args = parser.parse_args(argv)
+    if args.command == "reproject":
+        lines = asyncio.run(_reproject(args.household, args.connection, args.adapter))
+        sys.stdout.write("\n".join(lines or ["no connections matched"]) + "\n")
+        return 0
     if args.command == "dev-sync":
         sys.stdout.write(json.dumps(asyncio.run(_dev_sync()), indent=2) + "\n")
         return 0

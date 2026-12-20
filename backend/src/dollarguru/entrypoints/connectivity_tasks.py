@@ -4,7 +4,7 @@
 |---|---|---|
 | schedule_syncs | every 5 min | dg_sched reads due connections; defers through dg_queue |
 | sync_connection | deferred | dg_app (household from the job), dg_cred for the credential |
-| reproject | deferred (CLI `reproject`) | dg_app |
+| reproject | deferred (finding fix, accepted link suggestion, CLI `reproject`) | dg_app |
 | forget_credential | deferred (disconnect) | dg_cred |
 
 They live in `entrypoints/` because the sync and forget jobs read and delete credentials, and

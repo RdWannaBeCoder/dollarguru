@@ -4,6 +4,16 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.1 Connectivity framework, PR A: backend and console (`docs/specs/M1.1.md`)
+- `SourceAdapter` protocol (paged, resumable `fetch`, pure `project`, `repair`) and the adapter contract suite in `backend/tests/contract/adapters/`. The only adapter is `fixture` (Rivera replay, dev and test only); Plaid is M1.3, file import M1.2.
+- Sync pipeline in the worker: raw records sealed per household (ChaCha20-Poly1305 data keys wrapped by `kek_v1`, keyed payload hash), projection into transactions and balances with stable ids, pending→posted, possible duplicates held out of totals for review, account auto-link on exact match or a link suggestion, data-quality findings, status engine with backoff (5/20/80 min) and the 72 h `broken` rule, outbox events. Each page commits with its cursor; re-ingesting the same pages stores nothing new (INV-04).
+- Jobs: `connectivity:schedule_syncs` (every 5 min, 6 h ± jitter per connection), `sync_connection`, `reproject`, `forget_credential` (per-connection lock), `platform:compact_sync_log` (daily 03:30, 30-day horizon).
+- Migration `0008_connectivity`: `data_key`, `connection_credential`, `txn_duplicate_review`, `data_quality_finding`, `link_suggestion`, `institution_notice`; new roles `dg_cred` (credentials, worker only), `dg_sched` (due connections) and `dg_compact` (sync log compaction). The API process never holds the KEK.
+- API 0.3.0: 16 operations under `/v1/accounts` and `/v1/connections` (accounts overview and detail, transactions, Health Center, refresh with a 429 inside the minimum interval, repair, disconnect, duplicate review, link suggestions, findings), new permission `accounts.manage` (owners and adults). Writes take an idempotency key.
+- `/v1/sync` delivers accounts, transactions, balances, connections and review items with `?schema=2`; the default `schema=1` keeps TestFlight builds 1–2 working. Compacted cursors get 410.
+- Console: **Connections** page (Sync now, disconnect, duplicates, link suggestions, findings), **Ops > Sync** panel and **Ops > Notices** (institution notices, audited). Runbook `docs/runbooks/connections.md`.
+- CLI `reproject` (after a parser fix) and `dev-sync`. `make dev` now loads Rivera with `--linked-via-adapter` and syncs the Plaid and Flinks connections through the fixture adapter; recreate an older dev database first.
+
 ### Changed — Runbooks by situation
 - `docs/runbooks/README.md` is the "what to do when" index. New: `routine-update.md` (check a PR on the Mac, redeploy the server, ship a TestFlight build with a build-number bump), `iphone-setup.md` (new iPhone, household member: Tailscale, TestFlight, sign-in), `restart-and-recovery.md` (power cut, FileVault login, sleep, "Offline", Docker reset), `troubleshooting.md` (every failure seen on the first deploy and TestFlight install). `first-deploy.md` is now `mac-server-setup.md`; `ios-release.md`, `host-migration.md` (replacement Mac, old Mac gone) and `backup-and-restore.md` (external drive copy, listing snapshots) rewritten. Every command was checked against the Makefile and scripts.
 - `make host-setup` warns when the repo is in Documents, Desktop, Downloads or iCloud (launchd jobs can't read those folders without Full Disk Access), and no longer asks for the GitHub CLI.

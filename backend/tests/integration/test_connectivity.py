@@ -38,6 +38,7 @@ from dollarguru.db.session import system_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import Principal, current_principal
 from dollarguru.engines.connection_health import ConnStatus, ErrorCode
+from dollarguru.entrypoints import cli
 from dollarguru.entrypoints.api import create_app
 from dollarguru.entrypoints.connectivity import (
     RIVERA,
@@ -596,3 +597,29 @@ async def test_dev_seed_with_linked_via_adapter_syncs_back_to_the_seed(rig: Rig)
         (hh,),
     )[0][0]
     assert Decimal(net_worth) / 100 == fx.net_worth()
+
+
+def test_cli_reproject_queues_one_job_per_connection(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DG_DATABASE_URL", env.urls.app)
+    out = cli.main(["reproject", "--household", str(env.hh.b), "--adapter", "plaid"])
+    assert out == 0
+    plaid = [c["key"] for c in DATA["connections"] if c["adapter"] == "plaid"]
+    jobs = q(
+        env,
+        "SELECT args->>'connection_id' FROM procrastinate_jobs"
+        " WHERE task_name = 'connectivity:reproject' AND args->>'household_id' = %s",
+        (str(env.hh.b),),
+    )
+    assert sorted(j[0] for j in jobs) == sorted(str(conn_id(k, "b")) for k in plaid)
+    # A second request while they wait is a no-op, not an error.
+    assert cli.main(["reproject", "--household", str(env.hh.b), "--adapter", "plaid"]) == 0
+    assert len(
+        q(
+            env,
+            "SELECT 1 FROM procrastinate_jobs WHERE task_name = 'connectivity:reproject'"
+            " AND args->>'household_id' = %s",
+            (str(env.hh.b),),
+        )
+    ) == len(plaid)

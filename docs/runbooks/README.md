@@ -20,6 +20,7 @@ admin), from the repo folder unless a step says otherwise. Only the one-time ste
 | I want backups off the Mac (external drive or S3) | [backup-and-restore.md](backup-and-restore.md) §"Copies off the Mac", [backup-offsite-s3.md](backup-offsite-s3.md) | 15 min |
 | I lost the recovery kit, or need to rotate keys | [recovery-kit.md](recovery-kit.md) | |
 | I want to use the web console | [console.md](console.md) | |
+| A bank connection says "needs attention", or I changed how an adapter reads data | [connections.md](connections.md) | 5 min |
 
 ## The pieces, and where each one lives
 
