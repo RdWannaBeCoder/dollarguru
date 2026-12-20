@@ -51,6 +51,7 @@ services:
       - {type: volume, source: dg-secrets, target: /run/secrets, read_only: true, volume: {subpath: postgres}}
       - ./postgres/init/10-dollarguru.sh:/docker-entrypoint-initdb.d/10-dollarguru.sh:ro
       - ./postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql.in:ro
+      - ./postgres/roles.sh:/usr/local/bin/dg-roles:ro
       - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./postgres/restore.sh:/usr/local/bin/dg-restore:ro
       - restore:/restore:ro

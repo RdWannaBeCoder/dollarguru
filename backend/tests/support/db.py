@@ -33,6 +33,9 @@ class Urls:
     backup: str  # dg_backup: reads everything (BYPASSRLS), writes only ops_run (M0.6)
     ops: str
     jobctl: str
+    cred: str  # dg_cred: connection credentials only (M1.1)
+    sched: str  # dg_sched: due connections only (M1.1)
+    compact: str  # dg_compact: /v1/sync log cleanup only (M1.1)
 
 
 @dataclass(frozen=True)
@@ -106,8 +109,8 @@ def populate_extras(admin: str, household: uuid.UUID) -> None:
         )
         conn.execute(
             "INSERT INTO raw_record (id, household_id, connection_id, sync_run_id, kind, "
-            "external_id, payload_enc, payload_hash) VALUES (%s, %s, %s, %s, 'wallet_tap', "
-            "'tap-1', '\\x00', 'sha256:00')",
+            "external_id, payload_enc, payload_hash, key_version) VALUES (%s, %s, %s, %s, "
+            "'wallet_tap', 'tap-1', '\\x00', 'sha256:00', 1)",
             (uuid.uuid4(), household, i["connection"], sync_run),
         )
         conn.execute(
@@ -140,6 +143,46 @@ def populate_extras(admin: str, household: uuid.UUID) -> None:
             "INSERT INTO audit_log (household_id, actor, action, row_hash) "
             "VALUES (%s, 'system:test', 'seed', '')",
             (household,),
+        )
+        # M1.1 tables (synthetic bytes; no real key or secret).
+        conn.execute(
+            "INSERT INTO data_key (household_id, purpose, version, kek_version, wrapped) "
+            "VALUES (%s, 'payload', 1, 1, %s)",
+            (household, bytes(60)),
+        )
+        conn.execute(
+            "INSERT INTO connection_credential (connection_id, household_id, key_version, "
+            "secret_enc) VALUES (%s, %s, 1, '\\x01')",
+            (i["connection"], household),
+        )
+        txns = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM txn WHERE household_id = %s ORDER BY id LIMIT 2", (household,)
+            ).fetchall()
+        ]
+        conn.execute(
+            "INSERT INTO txn_duplicate_review (id, household_id, txn_id, duplicate_of_txn_id, "
+            "score, engine_version, status, decided_at, decided_by) "
+            "VALUES (%s, %s, %s, %s, 0.9, 'dedupe/1', 'dismissed', now(), 'test')",
+            (uuid.uuid4(), household, txns[0], txns[1]),
+        )
+        accounts = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM account WHERE household_id = %s ORDER BY id LIMIT 2", (household,)
+            ).fetchall()
+        ]
+        conn.execute(
+            "INSERT INTO data_quality_finding (id, household_id, account_id, check_kind, "
+            "engine_version, inputs_hash) VALUES (%s, %s, %s, 'missing_balance', "
+            "'data_quality/1', 'sha256:00')",
+            (uuid.uuid4(), household, accounts[0]),
+        )
+        conn.execute(
+            "INSERT INTO link_suggestion (id, household_id, connection_id, external_account_id, "
+            "new_account_id, candidate_account_id) VALUES (%s, %s, %s, 'ext-test', %s, %s)",
+            (uuid.uuid4(), household, i["connection"], accounts[0], accounts[1]),
         )
         event = conn.execute(
             "INSERT INTO outbox_event (household_id, aggregate, type, payload, processed_at) "

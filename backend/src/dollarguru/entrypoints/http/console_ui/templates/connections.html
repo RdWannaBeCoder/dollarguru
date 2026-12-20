@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Connections{% endblock %}
+{% block main %}
+<h1>Connections</h1>
+<p class="muted">{{ center.needs_attention }} need attention · {{ center.at_risk.total }} may be out of date · as of {{ center.as_of|dt }}</p>
+<section class="card">
+  <table>
+    <thead><tr><th>Institution</th><th>Route</th><th>Status</th><th>Last success</th><th>Next sync</th><th>Accounts</th><th>At risk</th><th></th></tr></thead>
+    <tbody>
+    {% for v in center.connections %}
+      {% set c = v.connection %}
+      <tr>
+        <td>{{ c.institution_name or c.display_name or "Unknown" }}</td>
+        <td>{{ c.adapter }}</td>
+        <td><span class="pill {% if c.status.value == 'healthy' %}ok{% elif c.status.value == 'disabled' %}{% else %}fail{% endif %}">{{ c.status.value }}</span>{% if c.error %} <small>{{ c.error.value }}</small>{% endif %}{% if v.syncing %} <small>syncing</small>{% endif %}</td>
+        <td>{{ c.last_success_at|dt }}</td>
+        <td>{{ c.next_sync_at|dt }}</td>
+        <td>{{ v.account_ids|length }}</td>
+        <td>{{ v.balance_at_risk }}</td>
+        <td>
+          {% if can_manage and c.status.value != 'disabled' %}
+          <form method="post" action="/console/connections/{{ c.connection_id }}/refresh" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Sync now</button></form>
+          <form method="post" action="/console/connections/{{ c.connection_id }}/disconnect" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="danger small">Disconnect</button></form>
+          {% endif %}
+          {% if v.repair %}<small>{{ v.repair.reason }}</small>{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8">No connections yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h3>Possible duplicates</h3>
+  {% if reviews %}
+  <table>
+    <thead><tr><th>Transaction</th><th>Same as</th><th></th></tr></thead>
+    <tbody>
+    {% for r in reviews %}
+      <tr>
+        <td><code>{{ r.txn_id }}</code></td><td><code>{{ r.duplicate_of_txn_id }}</code></td>
+        <td>{% if can_manage %}
+          <form method="post" action="/console/duplicates/{{ r.review_id }}/confirm" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">It's a duplicate</button></form>
+          <form method="post" action="/console/duplicates/{{ r.review_id }}/dismiss" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Not a duplicate</button></form>
+        {% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>Nothing to review.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h3>Is this the same account?</h3>
+  {% if suggestions %}
+  <table>
+    <thead><tr><th>New account</th><th>Existing account</th><th></th></tr></thead>
+    <tbody>
+    {% for s in suggestions %}
+      <tr>
+        <td>{{ accounts[s.new_account_id].account.name if s.new_account_id in accounts else s.new_account_id }}</td>
+        <td>{{ accounts[s.candidate_account_id].account.name if s.candidate_account_id in accounts else s.candidate_account_id }}</td>
+        <td>{% if can_manage %}
+          <form method="post" action="/console/link-suggestions/{{ s.suggestion_id }}/accept" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Same account</button></form>
+          <form method="post" action="/console/link-suggestions/{{ s.suggestion_id }}/dismiss" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Different</button></form>
+        {% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>No suggestions.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h3>Data checks</h3>
+  {% if findings %}
+  <table>
+    <thead><tr><th>Account</th><th>Check</th><th>Since</th><th></th></tr></thead>
+    <tbody>
+    {% for f in findings %}
+      <tr>
+        <td>{{ accounts[f.account_id].account.name if f.account_id in accounts else f.account_id }}</td>
+        <td>{{ f.check }}</td><td>{{ f.first_seen_at|dt }}</td>
+        <td>{% if can_manage %}
+          {% if f.fixable %}<form method="post" action="/console/findings/{{ f.finding_id }}/fix" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Fix</button></form>{% endif %}
+          <form method="post" action="/console/findings/{{ f.finding_id }}/dismiss" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Dismiss</button></form>
+        {% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>No open findings.</p>{% endif %}
+</section>
+{% endblock %}

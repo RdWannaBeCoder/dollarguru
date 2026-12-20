@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,16 +15,11 @@ from dollarguru.contexts.identity.application import households as svc
 from dollarguru.contexts.identity.domain.household import ConsentKind, Relationship
 from dollarguru.core.ids import HouseholdId
 from dollarguru.db.engine import SessionFactory
-from dollarguru.db.idempotency import (
-    IdempotencyKeyInvalidError,
-    IdempotencyKeyMismatchError,
-    request_hash,
-    run_once,
-)
 from dollarguru.db.session import household_scope
 from dollarguru.db.web import Principal, current_principal, household_session, session_factory
 from dollarguru.entrypoints.http.auth import AUTH_ERRORS
 from dollarguru.entrypoints.http.deps import HouseholdActor, HouseholdTx, Identity
+from dollarguru.entrypoints.http.idempotent import IdempotencyKey, respond_once
 from dollarguru.entrypoints.http.schemas import (
     ConsentCreate,
     ConsentOut,
@@ -46,13 +41,6 @@ ERRORS: dict[int | str, dict[str, object]] = {
     409: {"model": Problem},
     422: {"description": "Invalid input"},
 }
-IdempotencyKey = Annotated[
-    str | None,
-    Header(
-        alias="Idempotency-Key",
-        description="Retry-safe key (8-200 chars); a retry returns the first response",
-    ),
-]
 
 
 async def _idempotent(
@@ -65,27 +53,9 @@ async def _idempotent(
     handler: Callable[[], Awaitable[BaseModel]],
     now_source: Identity,
 ) -> JSONResponse:
-    async def run() -> object:
-        return (await handler()).model_dump(mode="json")
-
-    try:
-        replay = await run_once(
-            session,
-            user_id=principal.user_id,
-            key=key,
-            fingerprint=request_hash(
-                request.method, request.url.path, body.model_dump(mode="json") if body else None
-            ),
-            now=now_source.clock.now(),
-            status_code=status_code,
-            handler=run,
-        )
-    except (IdempotencyKeyInvalidError, IdempotencyKeyMismatchError) as exc:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            {"code": "idempotency_key_invalid", "message": str(exc)},
-        ) from None
-    return JSONResponse(replay.body, status_code=replay.status_code)
+    return await respond_once(
+        session, request, principal, key, body, status_code, handler, now_source.clock.now()
+    )
 
 
 # ───────────── households

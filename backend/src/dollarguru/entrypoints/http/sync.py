@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +24,7 @@ from dollarguru.contexts.platform.domain.sync import (
     SyncCursor,
     SyncCursorError,
     SyncResetRequiredError,
+    entities_for,
 )
 from dollarguru.contexts.platform.infrastructure.sync_store import SqlSyncStore
 from dollarguru.db.web import household_session
@@ -131,11 +133,128 @@ class SyncConsent(_Row):
     revoked_at: datetime | None
 
 
+class SyncMoney(_Row):
+    """Money as a decimal string in major units, never a JSON number (docs/02 §5)."""
+
+    amount: str
+    currency: str
+
+
+class SyncInstitutionNotice(_Row):
+    id: UUID
+    institution_id: UUID
+    severity: str
+    title: str
+    body: str
+    starts_at: datetime
+    ends_at: datetime | None
+
+
+class SyncConnection(_Row):
+    id: UUID
+    institution_id: UUID | None
+    person_id: UUID | None
+    adapter: str
+    display_name: str | None
+    status: str
+    status_since: datetime
+    last_success_at: datetime | None
+    last_error_code: str | None
+    next_sync_at: datetime | None
+    created_at: datetime
+
+
+class SyncProviderAccountLink(_Row):
+    connection_id: UUID
+    external_account_id: str
+    account_id: UUID
+    mask: str | None
+    name: str | None
+    history_from: date | None
+    first_seen_at: datetime
+    unlinked_at: datetime | None
+    invert_amounts: bool
+
+
+class SyncSyncRun(_Row):
+    id: UUID
+    connection_id: UUID
+    trigger: str
+    started_at: datetime
+    finished_at: datetime | None
+    outcome: str | None
+    error_code: str | None
+    counts: dict[str, int]
+
+
+class SyncTxn(_Row):
+    id: UUID
+    account_id: UUID
+    connection_id: UUID | None
+    posted_on: date | None
+    authorized_at: datetime | None
+    pending: bool
+    amount: SyncMoney
+    original_amount: SyncMoney | None
+    fx_rate: str | None
+    description: str
+    description_raw: str
+    merchant_id: UUID | None
+    kind: str
+    source: str
+    certainty: str
+    observed_at: datetime
+    superseded_by: UUID | None
+
+
+class SyncBalanceObservation(_Row):
+    id: UUID
+    account_id: UUID
+    as_of: datetime
+    current: SyncMoney
+    available: SyncMoney | None
+    limit: SyncMoney | None
+    source: str
+    certainty: str
+
+
+class SyncTxnDuplicateReview(_Row):
+    id: UUID
+    txn_id: UUID
+    duplicate_of_txn_id: UUID
+    score: str
+    status: str
+    decided_at: datetime | None
+
+
+class SyncDataQualityFinding(_Row):
+    id: UUID
+    account_id: UUID
+    check: str
+    detail: dict[str, Any]
+    status: str
+    fixable: bool
+    first_seen_at: datetime
+    last_seen_at: datetime
+    resolved_at: datetime | None
+
+
+class SyncLinkSuggestion(_Row):
+    id: UUID
+    connection_id: UUID
+    external_account_id: str
+    new_account_id: UUID
+    candidate_account_id: UUID
+    status: str
+    created_at: datetime
+
+
 class SyncChanges(_Row):
     """Current rows that changed, by entity, parents before children. Apply as upserts."""
 
     currency: list[SyncCurrency] = []
     institution: list[SyncInstitution] = []
+    institution_notice: list[SyncInstitutionNotice] = []
     category: list[SyncCategory] = []
     fx_rate: list[SyncFxRate] = []
     household: list[SyncHousehold] = []
@@ -144,6 +263,14 @@ class SyncChanges(_Row):
     account: list[SyncAccount] = []
     account_ownership: list[SyncAccountOwnership] = []
     consent: list[SyncConsent] = []
+    connection: list[SyncConnection] = []
+    provider_account_link: list[SyncProviderAccountLink] = []
+    sync_run: list[SyncSyncRun] = []
+    txn: list[SyncTxn] = []
+    balance_observation: list[SyncBalanceObservation] = []
+    txn_duplicate_review: list[SyncTxnDuplicateReview] = []
+    data_quality_finding: list[SyncDataQualityFinding] = []
+    link_suggestion: list[SyncLinkSuggestion] = []
 
 
 class SyncKey(_Row):
@@ -159,6 +286,8 @@ class SyncKey(_Row):
     quote: str | None = None
     as_of: str | None = None
     source: str | None = None
+    connection_id: str | None = None
+    external_account_id: str | None = None
 
 
 class SyncDeletes(_Row):
@@ -174,6 +303,15 @@ class SyncDeletes(_Row):
     account: list[SyncKey] = []
     account_ownership: list[SyncKey] = []
     consent: list[SyncKey] = []
+    institution_notice: list[SyncKey] = []
+    connection: list[SyncKey] = []
+    provider_account_link: list[SyncKey] = []
+    sync_run: list[SyncKey] = []
+    txn: list[SyncKey] = []
+    balance_observation: list[SyncKey] = []
+    txn_duplicate_review: list[SyncKey] = []
+    data_quality_finding: list[SyncKey] = []
+    link_suggestion: list[SyncKey] = []
 
 
 class SyncResponse(_Row):
@@ -187,6 +325,7 @@ class SyncResponse(_Row):
 @router.get(
     "/sync",
     operation_id="sync",
+    response_model=SyncResponse,
     responses={
         400: {"model": Problem, "description": "The cursor was not issued by this server"},
         409: {
@@ -205,11 +344,21 @@ async def sync(
     session: Session,
     since: Annotated[str | None, Query(max_length=MAX_CURSOR_LENGTH)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-) -> SyncResponse:
+    schema: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=SYNC_SCHEMA,
+            description="The sync schema this client decodes; entities added later are "
+            "left out. 1 = M0.7 (default), 2 = M1.1 (connections, transactions, balances).",
+        ),
+    ] = 1,
+) -> JSONResponse:
     """Changes for the current household and shared reference data since `since`.
 
     Without `since`, a full snapshot (paged). Keep calling with the returned cursor while
-    `has_more` is true; store the cursor only together with the page it came with."""
+    `has_more` is true; store the cursor only together with the page it came with. A cursor
+    belongs to the schema it was issued for: asking for another schema answers 410."""
     try:
         cursor = SyncCursor.decode(since) if since is not None else None
     except SyncCursorError as exc:
@@ -217,16 +366,24 @@ async def sync(
             status.HTTP_400_BAD_REQUEST, {"code": "bad_cursor", "message": "unknown cursor"}
         ) from exc
     try:
-        page = await sync_page(SqlSyncStore(session), cursor, limit)
+        page = await sync_page(SqlSyncStore(session), cursor, limit, schema)
     except SyncResetRequiredError as exc:
         raise HTTPException(
             status.HTTP_410_GONE,
             {"code": "sync_reset_required", "message": "drop the cache and sync from scratch"},
         ) from exc
-    return SyncResponse(
+    body = SyncResponse(
         cursor=page.cursor,
         has_more=page.has_more,
-        schema_version=SYNC_SCHEMA,
+        schema_version=schema,
         changes=SyncChanges.model_validate(page.changes),
         deletes=SyncDeletes.model_validate(page.deletes),
     )
+    # Only the requested schema's entity keys: an older app's decoder rejects unknown keys.
+    keep = set(entities_for(schema))
+    later = {"changes": _later(SyncChanges, keep), "deletes": _later(SyncDeletes, keep)}
+    return JSONResponse(body.model_dump(mode="json", exclude=later))
+
+
+def _later(model: type[BaseModel], keep: set[str]) -> set[str]:
+    return {name for name in model.model_fields if name not in keep}

@@ -19,8 +19,10 @@ from dollarguru.db.schema import HEAD_REVISION
 from dollarguru.db.session import system_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import session_factory
+from dollarguru.entrypoints.connectivity import SqlWorkspace, build_adapters
 from dollarguru.entrypoints.http import (
     auth,
+    connectivity,
     console,
     console_ui,
     errors,
@@ -36,7 +38,7 @@ from dollarguru.entrypoints.http.wiring import (
     identity_config_from_env,
 )
 
-API_VERSION = "0.2.0"
+API_VERSION = "0.3.0"
 
 
 class Health(BaseModel):
@@ -70,6 +72,8 @@ def create_app(
         db = settings or DatabaseSettings.load()
         engine = make_engine(db.app_url)
         app.state.session_factory = make_session_factory(engine)
+        # M1.1: no key-encryption key here; the API never decrypts payloads or credentials.
+        app.state.connectivity = SqlWorkspace(app.state.session_factory, None, build_adapters())
         auth_engine = make_engine(db.auth_url, pool_size=2) if db.auth_url else None
         # Console operator pages (M0.8): read-only dg_ops and the job-control dg_jobctl roles.
         ops_engine = make_engine(db.ops_url, pool_size=2) if db.ops_url else None
@@ -106,6 +110,7 @@ def create_app(
     errors.install(app)
     app.include_router(auth.router)
     app.include_router(households.router)
+    app.include_router(connectivity.router)
     app.include_router(console.api)
     console_ui.install(app)
 

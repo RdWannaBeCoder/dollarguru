@@ -5,7 +5,9 @@ DG_DATABASE_URL_DISPATCHER the outbox dispatcher (dg_dispatcher), DG_DATABASE_UR
 sign-in lookups (dg_auth, M0.4), DG_DATABASE_URL_FX the FX writer (dg_fx, M0.5) and
 DG_DATABASE_URL_QUEUE the job-queue connection (dg_queue, M0.5) and DG_DATABASE_URL_OPS the
 console's read-only operator view (dg_ops, M0.8);
-DG_DATABASE_URL_JOBCTL the console's job retry/cancel role (dg_jobctl, M0.8). Plain `postgresql://`
+DG_DATABASE_URL_JOBCTL the console's job retry/cancel role (dg_jobctl, M0.8);
+DG_DATABASE_URL_CRED, _SCHED and _COMPACT the worker's connection-credential, scheduler and
+sync-log-cleanup roles (dg_cred, dg_sched, dg_compact, M1.1). Plain `postgresql://`
 URLs are accepted and pointed at the psycopg 3 driver.
 
 In prod (M0.6) there are no URL variables: `DatabaseSettings.load()` sees DG_SECRET_STORE, reads
@@ -53,6 +55,9 @@ class DatabaseSettings:
     backup_url: str | None = None
     ops_url: str | None = None
     jobctl_url: str | None = None
+    cred_url: str | None = None
+    sched_url: str | None = None
+    compact_url: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Self:
@@ -71,6 +76,9 @@ class DatabaseSettings:
             backup_url=env.get("DG_DATABASE_URL_BACKUP"),
             ops_url=env.get("DG_DATABASE_URL_OPS"),
             jobctl_url=env.get("DG_DATABASE_URL_JOBCTL"),
+            cred_url=env.get("DG_DATABASE_URL_CRED"),
+            sched_url=env.get("DG_DATABASE_URL_SCHED"),
+            compact_url=env.get("DG_DATABASE_URL_COMPACT"),
         )
 
     @classmethod
@@ -108,6 +116,9 @@ class DatabaseSettings:
             backup_url=backup_url,
             ops_url=url("dg_ops"),
             jobctl_url=url("dg_jobctl"),
+            cred_url=url("dg_cred"),
+            sched_url=url("dg_sched"),
+            compact_url=url("dg_compact"),
         )
 
     @staticmethod

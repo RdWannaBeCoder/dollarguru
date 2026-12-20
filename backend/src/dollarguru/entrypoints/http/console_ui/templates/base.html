@@ -17,6 +17,7 @@
     <nav aria-label="Main">
       <a href="/console" {% if active == "home" %}aria-current="page"{% endif %}>Home</a>
       <a href="/console/household" {% if active == "household" %}aria-current="page"{% endif %}>Household</a>
+      <a href="/console/connections" {% if active == "connections" %}aria-current="page"{% endif %}>Connections</a>
       <a href="/console/audit" {% if active == "audit" %}aria-current="page"{% endif %}>Audit</a>
       <a href="/console/devices" {% if active == "devices" %}aria-current="page"{% endif %}>Devices</a>
       <a href="/console/passkeys" {% if active == "passkeys" %}aria-current="page"{% endif %}>Passkeys</a>
@@ -24,6 +25,8 @@
       <span class="sep" aria-hidden="true"></span>
       <a href="/console/ops/health" {% if active == "health" %}aria-current="page"{% endif %}>Health</a>
       <a href="/console/ops/jobs" {% if active == "jobs" %}aria-current="page"{% endif %}>Jobs</a>
+      <a href="/console/ops/sync" {% if active == "ops-sync" %}aria-current="page"{% endif %}>Sync</a>
+      <a href="/console/ops/notices" {% if active == "ops-notices" %}aria-current="page"{% endif %}>Notices</a>
       <a href="/console/ops/audit" {% if active == "ops-audit" %}aria-current="page"{% endif %}>System audit</a>
       {% endif %}
     </nav>

@@ -24,11 +24,13 @@ class Permission(StrEnum):
     PERSONS_MANAGE = "persons.manage"
     CONSENTS_MANAGE_ANY = "consents.manage_any"  # grant or revoke for any person in the household
     AUDIT_READ = "audit.read"  # the household's audit chain in the console (M0.8)
+    # Connections and accounts: refresh, repair, disconnect, review duplicates (M1.1).
+    ACCOUNTS_MANAGE = "accounts.manage"
 
 
 _GRANTS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: frozenset(Permission),
-    Role.ADULT: frozenset({Permission.HOUSEHOLD_READ}),
+    Role.ADULT: frozenset({Permission.HOUSEHOLD_READ, Permission.ACCOUNTS_MANAGE}),
     Role.VIEWER: frozenset({Permission.HOUSEHOLD_READ}),
     # Advisors use scoped AccessGrants (Phase 4), not membership permissions.
     Role.ADVISOR: frozenset(),

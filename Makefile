@@ -72,15 +72,20 @@ dev_url = postgresql://$(1):$$(cat $(SECRETS)/$(1)_password)@127.0.0.1:$(DG_DEV_
 dev-secrets: ## Generate random dev database passwords (once) into infra/.secrets/
 	@mkdir -p $(SECRETS)
 	@chmod 700 $(SECRETS)
-	@for s in postgres dg_owner dg_app dg_dispatcher dg_auth dg_fx dg_queue dg_ops dg_jobctl dg_backup; do \
+	@for s in postgres dg_owner dg_app dg_dispatcher dg_auth dg_fx dg_queue dg_ops dg_jobctl dg_backup \
+		dg_cred dg_sched dg_compact; do \
 		test -s $(SECRETS)/$${s}_password || openssl rand -hex 24 > $(SECRETS)/$${s}_password; \
 	done
+	@test -s $(SECRETS)/kek_v1 || openssl rand -base64 32 > $(SECRETS)/kek_v1
 
 dev: dev-secrets ## Compose up (dev profile), migrate, load reference data and rulesets, seed Rivera
 	DG_DEV_PG_PORT=$(DG_DEV_PG_PORT) $(COMPOSE) up -d --wait
 	DG_DATABASE_URL_OWNER="$(call dev_url,dg_owner)" $(UV) alembic -c backend/alembic.ini upgrade head
 	DG_DATABASE_URL_OWNER="$(call dev_url,dg_owner)" $(MAKE) --no-print-directory refdata
-	$(UV) python seed/tools/check_rivera.py --dsn "$(call dev_url,dg_owner)" --skip-if-loaded
+	$(UV) python seed/tools/check_rivera.py --dsn "$(call dev_url,dg_owner)" --skip-if-loaded \
+		--linked-via-adapter
+	DG_ENV=dev DG_KEK_V1_FILE=$(SECRETS)/kek_v1 DG_DATABASE_URL="$(call dev_url,dg_app)" \
+		$(UV) python -m dollarguru.entrypoints.cli dev-sync >/dev/null
 	@$(MAKE) --no-print-directory dev-env
 
 dev-env: ## Print the dev database URLs (export them for the API and worker)
@@ -93,6 +98,11 @@ dev-env: ## Print the dev database URLs (export them for the API and worker)
 	@echo "DG_DATABASE_URL_BACKUP=$(call dev_url,dg_backup)"
 	@echo "DG_DATABASE_URL_OPS=$(call dev_url,dg_ops)"
 	@echo "DG_DATABASE_URL_JOBCTL=$(call dev_url,dg_jobctl)"
+	@echo "DG_DATABASE_URL_CRED=$(call dev_url,dg_cred)"
+	@echo "DG_DATABASE_URL_SCHED=$(call dev_url,dg_sched)"
+	@echo "DG_DATABASE_URL_COMPACT=$(call dev_url,dg_compact)"
+	@echo "DG_KEK_V1_FILE=$(SECRETS)/kek_v1"
+	@echo "DG_ADAPTER_OVERRIDES=plaid:fixture,flinks:fixture"
 
 dev-down: ## Stop the dev database (keeps the volume)
 	$(COMPOSE) down

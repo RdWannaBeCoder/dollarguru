@@ -27,7 +27,7 @@ from dollarguru.db.engine import SessionFactory
 from dollarguru.db.settings import libpq_url
 
 _DEFER = text(
-    "SELECT (procrastinate_defer_jobs_v2(ARRAY[ROW(:queue, :task, 0, NULL, :queueing_lock, "
+    "SELECT (procrastinate_defer_jobs_v2(ARRAY[ROW(:queue, :task, 0, :lock, :queueing_lock, "
     "CAST(:args AS jsonb), NULL, NULL)::procrastinate_job_to_defer_v2]))[1]"
 )
 
@@ -45,6 +45,7 @@ class SqlJobQueue:
         *,
         queue: str,
         queueing_lock: str | None,
+        lock: str | None = None,
     ) -> int:
         result = await self._session.execute(
             _DEFER,
@@ -52,6 +53,7 @@ class SqlJobQueue:
                 "queue": queue,
                 "task": task_name,
                 "queueing_lock": queueing_lock,
+                "lock": lock,
                 "args": json.dumps(dict(args), sort_keys=True),
             },
         )
@@ -67,6 +69,8 @@ class WorkerResources:
     clock: Clock
     # M0.6: pings the outside "stack is up" check when the API and database are healthy.
     heartbeat: Callable[[], Awaitable[None]] | None = None
+    # M1.1: dg_compact, for the /v1/sync log compaction (None: the task is a no-op).
+    compact_sessions: SessionFactory | None = None
 
 
 _resources: WorkerResources | None = None

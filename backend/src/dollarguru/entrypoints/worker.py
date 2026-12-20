@@ -7,7 +7,10 @@ python -m dollarguru.entrypoints.worker fx-refresh [--since YYYY-MM-DD]   # one 
 python -m dollarguru.entrypoints.worker health            # container health check (M0.6)
 
 `run` needs DG_DATABASE_URL (dg_app), DG_DATABASE_URL_FX (dg_fx), DG_DATABASE_URL_QUEUE
-(dg_queue) and DG_DATABASE_URL_AUTH (dg_auth, for the hourly `identity:purge_auth`). On start it
+(dg_queue), DG_DATABASE_URL_AUTH (dg_auth, for the hourly `identity:purge_auth`) and, from M1.1,
+DG_DATABASE_URL_CRED (dg_cred: connection credentials), DG_DATABASE_URL_SCHED (dg_sched: due
+connections) and DG_DATABASE_URL_COMPACT (dg_compact: /v1/sync log compaction), plus the
+key-encryption key `kek_v1` (vault; DG_KEK_V1_FILE in dev and test). On start it
 defers one FX refresh, so a host that slept through the schedule catches up straight away, and
 starts the scheduler catch-up loop (M0.6 §4.6) that runs any other missed periodic job once.
 In prod the URLs are built from the SecretStore (DatabaseSettings.load).
@@ -49,6 +52,13 @@ from dollarguru.core.clock import Clock, SystemClock
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
 from dollarguru.db.session import system_scope
 from dollarguru.db.settings import DatabaseSettings, libpq_url
+from dollarguru.entrypoints import connectivity_tasks
+from dollarguru.entrypoints.connectivity import (
+    SqlWorkspace,
+    build_adapters,
+    credential_store,
+    load_kek,
+)
 from dollarguru.secretstore import from_env as secret_store_from_env
 
 # Consumers register here as contexts add them (budgets, recurring, detectors … from M1).
@@ -66,6 +76,7 @@ PURGE_AUTH_CRON = "7 * * * *"
 BLUEPRINTS: dict[str, procrastinate.Blueprint] = {
     "platform": platform_tasks.blueprint,
     "identity": identity_tasks,
+    "connectivity": connectivity_tasks.blueprint,
 }
 
 _auth_sessions: SessionFactory | None = None
@@ -169,9 +180,18 @@ async def _run(once: bool) -> int:
     fx_url = _require(settings.fx_url, "DG_DATABASE_URL_FX")
     queue_url = _require(settings.queue_url, "DG_DATABASE_URL_QUEUE")
     auth_url = _require(settings.auth_url, "DG_DATABASE_URL_AUTH")
+    cred_url = _require(settings.cred_url, "DG_DATABASE_URL_CRED")
+    sched_url = _require(settings.sched_url, "DG_DATABASE_URL_SCHED")
+    compact_url = _require(settings.compact_url, "DG_DATABASE_URL_COMPACT")
+    kek = load_kek()
+    adapters = build_adapters()
     app_engine = make_engine(settings.app_url)
     fx_engine = make_engine(fx_url, pool_size=1)
     auth_engine = make_engine(auth_url, pool_size=1)
+    cred_engine = make_engine(cred_url, pool_size=2)
+    sched_engine = make_engine(sched_url, pool_size=1)
+    compact_engine = make_engine(compact_url, pool_size=1)
+    engines = (app_engine, fx_engine, auth_engine, cred_engine, sched_engine, compact_engine)
     app_sessions = make_session_factory(app_engine)
     configure_auth(make_session_factory(auth_engine))
     configure(
@@ -180,6 +200,15 @@ async def _run(once: bool) -> int:
             fx_sessions=make_session_factory(fx_engine),
             clock=SystemClock(),
             heartbeat=_heartbeat(app_sessions),
+            compact_sessions=make_session_factory(compact_engine),
+        )
+    )
+    workspace = SqlWorkspace(app_sessions, kek, adapters)
+    connectivity_tasks.configure(
+        connectivity_tasks.ConnectivityRuntime(
+            workspace,
+            credential_store(make_session_factory(cred_engine), workspace),
+            make_session_factory(sched_engine),
         )
     )
     app = build_app(queue_url, BLUEPRINTS)
@@ -211,9 +240,9 @@ async def _run(once: bool) -> int:
     finally:
         configure(None)
         configure_auth(None)
-        await app_engine.dispose()
-        await fx_engine.dispose()
-        await auth_engine.dispose()
+        connectivity_tasks.configure(None)
+        for engine in engines:
+            await engine.dispose()
     return 0
 
 

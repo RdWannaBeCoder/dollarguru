@@ -38,6 +38,13 @@ _SQL: dict[str, EntitySql] = {
         "'id', id, 'key', key, 'name', name, 'kind', kind, 'country', country, "
         "'website', website, 'routing', routing",
     ),
+    "institution_notice": EntitySql(
+        "institution_notice",
+        (("id", "uuid"),),
+        "'id', id, 'institution_id', institution_id, 'severity', severity, 'title', title, "
+        "'body', body, 'starts_at', starts_at, 'ends_at', ends_at",
+        full_filter="ends_at IS NULL OR ends_at > now() - interval '30 days'",
+    ),
     "category": EntitySql(
         "category",
         (("id", "uuid"),),
@@ -91,6 +98,72 @@ _SQL: dict[str, EntitySql] = {
         "'id', id, 'person_id', person_id, 'kind', kind, 'scope', scope, "
         "'granted_at', granted_at, 'revoked_at', revoked_at",
     ),
+    "connection": EntitySql(
+        "connection",
+        (("id", "uuid"),),
+        # Never credential_ref or the provider cursor.
+        "'id', id, 'institution_id', institution_id, 'person_id', person_id, 'adapter', adapter, "
+        "'display_name', display_name, 'status', status, 'status_since', status_since, "
+        "'last_success_at', last_success_at, 'last_error_code', last_error_code, "
+        "'next_sync_at', next_sync_at, 'created_at', created_at",
+    ),
+    "provider_account_link": EntitySql(
+        "provider_account_link",
+        (("connection_id", "uuid"), ("external_account_id", "text")),
+        "'connection_id', connection_id, 'external_account_id', external_account_id, "
+        "'account_id', account_id, 'mask', mask, 'name', name, 'history_from', history_from, "
+        "'first_seen_at', first_seen_at, 'unlinked_at', unlinked_at, "
+        "'invert_amounts', invert_amounts",
+    ),
+    "sync_run": EntitySql(
+        "sync_run",
+        (("id", "uuid"),),
+        "'id', id, 'connection_id', connection_id, 'trigger', trigger, 'started_at', started_at, "
+        "'finished_at', finished_at, 'outcome', outcome, 'error_code', error_code, "
+        "'counts', COALESCE(counts, '{}'::jsonb)",
+        full_filter="started_at > now() - interval '30 days'",
+    ),
+    "txn": EntitySql(
+        "txn",
+        (("id", "uuid"),),
+        # Amounts are decimal strings (money_doc), never JSON numbers (CLAUDE.md #1).
+        "'id', id, 'account_id', account_id, 'connection_id', connection_id, "
+        "'posted_on', posted_on, 'authorized_at', authorized_at, 'pending', posted_on IS NULL, "
+        "'amount', money_doc(amount_minor, currency), "
+        "'original_amount', money_doc(orig_amount_minor, orig_currency), "
+        "'fx_rate', fx_rate::text, 'description', COALESCE(description_clean, description_raw), "
+        "'description_raw', description_raw, 'merchant_id', merchant_id, 'kind', kind, "
+        "'source', source, 'certainty', certainty, 'observed_at', observed_at, "
+        "'superseded_by', superseded_by",
+    ),
+    "balance_observation": EntitySql(
+        "balance_observation",
+        (("id", "uuid"),),
+        "'id', id, 'account_id', account_id, 'as_of', as_of, "
+        "'current', money_doc(current_minor, currency), "
+        "'available', money_doc(available_minor, currency), "
+        "'limit', money_doc(limit_minor, currency), 'source', source, 'certainty', certainty",
+    ),
+    "txn_duplicate_review": EntitySql(
+        "txn_duplicate_review",
+        (("id", "uuid"),),
+        "'id', id, 'txn_id', txn_id, 'duplicate_of_txn_id', duplicate_of_txn_id, "
+        "'score', score::text, 'status', status, 'decided_at', decided_at",
+    ),
+    "data_quality_finding": EntitySql(
+        "data_quality_finding",
+        (("id", "uuid"),),
+        "'id', id, 'account_id', account_id, 'check', check_kind, 'detail', detail, "
+        "'status', status, 'fixable', check_kind = 'inverted_sign', "
+        "'first_seen_at', first_seen_at, 'last_seen_at', last_seen_at, 'resolved_at', resolved_at",
+    ),
+    "link_suggestion": EntitySql(
+        "link_suggestion",
+        (("id", "uuid"),),
+        "'id', id, 'connection_id', connection_id, 'external_account_id', external_account_id, "
+        "'new_account_id', new_account_id, 'candidate_account_id', candidate_account_id, "
+        "'status', status, 'created_at', created_at",
+    ),
 }
 if tuple(_SQL) != ENTITIES:  # import-time wiring check: SQL specs must follow ENTITIES
     raise RuntimeError("sync_store._SQL is out of step with domain.sync.ENTITIES")
@@ -137,6 +210,7 @@ _EPOCH = text(
 )
 # xmin: every transaction below it has finished. xmax: no transaction at or above it has started.
 # Neither call assigns this read-only request a transaction id.
+_HORIZON = text("SELECT compacted_below::text FROM sync_epoch")
 _WATERMARKS = text(
     "SELECT pg_snapshot_xmin(s)::text AS xmin, pg_snapshot_xmax(s)::text AS xmax "
     "FROM pg_current_snapshot() AS s"
@@ -167,6 +241,9 @@ class SqlSyncStore:
 
     async def epoch(self) -> str:
         return str((await self._session.execute(_EPOCH)).scalar_one())
+
+    async def horizon(self) -> int:
+        return int((await self._session.execute(_HORIZON)).scalar_one())
 
     async def watermarks(self) -> tuple[int, int]:
         row = (await self._session.execute(_WATERMARKS)).one()

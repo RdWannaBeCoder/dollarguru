@@ -13,11 +13,11 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from dollarguru.contexts.platform.domain.sync import (
-    ENTITIES,
     SYNC_SCHEMA,
     FullPosition,
     SyncCursor,
     check_continuable,
+    entities_for,
     page_upper_bound,
 )
 
@@ -27,6 +27,7 @@ type Row = dict[str, Any]
 
 class SyncStore(Protocol):
     async def epoch(self) -> str: ...
+    async def horizon(self) -> int: ...
     async def watermarks(self) -> tuple[int, int]: ...
     async def bounds(
         self, since: int, hi: int, limit: int
@@ -46,27 +47,32 @@ class SyncPage:
     deletes: dict[str, list[Key]] = field(default_factory=dict[str, list[Key]])
 
 
-async def sync_page(store: SyncStore, cursor: SyncCursor | None, limit: int) -> SyncPage:
-    """Raises SyncResetRequiredError when `cursor` cannot be continued."""
+async def sync_page(
+    store: SyncStore, cursor: SyncCursor | None, limit: int, schema: int = SYNC_SCHEMA
+) -> SyncPage:
+    """Raises SyncResetRequiredError when `cursor` cannot be continued under `schema`."""
+    entities = entities_for(schema)
     epoch = await store.epoch()
     xmin, xmax = await store.watermarks()
     if cursor is None:
         return await _full(
-            store, SyncCursor(epoch, SYNC_SCHEMA, xmin, FullPosition(0, None)), limit
+            store, SyncCursor(epoch, schema, xmin, FullPosition(0, None)), limit, entities
         )
-    check_continuable(cursor, epoch, xmax)
+    check_continuable(cursor, epoch, xmax, await store.horizon(), schema)
     if cursor.full is not None:
-        return await _full(store, cursor, limit)
-    return await _incremental(store, cursor, xmin, limit)
+        return await _full(store, cursor, limit, entities)
+    return await _incremental(store, cursor, xmin, limit, entities)
 
 
-async def _full(store: SyncStore, cursor: SyncCursor, limit: int) -> SyncPage:
+async def _full(
+    store: SyncStore, cursor: SyncCursor, limit: int, entities: tuple[str, ...]
+) -> SyncPage:
     position = cursor.full or FullPosition(0, None)
     page = SyncPage(cursor="", has_more=False)
     entity, after = position.entity, position.after
     budget = limit
-    while entity < len(ENTITIES):
-        name = ENTITIES[entity]
+    while entity < len(entities):
+        name = entities[entity]
         rows = await store.full_page(name, after, budget)
         if rows:
             page.changes.setdefault(name, []).extend(doc for _, doc in rows)
@@ -82,7 +88,9 @@ async def _full(store: SyncStore, cursor: SyncCursor, limit: int) -> SyncPage:
     return page
 
 
-async def _incremental(store: SyncStore, cursor: SyncCursor, hi: int, limit: int) -> SyncPage:
+async def _incremental(
+    store: SyncStore, cursor: SyncCursor, hi: int, limit: int, entities: tuple[str, ...]
+) -> SyncPage:
     since = cursor.xid
     first, boundary, after = await store.bounds(since, hi, limit)
     upper, has_more = page_upper_bound(first, boundary, after, hi)
@@ -93,7 +101,7 @@ async def _incremental(store: SyncStore, cursor: SyncCursor, hi: int, limit: int
     if first is None:
         return page
     changed = await store.changed_keys(since, upper)
-    for name in ENTITIES:  # parents first, same as the snapshot
+    for name in entities:  # parents first, same as the snapshot
         keys = changed.get(name)
         if not keys:
             continue

@@ -18,6 +18,7 @@ from dollarguru.contexts.platform.infrastructure.audit_store import SqlAuditStor
 from dollarguru.contexts.platform.infrastructure.boc_valet import ValetClient
 from dollarguru.contexts.platform.infrastructure.fx_store import SqlFxWriteStore
 from dollarguru.contexts.platform.infrastructure.jobs import WorkerResources, resources
+from dollarguru.contexts.platform.infrastructure.sync_compaction import compact
 from dollarguru.core.clock import HOUSEHOLD_TZ_DEFAULT
 from dollarguru.db.session import system_scope
 
@@ -111,3 +112,22 @@ async def heartbeat(timestamp: int = 0) -> None:
     beat = resources().heartbeat
     if beat is not None:
         await beat()
+
+
+# M1.1 §3.12: daily at 03:30 Toronto, when nobody is syncing a phone.
+COMPACT_TASK = "compact_sync_log"
+COMPACT_CRON = "30 3 * * *"
+
+
+@blueprint.periodic(cron=COMPACT_CRON, periodic_id="daily", tzinfo=HOUSEHOLD_TZ_DEFAULT)
+@blueprint.task(name=COMPACT_TASK, queue="maintenance", queueing_lock=COMPACT_TASK)
+async def compact_sync_log(timestamp: int = 0) -> None:
+    """Delete /v1/sync change-log rows older than 30 days and move the resync horizon."""
+    del timestamp
+    res = resources()
+    if res.compact_sessions is None:
+        log.warning("sync log compaction skipped: DG_DATABASE_URL_COMPACT is not set")
+        return
+    async with system_scope(res.compact_sessions) as session:
+        done = await compact(session, res.clock.now())
+    log.info("compacted %d sync log rows; horizon %d", done.deleted, done.horizon)

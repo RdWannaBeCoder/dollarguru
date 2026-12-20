@@ -31,6 +31,12 @@ done
 first=0; [[ -z "$OLD_IMAGE" ]] && first=1
 if [[ $first == 1 && $mode == rollback ]]; then die "nothing deployed"; fi
 check_pg_major
+# A release may add database roles (M1.1 added dg_cred, dg_sched, dg_compact). Give the vault
+# their generated passwords first (existing values are never changed), with the new image, which
+# knows the new roles; the old one does not.
+if [[ $mode == deploy && $first == 0 ]]; then
+  read_identity | DG_IMAGE="$NEW_IMAGE" vault_cli add-missing --vault /vault/secrets.age
+fi
 # The tailnet node must be able to log in. On a first deploy the vault runs on the new image.
 if [[ $first == 1 ]]; then export DG_IMAGE="$NEW_IMAGE" DG_OPS_IMAGE="$NEW_OPS_IMAGE"; fi
 unlock_vault
@@ -61,9 +67,11 @@ if [[ $mode == rollback && -n "$target_rev" && "$old_rev" != "$target_rev" ]]; t
     || die "schema downgrade failed; the stack is stopped. Restore with: make restore SNAPSHOT=latest"
 fi
 export DG_IMAGE="$NEW_IMAGE" DG_OPS_IMAGE="$NEW_OPS_IMAGE"
-unlock_vault
+unlock_vault --force
 ok=1
 prod up -d --wait postgres || ok=0
+# Create any role this release adds and reset every role's password from the vault (idempotent).
+[[ $ok == 1 ]] && { prod exec -T -u postgres postgres dg-roles || ok=0; }
 [[ $ok == 1 ]] && { prod run --rm --no-deps -T migrate || ok=0; }
 if [[ $ok == 1 ]]; then
   # shellcheck disable=SC2046

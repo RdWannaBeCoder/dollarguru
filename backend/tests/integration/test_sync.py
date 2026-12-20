@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import errors
 
-from dollarguru.contexts.platform.domain.sync import ENTITIES
+from dollarguru.contexts.platform.domain.sync import ENTITIES, SCHEMA_1_ENTITIES, SYNC_SCHEMA
 from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import Principal, current_principal
@@ -40,12 +40,12 @@ def api_b(urls: Urls, households: Households) -> Iterator[TestClient]:
 
 
 def _drain(
-    api: TestClient, cursor: str | None = None, limit: int = 500
+    api: TestClient, cursor: str | None = None, limit: int = 500, schema: int = SYNC_SCHEMA
 ) -> tuple[dict[str, Any], str]:
     """Follow has_more to the end; return merged changes/deletes and the final cursor."""
     merged: dict[str, Any] = {"changes": {}, "deletes": {}}
     while True:
-        params: dict[str, Any] = {"limit": limit}
+        params: dict[str, Any] = {"limit": limit, "schema": schema}
         if cursor is not None:
             params["since"] = cursor
         r = api.get("/v1/sync", params=params)
@@ -181,7 +181,7 @@ def test_bad_and_stale_cursors(api: TestClient, urls: Urls) -> None:
     _, cursor = _drain(api)
     with psycopg.connect(urls.owner, autocommit=True) as conn:
         conn.execute("SELECT sync_rotate_epoch()")  # what a restore in place does
-    r = api.get("/v1/sync", params={"since": cursor})
+    r = api.get("/v1/sync", params={"since": cursor, "schema": SYNC_SCHEMA})
     assert r.status_code == 410
     assert r.json()["code"] == "sync_reset_required"
     _drain(api)  # a fresh snapshot works
@@ -206,3 +206,22 @@ def test_change_log_isolation_and_append_only(urls: Urls, households: Households
             conn.execute(sql)  # type: ignore[arg-type] - literal test SQL
     with psycopg.connect(urls.admin, autocommit=True) as conn:
         conn.execute("DELETE FROM person WHERE display_name = 'Only B'")
+
+
+def test_older_app_builds_get_only_their_schema(api: TestClient) -> None:
+    """An installed build decodes schema 1; it must never see a key added later (M1.1)."""
+    r = api.get("/v1/sync", params={"limit": 1000})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["schema_version"] == 1
+    assert set(body["changes"]) == set(SCHEMA_1_ENTITIES)
+    assert set(body["deletes"]) == set(SCHEMA_1_ENTITIES)
+    old_cursor = body["cursor"]
+    new = api.get("/v1/sync", params={"limit": 1000, "schema": 2}).json()
+    assert set(new["changes"]) == set(ENTITIES)
+    # A cursor is bound to its schema: upgrading the app means one resync.
+    r = api.get("/v1/sync", params={"since": old_cursor, "schema": 2})
+    assert r.status_code == 410
+    _, cursor = _drain(api, schema=1)
+    assert api.get("/v1/sync", params={"since": cursor}).status_code == 200
+    assert api.get("/v1/sync", params={"schema": 3}).status_code == 422

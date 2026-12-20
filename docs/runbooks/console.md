@@ -42,6 +42,7 @@ right) ends it at once. Lost a passkey? Sign in with Apple and remove it on the 
 | Audit | The household's own audit log (owners only), with **Verify the hash chain** |
 | Devices | See the phones signed in to your account; **Sign out this phone** if one is lost |
 | Passkeys | List, add and remove your passkeys |
+| Connections (M1.1) | Each bank connection's status, **Sync now**, **Disconnect**, possible duplicates, link suggestions and data-quality findings ([connections.md](connections.md)) |
 
 Forms are safe to submit twice: each carries a one-time key, so a double click makes one change.
 
@@ -108,6 +109,12 @@ grants, job actions and operator page views. Filter by action, actor or target. 
 chain** recomputes every row's hash in the database and reports "Intact" or the first broken row.
 A broken chain means someone changed the database outside the app: stop, keep the host as it is,
 restore the latest backup into a drill project and compare.
+
+### 4.6 Sync and notices (M1.1)
+
+**Ops > Sync** shows connectivity job counts, the last scheduler run and the `/v1/sync` compaction
+horizon. **Ops > Notices** posts and ends institution notices. Both are described in
+[connections.md](connections.md) §5–§6.
 
 ## 5. Security notes
 

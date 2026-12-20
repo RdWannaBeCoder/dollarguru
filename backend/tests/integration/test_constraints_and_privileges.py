@@ -120,6 +120,9 @@ class TestRoles:
             "dg_backup",
             "dg_ops",
             "dg_jobctl",
+            "dg_cred",
+            "dg_sched",
+            "dg_compact",
         }
         assert not any(superuser for _, _, superuser in rows)
         # M0.6: pg_dump needs to see every household, so dg_backup is the one exception.

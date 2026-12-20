@@ -1,8 +1,8 @@
 -- DollarGuru database roles (docs/specs/M0.3.md §4.1). Run once per cluster by an admin.
 -- Passwords come from the session settings dg.owner_password, dg.app_password,
 -- dg.dispatcher_password, dg.auth_password, dg.fx_password, dg.queue_password,
--- dg.backup_password, dg.ops_password and dg.jobctl_password (set them with
--- SET before running this file); they are never stored
+-- dg.backup_password, dg.ops_password, dg.jobctl_password, dg.cred_password, dg.sched_password
+-- and dg.compact_password (set them with SET before running this file); they are never stored
 -- in the repo. Re-running is safe: existing roles get their password and attributes reset.
 -- No role has BYPASSRLS except dg_backup (below); cross-household readers get narrow policies.
 DO $$
@@ -18,7 +18,10 @@ BEGIN
       ('dg_queue',      current_setting('dg.queue_password')),          -- M0.5: job queue
       ('dg_backup',     current_setting('dg.backup_password')),         -- M0.6: backups
       ('dg_ops',        current_setting('dg.ops_password')),            -- M0.8: console ops reads
-      ('dg_jobctl',     current_setting('dg.jobctl_password'))) AS v(name, pw)  -- M0.8: job retry/cancel
+      ('dg_jobctl',     current_setting('dg.jobctl_password')),         -- M0.8: job retry/cancel
+      ('dg_cred',       current_setting('dg.cred_password')),           -- M1.1: connection credentials
+      ('dg_sched',      current_setting('dg.sched_password')),          -- M1.1: due connections
+      ('dg_compact',    current_setting('dg.compact_password'))) AS v(name, pw)  -- M1.1: sync log cleanup
   LOOP
     IF r.pw IS NULL OR length(r.pw) < 12 THEN
       RAISE EXCEPTION 'password for % must be at least 12 characters', r.name;
@@ -47,6 +50,14 @@ ALTER ROLE dg_ops SET idle_in_transaction_session_timeout = '10s';
 -- dg_jobctl (M0.8) can only call ops_retry_job / ops_cancel_job.
 ALTER ROLE dg_jobctl SET statement_timeout = '5s';
 ALTER ROLE dg_jobctl SET idle_in_transaction_session_timeout = '10s';
+-- M1.1 (docs/specs/M1.1.md §3.3, §3.11, §3.12): three narrow roles. dg_cred reads and writes
+-- connection credentials only, under household RLS. dg_sched only reads which connections are due.
+-- dg_compact only deletes old /v1/sync log rows and moves the horizon.
+ALTER ROLE dg_cred SET statement_timeout = '5s';
+ALTER ROLE dg_cred SET idle_in_transaction_session_timeout = '10s';
+ALTER ROLE dg_sched SET default_transaction_read_only = on;
+ALTER ROLE dg_sched SET statement_timeout = '10s';
+ALTER ROLE dg_compact SET statement_timeout = '120s';
 
 -- dg_backup (M0.6, docs/specs/M0.6.md §4.5): pg_dump of the whole database. pg_dump turns
 -- row_security off and fails if a policy would hide rows, so this is the single role that

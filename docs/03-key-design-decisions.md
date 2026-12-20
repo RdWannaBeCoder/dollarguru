@@ -108,6 +108,8 @@ class SourceAdapter(Protocol):
 
 The `Institution.routing` field lists the preferred adapters per institution, so changing the provider for an institution is a data change. Each adapter has a recorded-fixture test suite.
 
+**As built (M1.1).** The protocol lives in `contexts/connectivity/domain/adapter.py`: `kind`, `version`, `capabilities`, `min_refresh`, `fetch(ctx, cursor)` (an async iterator of pages, each with raw items, the accounts seen and the cursor to resume after it), `repair(error)` (a `RepairAction`: retry, re-link, import fallback or contact the institution) and a pure `project(raw)`. `link` moves to M1.3 with Plaid Link, and `health` is computed from sync runs by the `connection_health` engine rather than asked of the adapter. Every adapter must pass the contract suite in `backend/tests/contract/adapters/` (resumable from every cursor, idempotent re-fetch, pure projection, no floats, no payload in logs). The only adapter in M1.1 is `fixture` (Rivera replay), registered only when `DG_ENV` is dev or test.
+
 **Personal phase sources (Phases 0–4), ordered by preference:**
 
 | Data | Source | Cost | Notes |
@@ -197,7 +199,7 @@ Details in `05-ai-agent-design.md`.
 
 **Decision.**
 - Secrets (Plaid access tokens, my Sun Life session material if an export helper is used, the Anthropic key, the APNs key) live in an **age-encrypted vault file**. On a Mac host the age identity is stored in the **macOS Keychain**; on a Linux host it is a TPM2-sealed systemd credential. Host scripts pipe it (stdin only) into the `vault` container, which decrypts the vault into a **RAM-only tmpfs volume**, one read-only folder per service listing only that service's entries (`infra/secrets-manifest.yaml`). Inside containers the `SecretStore` adapter is always `files`; "Keychain" and "TPM" describe where the host keeps the identity, not separate adapters (corrected in M0.6). AWS Secrets Manager is the adapter in AWS mode.
-- Raw payloads and documents use per-object envelope encryption (libsodium secretbox, a random data key wrapped by the master key).
+- Raw payloads, provider credentials and documents are encrypted with **per-household data keys** wrapped by the vault's `kek_v1` (decided in M1.1, spec Q2; replaces the original per-object libsodium secretbox). The cipher is ChaCha20-Poly1305 from `cryptography`, with associated data that binds each ciphertext to its table, household and row, so a ciphertext copied to another row fails to open. `payload_hash` is an HMAC-SHA256 under a key derived (HKDF) from the household's first payload key, never the encryption key itself. Provider tokens live in the `connection_credential` table, reachable only by the `dg_cred` role, because the vault is read-only at runtime (spec Q3). Only the worker loads the KEK. Re-wrapping data keys under a new KEK is deferred to M0.9 (docs/07).
 - Backups (M0.6, decided by Rahul): restic (encrypted client-side) to a repository on the host's internal disk nightly and before each deploy, then `restic copy` to S3 `ca-central-1` (versioned bucket, an access key that cannot delete data) once the bucket exists; external drives are optional extra copies. A dedicated `dg_backup` role (the only `BYPASSRLS` role, read-only sessions) takes the dump. The recovery kit is the vault identity plus the restic password. Monthly automated restore drills (ADR-021).
 
 ---

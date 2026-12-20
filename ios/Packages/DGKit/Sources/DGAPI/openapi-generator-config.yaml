@@ -20,3 +20,20 @@ filter:
     - getFxRate
     - sync
     - createHousehold
+    # M1.1: accounts and the Health Center (screens in PR B).
+    - listAccounts
+    - getAccount
+    - updateAccount
+    - listAccountTransactions
+    - listConnections
+    - getConnection
+    - refreshConnections
+    - refreshConnection
+    - repairConnection
+    - disconnectConnection
+    - confirmDuplicate
+    - dismissDuplicate
+    - acceptLinkSuggestion
+    - dismissLinkSuggestion
+    - fixFinding
+    - dismissFinding

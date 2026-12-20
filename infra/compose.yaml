@@ -12,11 +12,13 @@ services:
     secrets:
       [postgres_password, dg_owner_password, dg_app_password, dg_dispatcher_password,
        dg_auth_password, dg_fx_password, dg_queue_password, dg_backup_password,
-       dg_ops_password, dg_jobctl_password]
+       dg_ops_password, dg_jobctl_password, dg_cred_password, dg_sched_password,
+       dg_compact_password]
     volumes:
       - pgdata:/var/lib/postgresql
       - ./postgres/init/10-dollarguru.sh:/docker-entrypoint-initdb.d/10-dollarguru.sh:ro
       - ./postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql.in:ro
+      - ./postgres/roles.sh:/usr/local/bin/dg-roles:ro
     ports:
       - "127.0.0.1:${DG_DEV_PG_PORT:-5432}:5432"   # loopback only; never on the LAN
     healthcheck:
@@ -50,3 +52,9 @@ secrets:
     file: ./.secrets/dg_ops_password
   dg_jobctl_password:
     file: ./.secrets/dg_jobctl_password
+  dg_cred_password:
+    file: ./.secrets/dg_cred_password
+  dg_sched_password:
+    file: ./.secrets/dg_sched_password
+  dg_compact_password:
+    file: ./.secrets/dg_compact_password
