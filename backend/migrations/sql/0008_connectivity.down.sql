@@ -16,6 +16,8 @@ DELETE FROM sync_change WHERE entity IN ('link_suggestion', 'data_quality_findin
 DROP POLICY sync_change_compact_delete ON sync_change;
 DROP POLICY sync_change_compact ON sync_change;
 REVOKE ALL ON sync_change, sync_epoch FROM dg_compact;
+REVOKE SELECT (compacted_below) ON sync_epoch FROM dg_ops;
+REVOKE SELECT (id, name) ON institution FROM dg_ops;
 ALTER TABLE sync_epoch DROP COLUMN compacted_below;
 REVOKE USAGE ON SCHEMA public FROM dg_compact;
 

@@ -243,6 +243,12 @@ GRANT SELECT, UPDATE (compacted_below) ON sync_epoch TO dg_compact;
 CREATE POLICY sync_change_compact ON sync_change FOR SELECT TO dg_compact USING (true);
 CREATE POLICY sync_change_compact_delete ON sync_change FOR DELETE TO dg_compact USING (true);
 
+-- dg_ops (console operator pages, M0.8): the notices list, institution names for its form, and
+-- the compaction horizon for the sync panel. System data only, as M0.8 decided for operators.
+GRANT SELECT ON institution_notice TO dg_ops;
+GRANT SELECT (id, name) ON institution TO dg_ops;
+GRANT SELECT (compacted_below) ON sync_epoch TO dg_ops;
+
 -- The new synced tables (keep in step with dollarguru.contexts.platform.domain.sync.ENTITIES).
 CREATE TRIGGER sync_log AFTER INSERT OR UPDATE OR DELETE ON institution_notice
   FOR EACH ROW EXECUTE FUNCTION sync_log('institution_notice', '', 'id');

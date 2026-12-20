@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros/forms.html" import form %}
+{% block title %}Institution notices{% endblock %}
+{% block main %}
+<h1>Institution notices</h1>
+<p class="muted">Shown in the app's Health Center to every household with a connection to the institution (FR-324).</p>
+<div class="grid">
+  <section class="card">
+    <table>
+      <thead><tr><th>Institution</th><th>Severity</th><th>Title</th><th>Since</th><th>Ended</th><th></th></tr></thead>
+      <tbody>
+      {% for n in notices %}
+        <tr>
+          <td>{{ n.institution }}</td><td>{{ n.severity }}</td><td>{{ n.title }}</td>
+          <td>{{ n.starts_at|dt }}</td><td>{{ n.ends_at|dt if n.ends_at else "" }}</td>
+          <td>{% if not n.ends_at %}<form method="post" action="/console/ops/notices/{{ n.id }}/end"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="danger small">End</button></form>{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6">No notices.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {{ form(form_state, csrf) }}
+</div>
+{% endblock %}

@@ -65,6 +65,12 @@ def _base(user: ConsoleUser, active: str) -> dict[str, Any]:
     return {"csrf": user.csrf, "is_operator": True, "active": active}
 
 
+# For the other operator page modules (M1.1 sync panel and institution notices).
+audit_view = _audit_view
+ops_factory = _factory
+ops_session = _ops
+
+
 @router.get("/health")
 async def health(
     request: Request, user: Operator, fragment: Annotated[bool, Query()] = False

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Sync{% endblock %}
+{% block main %}
+<h1>Account sync</h1>
+<p class="muted">Counts only: no household names or data.</p>
+<section class="card">
+  <dl>
+    <dt>Last scheduler run</dt><dd>{{ last_schedule|dt if last_schedule else "never" }}</dd>
+    <dt>/v1/sync compaction horizon (xid)</dt><dd>{{ horizon or "0" }}</dd>
+  </dl>
+</section>
+<section class="card">
+  <h3>Connectivity jobs</h3>
+  {% if jobs %}
+  <table>
+    <thead><tr><th>Task</th><th>Status</th><th>Jobs</th></tr></thead>
+    <tbody>
+    {% for task, st, n in jobs %}
+      <tr><td>{{ task }}</td><td><span class="pill {% if st == 'failed' %}fail{% elif st == 'succeeded' %}ok{% endif %}">{{ st }}</span></td><td>{{ n }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p><a href="/console/ops/jobs?task=connectivity:sync_connection&status=failed">Failed syncs on the Jobs page</a></p>
+  {% else %}<p>No connectivity jobs yet.</p>{% endif %}
+</section>
+{% endblock %}

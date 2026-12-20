@@ -2307,6 +2307,8 @@ GRANT INSERT, SELECT ON fx_rate TO dg_fx;
 
 GRANT SELECT ON audit_log TO dg_ops;
 
+GRANT SELECT ON institution_notice TO dg_ops;
+
 GRANT SELECT ON procrastinate_events TO dg_ops;
 
 GRANT SELECT ON procrastinate_periodic_defers TO dg_ops;
@@ -2353,10 +2355,14 @@ GRANT UPDATE (processed_at) ON outbox_event TO dg_dispatcher;
 
 GRANT SELECT (as_of, base, fetched_at, quote, source) ON fx_rate TO dg_ops;
 
+GRANT SELECT (id, name) ON institution TO dg_ops;
+
 GRANT SELECT (finished_at, host, id, kind, started_at, status) ON ops_run TO dg_ops;
 
 GRANT SELECT (created_at, id, processed_at, type) ON outbox_event TO dg_ops;
 
 GRANT SELECT (attempts, id, priority, queue_name, scheduled_at, status, task_name, worker_id) ON procrastinate_jobs TO dg_ops;
+
+GRANT SELECT (compacted_below) ON sync_epoch TO dg_ops;
 
 GRANT SELECT (household_id, id, next_sync_at, status) ON connection TO dg_sched;

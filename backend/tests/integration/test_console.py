@@ -360,3 +360,68 @@ class TestOpsRoles:
                 "VALUES (%s, now(), 'me')",
                 (uid,),
             )
+
+
+class TestConnectivityPages:
+    """M1.1 §8: Connections, the ops sync panel and institution notices."""
+
+    def test_connections_page_renders_for_a_household(self, w: World) -> None:
+        signed_in_owner(w, "000000.console.0101")
+        r = w.client.get("/console/connections")
+        assert r.status_code == 200, r.text
+        assert "No connections yet." in r.text
+        assert "Nothing to review." in r.text
+
+    def test_sync_panel_and_notices(self, w: World, households: Households) -> None:
+        uid, _ = operator_with_passkey(w, "000000.console.0102")
+        add_job(w, "failed", "connectivity:sync_connection")
+        r = w.client.get("/console/ops/sync")
+        assert r.status_code == 200, r.text
+        assert "connectivity:sync_connection" in r.text
+        page = w.client.get("/console/ops/notices")
+        assert page.status_code == 200
+        inst = re.search(r'<option value="([0-9a-f-]{36})"', page.text)
+        assert inst is not None
+        posted = w.client.post(
+            "/console/ops/notices",
+            data={"institution_id": inst.group(1), "severity": "warning",
+                  "title": "Sync delays", "body": "The bank is slow today."},
+            headers=csrf(w), follow_redirects=False,
+        )  # fmt: skip
+        assert posted.status_code == 303, posted.text
+        bad = w.client.post(
+            "/console/ops/notices", data={"institution_id": inst.group(1), "severity": "x"},
+            headers=csrf(w),
+        )  # fmt: skip
+        assert bad.status_code == 422
+        with psycopg.connect(w.urls.admin) as conn:
+            nid = one(conn, "SELECT id FROM institution_notice WHERE title = 'Sync delays'")
+            assert (
+                one(
+                    conn,
+                    "SELECT count(*) FROM audit_log"
+                    " WHERE action = 'ops.notice_posted' AND actor = %s",
+                    (f"user:{uid}",),
+                )
+                == 1
+            )
+        ended = w.client.post(
+            f"/console/ops/notices/{nid}/end", headers=csrf(w), follow_redirects=False
+        )
+        assert ended.status_code == 303
+        with psycopg.connect(w.urls.admin) as conn:
+            assert one(
+                conn, "SELECT ends_at IS NOT NULL FROM institution_notice WHERE id = %s", (nid,)
+            )
+        del households
+
+    def test_notice_functions_are_jobctl_only(self, urls: Urls) -> None:
+        with pytest.raises(errors.InsufficientPrivilege), psycopg.connect(urls.app) as conn:
+            conn.execute(
+                "SELECT ops_end_notice(gen_random_uuid(),"
+                " 'user:00000000-0000-0000-0000-000000000000')"
+            )
+        with pytest.raises(errors.InsufficientPrivilege), psycopg.connect(urls.jobctl) as conn:
+            conn.execute("DELETE FROM institution_notice")
+        with pytest.raises(errors.InsufficientPrivilege), psycopg.connect(urls.ops) as conn:
+            conn.execute("SELECT * FROM sync_run")
