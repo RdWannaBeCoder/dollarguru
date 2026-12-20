@@ -4,6 +4,20 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.2 File import, PR A: backend and console (`docs/specs/M1.2.md`)
+- Statement import: upload (API, console) → preview → commit, for CSV (RBC, Scotiabank bank and card, Tangerine profiles, or a column mapping you save), OFX/QFX, QIF and PDF (RBC chequing template, RBC credit card provisional). The same file twice adds nothing; an overlapping export adds only new rows; identical rows on one day stay separate. Statement checks (opening + rows = closing, running balances) flag rows before commit. Undo voids what only that import brought in.
+- RBC chequing PDF and Scotiabank CSV parsers rebuilt from `tools/import_sniff.py` layouts of real files (no data in the repo). `tools/import_sniff.py` prints a file's layout with digits and letters masked.
+- PDFs no template knows can be read by Claude Opus 5.5 with your consent for that file; amounts are checked against the PDF's text, rows are stored as estimates after your review, and spend is capped at US$5 per household per month.
+- Security: the API never opens an upload (sealed to the worker's intake key); parsing runs in a resource-limited child process with no network; account numbers are stored only as keyed hashes plus the last 4 digits; OFX DOCTYPE/ENTITY refused.
+- Manual accounts of any kind, dated balance snapshots and manual transactions (FR-005), via API and console; manual rows meet imported rows in duplicate review.
+- API 0.4.0: `POST /v1/documents`, `GET/PATCH /v1/imports/{id}`, commit, undo, discard, extract-with-claude, `DELETE /v1/documents/{id}`, `POST /v1/accounts`, balances, transactions, correct and void.
+- Migration `0009_import`: `document`, `extraction`, `import_batch`, `import_profile`, `llm_usage`, `intake_key`; voidable transactions and balances; file connections skipped by the scheduler; `dg_ops` reads import and Claude totals only.
+- Console: **Imports** (with the column mapper and Claude consent), **Accounts** (manual forms), and import/Claude totals on **Ops › Sync**. Runbook `docs/runbooks/imports.md`.
+- Imported-only accounts go stale after 35 days instead of 72 hours.
+
+### Changed
+- `dedupe/2`: rows from one statement file route are never held as duplicates of each other.
+
 ### Added — M1.1 Connectivity framework, PR B: iOS
 - **Money** tab: accounts grouped by kind with native-currency balances and status badges (up to date, may be out of date, needs attention, manual); account detail with balance date, history start, transactions (pending labelled) and possible duplicates with **Confirm duplicate** / **Not a duplicate**.
 - **Settings > Connections** (Connection Health Center): what needs attention, the balance that may be out of date, healthy connections, and "Why does this happen?"; connection detail with the reason, **Try again** / **Sync now**, institution notices and recent syncs.

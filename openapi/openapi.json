@@ -3,7 +3,7 @@
   "info": {
     "title": "DollarGuru API",
     "description": "Personal finance intelligence for Canadian households. Read-only: DollarGuru never moves money. Errors are `{code, message}`; money is a decimal string.",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
     "/v1/auth/challenge": {
