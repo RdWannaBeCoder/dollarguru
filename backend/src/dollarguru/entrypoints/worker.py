@@ -55,9 +55,12 @@ from dollarguru.db.settings import DatabaseSettings, libpq_url
 from dollarguru.entrypoints import connectivity_tasks
 from dollarguru.entrypoints.connectivity import (
     SqlWorkspace,
+    bind_file_source,
     build_adapters,
     credential_store,
     load_kek,
+    publish_intake_key,
+    worker_tools,
 )
 from dollarguru.secretstore import from_env as secret_store_from_env
 
@@ -204,11 +207,15 @@ async def _run(once: bool) -> int:
         )
     )
     workspace = SqlWorkspace(app_sessions, kek, adapters)
+    bind_file_source(workspace)
+    tools = worker_tools(kek)
+    await publish_intake_key(app_sessions, tools.opener)
     connectivity_tasks.configure(
         connectivity_tasks.ConnectivityRuntime(
             workspace,
             credential_store(make_session_factory(cred_engine), workspace),
             make_session_factory(sched_engine),
+            tools,
         )
     )
     app = build_app(queue_url, BLUEPRINTS)

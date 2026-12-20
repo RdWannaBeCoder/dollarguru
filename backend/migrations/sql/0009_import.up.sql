@@ -107,6 +107,7 @@ CREATE TABLE import_batch (
   committed_by TEXT,
   committed_at TIMESTAMPTZ,
   undone_at TIMESTAMPTZ,
+  duplicate_of UUID,  -- the earlier import of the same file (error_code 'duplicate_file')
   UNIQUE (id, household_id),
   UNIQUE (connection_id, seq),
   CHECK ((status IN ('committed', 'undone')) = (committed_at IS NOT NULL)),
@@ -118,6 +119,12 @@ CREATE TABLE import_batch (
   FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id)
 );
 CREATE INDEX import_batch_recent ON import_batch (household_id, created_at DESC);
+ALTER TABLE import_batch ADD FOREIGN KEY (duplicate_of, household_id)
+  REFERENCES import_batch(id, household_id) ON DELETE SET NULL (duplicate_of);
+
+-- One statement-import route per (household, institution, person) (§3.6, Q6).
+CREATE UNIQUE INDEX connection_file_route ON connection (household_id, institution_id, person_id)
+  NULLS NOT DISTINCT WHERE adapter = 'file';
 
 DO $$ DECLARE t text; BEGIN
   FOREACH t IN ARRAY ARRAY['document', 'llm_usage', 'extraction', 'import_profile', 'import_batch'] LOOP
@@ -178,11 +185,17 @@ CREATE OR REPLACE VIEW txn_current WITH (security_invoker = true) AS
 ALTER TABLE balance_observation DROP CONSTRAINT balance_observation_pkey,
   DROP CONSTRAINT balance_observation_id_key,
   ADD PRIMARY KEY (id);
+-- An undone import voids its statement balances (§3.1); a voided row no longer holds the slot, so
+-- importing the statement again records it again.
+ALTER TABLE balance_observation ADD COLUMN voided_at TIMESTAMPTZ;
 CREATE UNIQUE INDEX balance_observation_reported ON balance_observation (account_id, as_of, source)
-  WHERE source <> 'manual';
+  WHERE source <> 'manual' AND voided_at IS NULL;
 CREATE INDEX balance_observation_latest ON balance_observation (account_id, as_of DESC, ingested_at DESC);
 
 GRANT SELECT, INSERT, UPDATE ON document, extraction, import_batch TO dg_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON import_profile TO dg_app;
 GRANT SELECT, INSERT ON llm_usage TO dg_app;
 GRANT SELECT, INSERT ON intake_key TO dg_app;
+GRANT UPDATE (voided_at) ON balance_observation TO dg_app;
+-- The scheduler skips statement-import routes (they sync on commit).
+GRANT SELECT (adapter) ON connection TO dg_sched;

@@ -980,6 +980,7 @@ CREATE TABLE balance_observation (
   certainty certainty NOT NULL DEFAULT 'reported'::certainty,
   ingested_at timestamp with time zone NOT NULL DEFAULT now(),
   id uuid NOT NULL DEFAULT gen_random_uuid(),
+  voided_at timestamp with time zone,
   CONSTRAINT balance_observation_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
   CONSTRAINT balance_observation_currency_fkey FOREIGN KEY (currency) REFERENCES currency(code),
   CONSTRAINT balance_observation_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
@@ -1325,6 +1326,7 @@ CREATE TABLE import_batch (
   committed_by text,
   committed_at timestamp with time zone,
   undone_at timestamp with time zone,
+  duplicate_of uuid,
   CONSTRAINT import_batch_captured_via_check CHECK ((captured_via = ANY (ARRAY['upload'::text, 'share_sheet'::text, 'console'::text]))),
   CONSTRAINT import_batch_check CHECK (((status = ANY (ARRAY['committed'::text, 'undone'::text])) = (committed_at IS NOT NULL))),
   CONSTRAINT import_batch_check1 CHECK (((committed_at IS NULL) = (seq IS NULL))),
@@ -1333,6 +1335,7 @@ CREATE TABLE import_batch (
   CONSTRAINT import_batch_connection_id_seq_key UNIQUE (connection_id, seq),
   CONSTRAINT import_batch_counts_check CHECK ((jsonb_typeof(counts) = 'object'::text)),
   CONSTRAINT import_batch_document_id_household_id_fkey FOREIGN KEY (document_id, household_id) REFERENCES document(id, household_id),
+  CONSTRAINT import_batch_duplicate_of_household_id_fkey FOREIGN KEY (duplicate_of, household_id) REFERENCES import_batch(id, household_id) ON DELETE SET NULL (duplicate_of),
   CONSTRAINT import_batch_error_code_check CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z_]+$'::text))),
   CONSTRAINT import_batch_extraction_id_household_id_fkey FOREIGN KEY (extraction_id, household_id) REFERENCES extraction(id, household_id),
   CONSTRAINT import_batch_format_check CHECK ((format = ANY (ARRAY['pdf'::text, 'ofx'::text, 'qif'::text, 'csv'::text]))),
@@ -1995,11 +1998,13 @@ CREATE INDEX auth_session_user ON public.auth_session USING btree (user_id);
 
 CREATE INDEX balance_observation_latest ON public.balance_observation USING btree (account_id, as_of DESC, ingested_at DESC);
 
-CREATE UNIQUE INDEX balance_observation_reported ON public.balance_observation USING btree (account_id, as_of, source) WHERE (source <> 'manual'::data_source);
+CREATE UNIQUE INDEX balance_observation_reported ON public.balance_observation USING btree (account_id, as_of, source) WHERE ((source <> 'manual'::data_source) AND (voided_at IS NULL));
 
 CREATE UNIQUE INDEX category_system_key ON public.category USING btree (key) WHERE (household_id IS NULL);
 
 CREATE INDEX connection_due ON public.connection USING btree (next_sync_at) WHERE (status <> 'disabled'::conn_status);
+
+CREATE UNIQUE INDEX connection_file_route ON public.connection USING btree (household_id, institution_id, person_id) NULLS NOT DISTINCT WHERE (adapter = 'file'::text);
 
 CREATE UNIQUE INDEX consent_one_active ON public.consent USING btree (household_id, person_id, kind) NULLS NOT DISTINCT WHERE (revoked_at IS NULL);
 
@@ -2552,6 +2557,8 @@ GRANT UPDATE (last_seen_at, name, revoke_reason, revoked_at, sign_count) ON auth
 
 GRANT UPDATE (household_id, last_seen_at, passkey_at, revoke_reason, revoked_at, rotated_at, step_up_at) ON auth_session TO dg_app;
 
+GRANT UPDATE (voided_at) ON balance_observation TO dg_app;
+
 GRANT UPDATE (delivered_at) ON outbox_delivery TO dg_app;
 
 GRANT SELECT (id) ON procrastinate_jobs TO dg_app;
@@ -2590,4 +2597,4 @@ GRANT SELECT (attempts, id, priority, queue_name, scheduled_at, status, task_nam
 
 GRANT SELECT (compacted_below) ON sync_epoch TO dg_ops;
 
-GRANT SELECT (household_id, id, next_sync_at, status) ON connection TO dg_sched;
+GRANT SELECT (adapter, household_id, id, next_sync_at, status) ON connection TO dg_sched;

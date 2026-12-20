@@ -17,7 +17,10 @@ from dollarguru.contexts.platform.application.jobs import JobQueue, defer
 SYNC_TASK = "connectivity:sync_connection"
 REPROJECT_TASK = "connectivity:reproject"
 FORGET_TASK = "connectivity:forget_credential"
+PARSE_IMPORT_TASK = "connectivity:parse_import"
+EXTRACT_IMPORT_TASK = "connectivity:extract_import"
 SYNC_QUEUE = "sync"
+IMPORT_QUEUE = "imports"
 
 
 def sync_lock(connection_id: UUID) -> str:
@@ -61,6 +64,27 @@ class SqlConnectivityJobs:
             household_id=household_id,
             connection_id=connection_id,
         )
+
+    async def _defer_import(self, task: str, household_id: UUID, batch_id: UUID) -> int | None:
+        try:
+            async with self._session.begin_nested():
+                return await defer(
+                    self._queue,
+                    task,
+                    queue=IMPORT_QUEUE,
+                    queueing_lock=f"{task}:{batch_id}",
+                    lock=f"import:{batch_id}",
+                    household_id=household_id,
+                    batch_id=batch_id,
+                )
+        except IntegrityError:
+            return None  # one is already waiting for this batch
+
+    async def parse_import(self, household_id: UUID, batch_id: UUID) -> int | None:
+        return await self._defer_import(PARSE_IMPORT_TASK, household_id, batch_id)
+
+    async def extract_import(self, household_id: UUID, batch_id: UUID) -> int | None:
+        return await self._defer_import(EXTRACT_IMPORT_TASK, household_id, batch_id)
 
     async def forget_credential(self, household_id: UUID, connection_id: UUID) -> int | None:
         return await self._defer(

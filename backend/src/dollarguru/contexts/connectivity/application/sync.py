@@ -68,7 +68,7 @@ log = logging.getLogger(__name__)
 # so annotations, splits and transfer links survive re-projection and repair.
 TXN_NS = UUID("6f1c3a52-6d55-4b8e-9a0e-2f4b1c7d9e01")
 ACCOUNT_NS = UUID("0d6b8a3e-1f7c-4c2a-8e55-7a9b3c2d1e04")
-TRIGGERS = frozenset({"scheduled", "manual", "app_open", "repair", "webhook"})
+TRIGGERS = frozenset({"scheduled", "manual", "app_open", "repair", "webhook", "import"})
 REPROJECT_BATCH = 500
 
 # The data_source recorded on facts from each adapter. The fixture replays Plaid-shaped data and
@@ -352,6 +352,7 @@ async def _store_raw(
             sealed,
             digest,
             cipher.version,
+            import_batch_id=item.batch_id,
         ):
             progress.counts["raw_new"] += 1
             fresh.append((raw_id, item))
@@ -449,7 +450,8 @@ def _balance_input(
         available=fact.available,
         limit=fact.limit,
         source=source,
-        source_ref=f"{conn.connection_id}|{fact.external_account_id}",
+        source_ref=fact.source_ref or f"{conn.connection_id}|{fact.external_account_id}",
+        certainty=fact.certainty,
     )
 
 
@@ -501,7 +503,10 @@ async def _finish(
             state,
             last_success_at=last_success,
             last_error_code=error.value if error else None,
-            next_sync_at=next_sync_at(conn.connection_id, state, run),
+            # Statement-import routes have no schedule: the next commit starts their sync.
+            next_sync_at=None
+            if conn.adapter == "file"
+            else next_sync_at(conn.connection_id, state, run),
         )
         await tx.store.emit(
             "connectivity.sync_completed",

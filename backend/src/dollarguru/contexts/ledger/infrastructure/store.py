@@ -54,6 +54,12 @@ _UPSERT_TXN = text(
     "observed_at = GREATEST(txn.observed_at, EXCLUDED.observed_at), "
     "raw_record_ids = CASE WHEN CAST(:raw AS uuid) = ANY (txn.raw_record_ids) "
     "THEN txn.raw_record_ids ELSE txn.raw_record_ids || CAST(:raw AS uuid) END, "
+    # A row voided by an undone import comes back when another import sends it again (a new
+    # raw record); re-projecting the undone batch's own raw records leaves it void (§3.1).
+    "voided_at = CASE WHEN txn.void_reason = 'import_undone' "
+    "AND NOT (CAST(:raw AS uuid) = ANY (txn.raw_record_ids)) THEN NULL ELSE txn.voided_at END, "
+    "void_reason = CASE WHEN txn.void_reason = 'import_undone' "
+    "AND NOT (CAST(:raw AS uuid) = ANY (txn.raw_record_ids)) THEN NULL ELSE txn.void_reason END, "
     "updated_seq = txn.updated_seq + 1 "
     # A re-projection that changes nothing writes nothing (INV-04, and no /v1/sync churn).
     "WHERE (txn.account_id, txn.posted_on, txn.authorized_at, txn.amount_minor, txn.currency, "
@@ -67,7 +73,7 @@ _CANDIDATES = text(
     "SELECT t.id, t.account_id, t.amount_minor, t.currency, c.minor_units, t.description_raw, "
     "t.posted_on, (t.authorized_at AT TIME ZONE 'UTC')::date AS authorized_on, "
     "t.connection_id, t.source_ref FROM txn t JOIN currency c ON c.code = t.currency "
-    "WHERE t.account_id = :account_id AND t.superseded_by IS NULL "
+    "WHERE t.account_id = :account_id AND t.superseded_by IS NULL AND t.voided_at IS NULL "
     "AND COALESCE(t.posted_on, (t.authorized_at AT TIME ZONE 'UTC')::date) "
     "BETWEEN :start AND :end"
 )
@@ -89,7 +95,8 @@ _BALANCE = text(
     "available_minor, limit_minor, currency, source, source_ref, certainty) VALUES "
     "(:account_id, app_household(), :as_of, :current, :available, :limit, :currency, "
     "CAST(:source AS data_source), :source_ref, CAST(:certainty AS certainty)) "
-    "ON CONFLICT (account_id, as_of, source) WHERE source <> 'manual' DO NOTHING"
+    "ON CONFLICT (account_id, as_of, source) WHERE source <> 'manual' AND voided_at IS NULL "
+    "DO NOTHING"
 )
 _CREATE_ACCOUNT = text(
     "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
@@ -110,7 +117,8 @@ _ACCOUNTS = text(
     "a.visibility::text AS visibility, b.current_minor, b.available_minor, b.as_of, "
     "b.currency AS b_currency, bc.minor_units AS b_mu "
     "FROM account a LEFT JOIN LATERAL (SELECT current_minor, available_minor, as_of, currency "
-    "FROM balance_observation bo WHERE bo.account_id = a.id ORDER BY as_of DESC, ingested_at DESC LIMIT 1) b "
+    "FROM balance_observation bo WHERE bo.account_id = a.id AND bo.voided_at IS NULL "
+    "ORDER BY as_of DESC, ingested_at DESC LIMIT 1) b "
     "ON true LEFT JOIN currency bc ON bc.code = b.currency "
     "WHERE CAST(:id AS uuid) IS NULL OR a.id = CAST(:id AS uuid) "
     "ORDER BY a.kind, a.name, a.id"
@@ -123,7 +131,8 @@ _TXNS = text(
     "FROM txn t JOIN currency c ON c.code = t.currency "
     "LEFT JOIN LATERAL (SELECT id, status FROM txn_duplicate_review r WHERE r.txn_id = t.id "
     "ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 1) d ON true "
-    "WHERE t.account_id = :account_id AND (:superseded OR t.superseded_by IS NULL) "
+    "WHERE t.account_id = :account_id AND t.voided_at IS NULL "
+    "AND (:superseded OR t.superseded_by IS NULL) "
     "AND (CAST(:before_day AS date) IS NULL OR "
     "(COALESCE(t.posted_on, DATE '9999-12-31'), t.id) < "
     "(CAST(:before_day AS date), CAST(:before_id AS uuid))) "
@@ -131,22 +140,28 @@ _TXNS = text(
 )
 _RECENT = text(
     "SELECT amount_minor FROM txn WHERE account_id = :a AND superseded_by IS NULL "
+    "AND voided_at IS NULL "
     "AND posted_on IS NOT NULL ORDER BY posted_on DESC, id DESC LIMIT 30"
 )
 _ACCOUNT_FACTS = text(
-    "SELECT a.kind::text, (SELECT max(posted_on) FROM txn WHERE account_id = a.id) AS last_on, "
-    "EXISTS (SELECT 1 FROM txn WHERE account_id = a.id) AS has_txns, "
-    "(SELECT current_minor FROM balance_observation WHERE account_id = a.id "
+    "SELECT a.kind::text, (SELECT max(posted_on) FROM txn WHERE account_id = a.id "
+    "AND voided_at IS NULL) AS last_on, "
+    "EXISTS (SELECT 1 FROM txn WHERE account_id = a.id AND voided_at IS NULL) AS has_txns, "
+    "(SELECT current_minor FROM balance_observation WHERE account_id = a.id AND voided_at IS NULL "
     " ORDER BY as_of DESC, ingested_at DESC LIMIT 1) AS latest "
     "FROM account a WHERE a.id = :a"
 )
 # The first day the latest balance value was seen: after the last observation with another value.
 _UNCHANGED_SINCE = text(
     "WITH latest AS (SELECT current_minor FROM balance_observation WHERE account_id = :a "
-    "ORDER BY as_of DESC, ingested_at DESC LIMIT 1), changed AS (SELECT max(as_of) AS at FROM balance_observation "
-    "WHERE account_id = :a AND current_minor <> (SELECT current_minor FROM latest)) "
+    "AND voided_at IS NULL "
+    "ORDER BY as_of DESC, ingested_at DESC LIMIT 1), "
+    "changed AS (SELECT max(as_of) AS at FROM balance_observation "
+    "WHERE account_id = :a AND voided_at IS NULL "
+    "AND current_minor <> (SELECT current_minor FROM latest)) "
     "SELECT (min(as_of) AT TIME ZONE 'UTC')::date FROM balance_observation "
-    "WHERE account_id = :a AND as_of > COALESCE((SELECT at FROM changed), '-infinity')"
+    "WHERE account_id = :a AND voided_at IS NULL "
+    "AND as_of > COALESCE((SELECT at FROM changed), '-infinity')"
 )
 _SAVE_FINDING = text(
     "INSERT INTO data_quality_finding (id, household_id, account_id, check_kind, detail, "

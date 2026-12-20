@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -44,9 +44,12 @@ class ParsedAccount:
     period_to: date | None = None
     total_debits: Money | None = None
     total_credits: Money | None = None
+    last4: str | None = None  # kept once `number` has been replaced by its keyed hash
 
     @property
     def mask(self) -> str | None:
+        if self.last4 or (self.number or "").startswith("hmac:"):
+            return self.last4
         digits = re.sub(r"\D", "", self.number or "")
         return digits[-4:] if len(digits) >= 4 else None  # noqa: PLR2004 - last four
 
@@ -142,8 +145,12 @@ def normalize_description(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def identity_basis(rows: Sequence[ParsedRow]) -> list[str]:
+def identity_basis(rows: Sequence[ParsedRow], external_accounts: Mapping[str, str]) -> list[str]:
     """Per row, the text a file row's external id is keyed on (§3.5).
+
+    `external_accounts` maps a row's file-local `account_key` to the account's external id (the
+    keyed hash of its number, or the ledger account the person picked when the file has no
+    number), so the same row from two different files gets the same basis.
 
     OFX rows use the institution's FITID. Other rows use account, date, amount and description
     plus `n`, the occurrence of an identical row on that day, so two identical coffees on one day
@@ -152,12 +159,13 @@ def identity_basis(rows: Sequence[ParsedRow]) -> list[str]:
     seen: Counter[str] = Counter()
     out: list[str] = []
     for r in rows:
+        account = external_accounts[r.account_key]
         if r.fitid:
-            out.append(f"fitid|{r.account_key}|{r.fitid}")
+            out.append(f"fitid|{account}|{r.fitid}")
             continue
         base = "|".join(
             (
-                r.account_key,
+                account,
                 r.posted_on.isoformat(),
                 str(r.amount.amount_minor),
                 r.amount.currency.code,

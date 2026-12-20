@@ -1,5 +1,7 @@
 -- 0009_import down: back to 0008_connectivity.
 
+REVOKE SELECT (adapter) ON connection FROM dg_sched;
+DROP INDEX connection_file_route;
 REVOKE ALL ON document, extraction, import_batch, import_profile, llm_usage, intake_key FROM dg_app;
 
 DROP INDEX balance_observation_latest;
@@ -8,6 +10,8 @@ DROP INDEX balance_observation_reported;
 DELETE FROM balance_observation b USING balance_observation n
   WHERE b.source = 'manual' AND n.source = 'manual' AND b.account_id = n.account_id
     AND b.as_of = n.as_of AND (n.ingested_at, n.id) > (b.ingested_at, b.id);
+DELETE FROM balance_observation WHERE voided_at IS NOT NULL;
+ALTER TABLE balance_observation DROP COLUMN voided_at;
 ALTER TABLE balance_observation DROP CONSTRAINT balance_observation_pkey,
   ADD CONSTRAINT balance_observation_pkey PRIMARY KEY (account_id, as_of, source),
   ADD CONSTRAINT balance_observation_id_key UNIQUE (id);
