@@ -35,6 +35,8 @@ targets:
         com.apple.security.application-groups: [group.dollarguru.app]
     settings:
       base:
+        # Explicit: a build on the reference Mac (2026-12-20) produced an unnamed `.app` without it.
+        PRODUCT_NAME: $(TARGET_NAME)
         TARGETED_DEVICE_FAMILY: "1"
         # iPhone only: no "Designed for iPhone" builds on Mac or Vision Pro (not designed or tested there).
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO

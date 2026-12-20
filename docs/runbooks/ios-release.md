@@ -161,7 +161,9 @@ folder → scheme **DGKit-Package**, destination an iPhone 17 simulator → ⌘U
 
 **Snapshot tests** compare each screen with PNGs in
 `ios/Packages/DGKit/Tests/DGFeaturesTests/__Snapshots__/ScreenSnapshotTests/`. They are recorded with
-**Xcode 27.2 and the iOS 27.2 iPhone 17 simulator** on this Mac, and CI selects Xcode 27 to match.
+**Xcode 27.2 and the iOS 27.2 iPhone 17 simulator** on this Mac. CI selects Xcode 27 to match; while
+GitHub's hosted runner has no Xcode 27, CI builds and runs the other tests with its newest Xcode and
+skips the snapshot suite (with a warning), so run the tests on this Mac before merging an iOS PR.
 - A **new screen** records its PNGs on the first run, which is reported as a failure. Run again, it
   passes. Look at the new PNGs, then commit them in a PR (routine-update.md §4).
 - After a **major Xcode or iOS upgrade**, every snapshot fails on font rendering. Re-record all:

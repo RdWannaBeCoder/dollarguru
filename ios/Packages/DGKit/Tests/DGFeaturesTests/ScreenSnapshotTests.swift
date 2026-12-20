@@ -62,11 +62,72 @@ struct ScreenSnapshotTests {
                 heading: "Guru arrives in Phase 3",
                 message: "Ask questions about your money and get answers grounded in your own numbers."),
             named: "guru")
+    }
+
+    // MARK: M1.1 connectivity (Rivera at 2026-12-12 14:41 UTC)
+
+    @Test func homeWithStaleBalances() {
+        let snapshot = HomeSnapshot(household: Self.rivera, usdCad: nil, accountCount: 12, lastSynced: nil)
         assertScreens(
-            PlaceholderScreen(
-                title: "Money", symbol: "list.bullet.rectangle", heading: "Transactions and budgets",
-                message: "Your accounts, spending and budgets appear here once you connect a bank (Phase 1)."),
+            NavigationStack {
+                HomeView(snapshot: snapshot, isOffline: false, health: RiveraConnectivity.health, hasAccounts: true)
+            },
+            named: "home-stale")
+    }
+
+    @Test func money() {
+        assertScreens(
+            NavigationStack {
+                AccountsListView(accounts: RiveraConnectivity.accounts, savedAt: nil, isOffline: false)
+            },
             named: "money")
+        assertScreens(
+            NavigationStack { AccountsListView(accounts: [], savedAt: nil, isOffline: false) },
+            named: "money-empty")
+    }
+
+    @Test func accountDetail() {
+        assertScreens(
+            NavigationStack {
+                AccountDetailView(
+                    detail: RiveraConnectivity.visaDetail, transactions: RiveraConnectivity.visaTransactions,
+                    hasMore: true)
+            },
+            named: "account-detail")
+    }
+
+    @Test func healthCenter() {
+        assertScreens(
+            NavigationStack {
+                HealthCenterView(
+                    health: RiveraConnectivity.health, isOffline: false, now: RiveraConnectivity.health.asOf)
+            },
+            named: "health-center")
+    }
+
+    @Test func connectionDetail() {
+        assertScreens(
+            NavigationStack { ConnectionDetailView(detail: RiveraConnectivity.lakeshoreDetail) },
+            named: "connection-needs-reauth")
+        assertScreens(
+            NavigationStack {
+                ConnectionDetailView(detail: RiveraConnectivity.maplecardDetail, notice: "Trying again now.")
+            },
+            named: "connection-degraded")
+    }
+
+    @Test func accountGroupsFollowKindOrder() {
+        let titles = AccountsListView.groups(RiveraConnectivity.accounts).map(\.title)
+        #expect(
+            titles == [
+                "Bank accounts", "Credit cards", "Lines of credit", "Loans", "Mortgages", "Investments",
+                "GICs and bonds", "Property",
+            ])
+    }
+
+    @Test func moneyFormatting() {
+        #expect(RiveraConnectivity.cad("11520.00").formatted() == "$11,520.00")
+        #expect(RiveraConnectivity.cad("-3120.00").formatted() == "-$3,120.00")
     }
 
     @Test func createHousehold() {
@@ -78,6 +139,11 @@ struct ScreenSnapshotTests {
     @Test func lockAndPrivacyCover() {
         assertScreens(LockView(unlock: {}), named: "lock")
         assertScreens(DGPrivacyCover(), named: "privacy-cover")
+    }
+
+    @Test func calendarDaysAreNotShiftedByTheTimeZone() {
+        // 2026-12-11 is stored as midnight UTC; in Toronto that instant is still Dec 10.
+        #expect(AccountDetailView.dayFormat.format(Self.dec11) == "Dec 11, 2026")
     }
 
     @Test func rateFormatting() {

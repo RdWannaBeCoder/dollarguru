@@ -10,8 +10,10 @@ swift-openapi-generator does not support a bare `{type: "null"}` schema and sile
 the whole field or parameter, so the generated client would lose it. OpenAPI 3.1 has an
 equivalent spelling it does support: `type: [T, "null"]`. A `$ref` that may be null cannot use
 a type array, so it becomes the bare `$ref` (a one-branch anyOf would generate a wrapper
-struct); such a field is never required, and the generated Swift decoder maps JSON `null` to
-`nil`. Its title and default are dropped: a `$ref` takes no siblings in the generator.
+struct) and leaves its object's `required` list: the generated Swift property is then optional
+and the decoder maps JSON `null` (or a missing key) to `nil`. Without that, a required
+nullable `$ref` such as an account's `balance` would fail to decode whenever it is null. Its
+title and default are dropped: a `$ref` takes no siblings in the generator.
 """
 
 from __future__ import annotations
@@ -43,4 +45,27 @@ def nullable_as_type_arrays(node: Any) -> Any:
     if not isinstance(node, dict):
         return node
     walked: dict[str, Any] = {k: nullable_as_type_arrays(v) for k, v in node.items()}  # pyright: ignore[reportUnknownVariableType]
+    _unrequire_nullable_refs(node, walked)
     return _collapse(walked) or walked
+
+
+def _is_nullable_ref(schema: Any) -> bool:
+    if not isinstance(schema, dict):
+        return False
+    variants = schema.get("anyOf")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return (
+        isinstance(variants, list)
+        and len(variants) == _T_OR_NULL  # pyright: ignore[reportUnknownArgumentType]
+        and _NULL in variants
+        and any(isinstance(v, dict) and "$ref" in v for v in variants)  # pyright: ignore[reportUnknownVariableType]
+    )
+
+
+def _unrequire_nullable_refs(original: dict[str, Any], walked: dict[str, Any]) -> None:
+    props = original.get("properties")
+    required = walked.get("required")
+    if not isinstance(props, dict) or not isinstance(required, list):
+        return
+    nullable = {k for k, v in props.items() if _is_nullable_ref(v)}  # pyright: ignore[reportUnknownVariableType]
+    if nullable:
+        walked["required"] = [r for r in required if r not in nullable]  # pyright: ignore[reportUnknownVariableType]

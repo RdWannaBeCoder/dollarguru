@@ -13,6 +13,17 @@ struct SettingsView: View {
                 LabeledContent("Currency", value: model.home.household?.baseCurrency ?? "—")
             }
             Section {
+                NavigationLink {
+                    HealthCenterScreen(model: model)
+                } label: {
+                    LabeledContent("Connections") {
+                        if let n = model.connectivity.health?.needsAttention, n > 0 {
+                            Text("\(n) need attention").foregroundStyle(DGColor.negative)
+                        }
+                    }
+                }
+            }
+            Section {
                 ForEach(model.devices) { device in
                     VStack(alignment: .leading) {
                         Text(device.name)

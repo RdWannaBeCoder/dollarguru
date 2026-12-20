@@ -4,6 +4,18 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.1 Connectivity framework, PR B: iOS
+- **Money** tab: accounts grouped by kind with native-currency balances and status badges (up to date, may be out of date, needs attention, manual); account detail with balance date, history start, transactions (pending labelled) and possible duplicates with **Confirm duplicate** / **Not a duplicate**.
+- **Settings > Connections** (Connection Health Center): what needs attention, the balance that may be out of date, healthy connections, and "Why does this happen?"; connection detail with the reason, **Try again** / **Sync now**, institution notices and recent syncs.
+- **Home** shows "Some balances may be out of date" when the balance at risk is above zero, and drops the "Connect your first account" card once accounts exist.
+- App open, unlock and pull-to-refresh ask the server to sync due connections. Each screen's last answer is kept in the encrypted cache for offline use.
+
+### Fixed
+- The iOS contract copy listed nullable object fields (account balance, transaction duplicate, connection repair) as required, which would fail to decode a null.
+
+### Changed
+- iOS CI: while the hosted macOS image has no Xcode 27, the job builds and tests with its newest Xcode and skips only the snapshot suite (verified on the reference Mac).
+
 ### Added — M1.1 Connectivity framework, PR A: backend and console (`docs/specs/M1.1.md`)
 - `SourceAdapter` protocol (paged, resumable `fetch`, pure `project`, `repair`) and the adapter contract suite in `backend/tests/contract/adapters/`. The only adapter is `fixture` (Rivera replay, dev and test only); Plaid is M1.3, file import M1.2.
 - Sync pipeline in the worker: raw records sealed per household (ChaCha20-Poly1305 data keys wrapped by `kek_v1`, keyed payload hash), projection into transactions and balances with stable ids, pending→posted, possible duplicates held out of totals for review, account auto-link on exact match or a link suggestion, data-quality findings, status engine with backoff (5/20/80 min) and the 72 h `broken` rule, outbox events. Each page commits with its cursor; re-ingesting the same pages stores nothing new (INV-04).

@@ -2,15 +2,19 @@ import DGDesign
 import DGModels
 import SwiftUI
 
-/// Home in Phase 0: the household, today's USD/CAD rate, and where accounts will appear.
-/// Renders from the cache only, so it works offline (NFR-023).
+/// Home: the household, today's USD/CAD rate, and (M1.1) a banner when some balances may be out
+/// of date (FR-322). Renders from the cache only, so it works offline (NFR-023).
 public struct HomeView: View {
     let snapshot: HomeSnapshot
     let isOffline: Bool
+    let health: HealthCenter?
+    let hasAccounts: Bool
 
-    public init(snapshot: HomeSnapshot, isOffline: Bool) {
+    public init(snapshot: HomeSnapshot, isOffline: Bool, health: HealthCenter? = nil, hasAccounts: Bool = false) {
         self.snapshot = snapshot
         self.isOffline = isOffline
+        self.health = health
+        self.hasAccounts = hasAccounts
     }
 
     public var body: some View {
@@ -24,11 +28,16 @@ public struct HomeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(DGColor.warningSoft, in: RoundedRectangle(cornerRadius: DGRadius.chip))
                 }
+                if let health, health.balanceAtRisk.minorUnits > 0 {
+                    StaleBanner(health: health)
+                }
                 fxCard
-                DGEmptyState(
-                    symbol: "building.columns",
-                    title: "Connect your first account",
-                    message: "Bank connections arrive in Phase 1. Your accounts will show here.")
+                if !hasAccounts {
+                    DGEmptyState(
+                        symbol: "building.columns",
+                        title: "Connect your first account",
+                        message: "Your accounts will show here once a bank is connected.")
+                }
                 if let synced = snapshot.lastSynced {
                     Text("Updated \(synced, format: .relative(presentation: .named))")
                         .font(.caption).foregroundStyle(DGColor.muted)
@@ -46,7 +55,7 @@ public struct HomeView: View {
                 Text("US dollar in Canadian dollars").font(.subheadline).foregroundStyle(DGColor.ink2)
                 if let rate = snapshot.usdCad {
                     Text(Self.format(rate.rate)).font(.dgFigure).foregroundStyle(DGColor.ink)
-                    Text("Bank of Canada, \(rate.asOf, format: Self.dayFormat)")
+                    Text("Bank of Canada, \(Self.dayFormat.format(rate.asOf))")
                         .font(.caption).foregroundStyle(DGColor.muted)
                 } else {
                     Text("Not available yet").font(.body).foregroundStyle(DGColor.muted)
@@ -61,9 +70,39 @@ public struct HomeView: View {
         rate.formatted(.number.precision(.fractionLength(4)).locale(Locale(identifier: "en_CA")))
     }
 
+    /// `asOf` is a calendar day stored as midnight UTC. Format it to a String here: `Text(_:format:)`
+    /// would apply the screen's time zone and show the day before in Canada.
     static let dayFormat: Date.FormatStyle = {
         var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
-        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt  // asOf is a calendar day
+        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt
         return style
     }()
+}
+
+/// FR-322: some balances may be out of date because a connection needs attention.
+struct StaleBanner: View {
+    let health: HealthCenter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DGSpace.xs) {
+            Label("Some balances may be out of date", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+            Text(detail).font(.footnote)
+        }
+        .foregroundStyle(DGColor.warning)
+        .padding(DGSpace.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DGColor.warningSoft, in: RoundedRectangle(cornerRadius: DGRadius.chip))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        let amount = health.balanceAtRisk.formatted()
+        return health.needsAttention == 1
+            ? String(localized: "\(amount) on 1 connection. Open Settings > Connections to fix it.")
+            : String(
+                localized: """
+                    \(amount) on \(health.needsAttention) connections. Open Settings > Connections to fix them.
+                    """)
+    }
 }
