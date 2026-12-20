@@ -197,7 +197,8 @@ vault_cli() {
 check_pg_major() {
   docker volume inspect dollarguru-prod_pgdata >/dev/null 2>&1 || return 0
   local image have want
-  image="$(prod config --images 2>/dev/null | grep -m1 '^postgres:')" || die "no postgres image in compose.prod.yaml"
+  image="$(prod config --images 2>/dev/null)" || die "compose.prod.yaml does not render"
+  image="$(grep -m1 '^postgres:' <<<"$image")" || die "no postgres image in compose.prod.yaml"
   read -r have want < <(docker run --rm --network none --entrypoint sh \
     -v dollarguru-prod_pgdata:/v:ro "$image" \
     -c 'v=$(cat /v/PG_VERSION /v/*/docker/PG_VERSION 2>/dev/null | head -n1); echo "${v:-none} $PG_MAJOR"') \
