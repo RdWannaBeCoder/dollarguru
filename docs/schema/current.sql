@@ -1617,7 +1617,7 @@ CREATE TABLE ops_run (
   CONSTRAINT ops_run_check1 CHECK (((finished_at IS NULL) OR (finished_at >= started_at))),
   CONSTRAINT ops_run_detail_check CHECK (((jsonb_typeof(detail) = 'object'::text) AND (octet_length((detail)::text) <= 16384))),
   CONSTRAINT ops_run_host_check CHECK (((length(host) >= 1) AND (length(host) <= 128))),
-  CONSTRAINT ops_run_kind_check CHECK ((kind = ANY (ARRAY['backup'::text, 'backup_copy'::text, 'drill'::text, 'deploy'::text, 'catch_up'::text]))),
+  CONSTRAINT ops_run_kind_check CHECK ((kind = ANY (ARRAY['backup'::text, 'backup_copy'::text, 'drill'::text, 'deploy'::text, 'catch_up'::text, 'purge'::text]))),
   CONSTRAINT ops_run_pkey PRIMARY KEY (id),
   CONSTRAINT ops_run_status_check CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text])))
 );
@@ -2325,6 +2325,9 @@ CREATE POLICY ops_run_ops_finish ON ops_run AS PERMISSIVE FOR UPDATE TO dg_backu
 
 CREATE POLICY ops_run_ops_insert ON ops_run AS PERMISSIVE FOR INSERT TO dg_backup
   WITH CHECK (true);
+
+CREATE POLICY ops_run_purge ON ops_run AS PERMISSIVE FOR INSERT TO dg_app
+  WITH CHECK (((kind = 'purge'::text) AND (status <> 'running'::text)));
 
 CREATE POLICY ops_run_read ON ops_run AS PERMISSIVE FOR SELECT TO dg_app, dg_backup
   USING (true);

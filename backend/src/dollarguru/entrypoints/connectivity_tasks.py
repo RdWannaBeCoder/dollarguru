@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
+import socket
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -35,6 +37,7 @@ from dollarguru.contexts.connectivity.infrastructure.jobs import (
     sync_lock,
 )
 from dollarguru.contexts.connectivity.infrastructure.scheduler import due_connections
+from dollarguru.contexts.platform.infrastructure import ops_store
 from dollarguru.db.engine import SessionFactory
 from dollarguru.db.session import system_scope
 from dollarguru.entrypoints.connectivity import SqlWorkspace
@@ -204,3 +207,33 @@ async def schedule_syncs(context: procrastinate.JobContext, timestamp: int = 0) 
             )
             queued += 1
     log.info("scheduled %d of %d due connections", queued, len(due))
+
+
+PURGE_TASK = "purge_files"
+PURGE_CRON = "10 4 * * *"  # 04:10 server time, after the nightly backup
+
+
+@blueprint.periodic(cron=PURGE_CRON, periodic_id="daily_purge")
+@blueprint.task(name=PURGE_TASK, queue="maintenance", queueing_lock=PURGE_TASK)
+async def purge_files(timestamp: int = 0) -> None:
+    """Delete files no row points at any more (docs/specs/M1.3.md §3.10): sealed blobs of
+    deleted documents and uploads that will never be parsed, older than a day. Households come
+    from the blob volume's directory names, so no cross-household database read is needed."""
+    del timestamp
+    rt = runtime()
+    ws = rt.workspace
+    blobs = intakes = households = 0
+    for household_id in imports.purge_households(ws):
+        counts = await imports.purge_orphans(ws, household_id)
+        blobs += counts.blobs
+        intakes += counts.intakes
+        households += 1
+    async with system_scope(ws.sessions) as session:
+        await ops_store.record_finished(
+            session,
+            "purge",
+            "ok",
+            os.environ.get("DG_HOST_NAME") or socket.gethostname(),
+            {"households": households, "blobs": blobs, "intakes": intakes},
+        )
+    log.info("purged %d blobs and %d uploads in %d households", blobs, intakes, households)

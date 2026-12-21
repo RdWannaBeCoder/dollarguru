@@ -1,5 +1,11 @@
 -- 0010_plaid down: back to 0009_import.
 
+DROP POLICY ops_run_purge ON ops_run;
+DELETE FROM ops_run WHERE kind = 'purge';
+ALTER TABLE ops_run DROP CONSTRAINT ops_run_kind_check,
+  ADD CONSTRAINT ops_run_kind_check
+    CHECK (kind IN ('backup', 'backup_copy', 'drill', 'deploy', 'catch_up'));
+
 -- Rows a provider withdrew stay void, recorded as manual voids (the closest older reason).
 UPDATE txn SET void_reason = 'manual_void' WHERE void_reason = 'provider_removed';
 ALTER TABLE txn DROP CONSTRAINT txn_void_reason_check,

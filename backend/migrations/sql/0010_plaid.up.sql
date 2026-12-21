@@ -91,3 +91,10 @@ ALTER TABLE sync_run DROP CONSTRAINT sync_run_trigger_check,
 ALTER TABLE txn DROP CONSTRAINT txn_void_reason_check,
   ADD CONSTRAINT txn_void_reason_check CHECK (
     void_reason IS NULL OR void_reason IN ('import_undone', 'manual_void', 'provider_removed'));
+
+-- ───────────── the daily file purge (§3.10, carried over from M1.2) records its counts.
+ALTER TABLE ops_run DROP CONSTRAINT ops_run_kind_check,
+  ADD CONSTRAINT ops_run_kind_check
+    CHECK (kind IN ('backup', 'backup_copy', 'drill', 'deploy', 'catch_up', 'purge'));
+CREATE POLICY ops_run_purge ON ops_run FOR INSERT TO dg_app
+  WITH CHECK (kind = 'purge' AND status <> 'running');

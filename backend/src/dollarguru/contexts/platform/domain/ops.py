@@ -16,9 +16,9 @@ from typing import Literal, Self, cast
 from dollarguru.contexts.platform.domain.audit import AuditError, check_safe_meta
 from dollarguru.core.hashing import canonical_json
 
-OpsKind = Literal["backup", "backup_copy", "drill", "deploy", "catch_up"]
+OpsKind = Literal["backup", "backup_copy", "drill", "deploy", "catch_up", "purge"]
 OpsStatus = Literal["running", "ok", "failed"]
-KINDS: tuple[OpsKind, ...] = ("backup", "backup_copy", "drill", "deploy", "catch_up")
+KINDS: tuple[OpsKind, ...] = ("backup", "backup_copy", "drill", "deploy", "catch_up", "purge")
 MAX_DETAIL_BYTES = 16384
 SYSTEM_CHAIN = "system"  # audit_log rows with household_id NULL
 

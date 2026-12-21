@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -83,9 +83,18 @@ def _doc(r: Any) -> DocumentRow:
     )
 
 
+_REFERENCED_BLOBS = text("SELECT blob_id FROM document WHERE blob_id = ANY (CAST(:ids AS text[]))")
+
+
 class SqlDocumentStore:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
+
+    async def referenced_blobs(self, blob_ids: Sequence[str]) -> set[str]:
+        if not blob_ids:
+            return set()
+        rows = await self._s.execute(_REFERENCED_BLOBS, {"ids": list(blob_ids)})
+        return {str(r[0]) for r in rows}
 
     async def by_content(self, content_hmac: str) -> DocumentRow | None:
         row = (await self._s.execute(_BY_CONTENT, {"h": content_hmac})).first()
