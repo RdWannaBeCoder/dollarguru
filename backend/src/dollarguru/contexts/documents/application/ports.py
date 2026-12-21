@@ -7,7 +7,7 @@ calls in through `HouseholdDocuments` inside its own household transaction.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -84,6 +84,10 @@ class Usage:
 class DocumentStore(Protocol):
     async def by_content(self, content_hmac: str) -> DocumentRow | None:
         """The live (not deleted) document with this content in the household."""
+        ...
+
+    async def referenced_blobs(self, blob_ids: Sequence[str]) -> set[str]:
+        """Which of these blobs a live document still points at (the purge job keeps them)."""
         ...
 
     async def document(self, document_id: UUID) -> DocumentRow | None: ...

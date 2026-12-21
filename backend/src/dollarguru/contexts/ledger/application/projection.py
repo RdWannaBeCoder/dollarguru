@@ -21,6 +21,9 @@ from dollarguru.core.provenance import Certainty, DataSource
 from dollarguru.engines import dedupe
 from dollarguru.engines.dedupe import Candidate
 
+# txn.void_reason for a row the provider withdrew (Plaid `removed`, docs/specs/M1.3.md §3.4).
+PROVIDER_REMOVED = "provider_removed"
+
 TXN_KINDS = frozenset(
     {
         "spend",
@@ -88,6 +91,7 @@ class ApplyReport:
     superseded: int = 0
     suspected_duplicates: int = 0
     balances_new: int = 0
+    txns_removed: int = 0
     accounts: set[UUID] = field(default_factory=set[UUID])
     first_day: date | None = None
     last_day: date | None = None
@@ -100,6 +104,7 @@ class ApplyReport:
             "superseded": self.superseded,
             "suspected_duplicates": self.suspected_duplicates,
             "balances_new": self.balances_new,
+            "txns_removed": self.txns_removed,
         }
 
     def touch(self, account_id: UUID, day: date | None) -> None:
@@ -124,6 +129,9 @@ class ProjectionStore(Protocol):
         self, txn_id: UUID, duplicate_of: UUID, score: Decimal, review_id: UUID
     ) -> bool: ...
     async def add_balance(self, balance: BalanceInput) -> bool: ...
+    async def void_txn(self, txn_id: UUID, reason: str, at: datetime) -> bool:
+        """Void a current row (no-op if it is already void or doesn't exist)."""
+        ...
 
 
 class Ids(Protocol):
@@ -176,7 +184,12 @@ async def apply(
     txns: Sequence[TxnInput],
     balances: Sequence[BalanceInput],
     report: ApplyReport | None = None,
+    *,
+    removals: Sequence[tuple[UUID, UUID, datetime]] = (),
 ) -> ApplyReport:
+    """`removals`: (txn id, account id, observed at) of rows the provider withdrew. They are
+    voided, never deleted, after the batch's own upserts (Plaid sends a pending row's removal
+    in the same page as the posted row that replaces it)."""
     report = report or ApplyReport()
     for t in sorted(txns, key=lambda x: (x.posted_on is not None, str(x.txn_id))):
         key = dedupe.dedupe_key(t.account_id, t.posted_on, t.amount, t.description)
@@ -190,4 +203,8 @@ async def apply(
         if await store.add_balance(b):
             report.balances_new += 1
         report.touch(b.account_id, None)
+    for removed_id, account_id, at in removals:
+        if await store.void_txn(removed_id, PROVIDER_REMOVED, at):
+            report.txns_removed += 1
+            report.touch(account_id, None)
     return report

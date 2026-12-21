@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -62,9 +63,39 @@ class FileBlobStore:
             KeyPurpose.PAYLOAD, version, sealed, row_aad("blob", household_id, blob_id)
         )
 
+    def households(self) -> list[UUID]:
+        """Households with a blob directory (the purge job's walk; `intake/` is not one)."""
+        if not self._root.is_dir():
+            return []
+        return sorted(UUID(p.name) for p in self._root.iterdir() if p.is_dir() and _is_uuid(p.name))
+
+    def stale(self, household_id: UUID, before: datetime) -> list[str]:
+        """Blob ids last written before `before`; stray `.tmp` files of crashed writes are
+        removed here too (they were never referenced)."""
+        base = self._root / str(household_id)
+        if not base.is_dir():
+            return []
+        cutoff = before.timestamp()
+        found: list[str] = []
+        for path in base.glob("*/*"):
+            if path.stat().st_mtime >= cutoff:
+                continue
+            if path.suffix == ".tmp":
+                path.unlink(missing_ok=True)
+            elif _ID.match(path.name):
+                found.append(path.name)
+        return sorted(found)
+
     def delete(self, household_id: UUID, blob_id: str) -> bool:
         path = self._path(household_id, blob_id)
         if not path.exists():
             return False
         path.unlink()
         return True
+
+
+def _is_uuid(name: str) -> bool:
+    try:
+        return str(UUID(name)) == name
+    except ValueError:
+        return False

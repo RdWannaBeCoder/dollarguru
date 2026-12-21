@@ -21,6 +21,7 @@ from pydantic import Field as PydanticField
 from sqlalchemy import text
 
 from dollarguru.contexts.connectivity.application import health
+from dollarguru.contexts.connectivity.domain import plaid as plaid_wire
 from dollarguru.contexts.identity.domain.roles import Permission, Role, allows
 from dollarguru.db.session import household_scope, system_scope
 from dollarguru.entrypoints.connectivity import BoundWorkspace, SqlWorkspace
@@ -65,9 +66,16 @@ async def connections_page(request: Request, user: User) -> HTMLResponse:
             reviews = await tx.ledger.pending_reviews()
             findings = await tx.ledger.open_findings()
             suggestions = await tx.store.suggestions()
+    # Optional Plaid products an Item turned out not to have (investments, liabilities).
+    skipped = {
+        v.connection.connection_id: plaid_wire.Cursor.load(v.connection.cursor).skip
+        for v in center.connections
+        if v.connection.adapter == "plaid"
+    }
     return render(
         "connections.html",
         center=center,
+        skipped=skipped,
         accounts=accounts,
         reviews=reviews,
         findings=findings,
@@ -194,6 +202,17 @@ _LLM = text(
 )
 
 
+_PLAID_QUOTA = text(
+    "SELECT environment, item_cap, items_created, worker_ready_at FROM provider_quota "
+    "WHERE provider = 'plaid' ORDER BY environment"
+)
+_LINK_OUTCOMES = text(
+    "SELECT mode, status, coalesce(error_code, '') AS error_code, count(*) AS n "
+    "FROM link_session WHERE created_at >= now() - interval '7 days' "
+    "GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
+)
+
+
 @router.get("/ops/sync")
 async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
     async with ops_session(request) as session:
@@ -210,6 +229,14 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
             (r.model, int(r.calls), int(r.tokens_in), int(r.tokens_out), int(r.micros))
             for r in (await session.execute(_LLM)).all()
         ]
+        plaid = [
+            (r.environment, int(r.item_cap), int(r.items_created), r.worker_ready_at)
+            for r in (await session.execute(_PLAID_QUOTA)).all()
+        ]
+        links = [
+            (r.mode, r.status, r.error_code, int(r.n))
+            for r in (await session.execute(_LINK_OUTCOMES)).all()
+        ]
     await audit_view(request, user, "sync")
     return render(
         "ops_sync.html",
@@ -219,6 +246,8 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
         import_counts=import_counts,
         llm=llm,
         llm_total=f"{sum(row[4] for row in llm) / 1_000_000:.2f}",
+        plaid=plaid,
+        links=links,
         **{"csrf": user.csrf, "is_operator": True, "active": "ops-sync"},
     )
 

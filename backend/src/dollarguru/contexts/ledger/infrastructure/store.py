@@ -101,8 +101,9 @@ _BALANCE = text(
 )
 _CREATE_ACCOUNT = text(
     "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
-    "institution_id) VALUES (:id, app_household(), :name, CAST(:kind AS account_kind), "
-    ":subtype, :currency, :jurisdiction, :institution_id)"
+    "institution_id, registered_plan) VALUES (:id, app_household(), :name, "
+    "CAST(:kind AS account_kind), :subtype, :currency, :jurisdiction, :institution_id, "
+    "CAST(:plan AS registered_plan))"
 )
 _CREATE_MANUAL_ACCOUNT = text(
     "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
@@ -347,6 +348,7 @@ class SqlLedgerStore:
                 "currency": new.currency,
                 "jurisdiction": new.jurisdiction,
                 "institution_id": new.institution_id,
+                "plan": new.registered_plan,
             },
         )
         if new.owner_person_id is not None:

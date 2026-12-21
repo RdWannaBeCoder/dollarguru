@@ -1,0 +1,438 @@
+"""Plaid gateway, wire format and adapter (docs/specs/M1.3.md §3.2, §3.4, §9).
+
+No network: the gateway runs over an httpx MockTransport, the adapter over support/plaid.py.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+import httpx
+import pytest
+
+from dollarguru.contexts.connectivity.application.link_ports import ProviderLinkError
+from dollarguru.contexts.connectivity.domain import plaid as wire
+from dollarguru.contexts.connectivity.domain.adapter import (
+    AdapterError,
+    BalanceFact,
+    FetchContext,
+    FetchPage,
+    RawItem,
+    RepairKind,
+    TxnFact,
+    TxnRemoval,
+)
+from dollarguru.contexts.connectivity.infrastructure.plaid.adapter import PlaidAdapter
+from dollarguru.contexts.connectivity.infrastructure.plaid.gateway import (
+    PlaidApiError,
+    PlaidEnv,
+    PlaidGateway,
+    PlaidSettings,
+    PlaidTransportError,
+)
+from dollarguru.contexts.connectivity.infrastructure.plaid.linker import PlaidLinker
+from dollarguru.core.secrets import SecretValue
+from dollarguru.engines.connection_health import ErrorCode
+from support.plaid import FakePlaid, api_error
+
+AS_OF = datetime(2026, 12, 12, 14, 41, tzinfo=UTC)
+TOKEN = SecretValue("access-sandbox-fake")
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+def ctx(trigger: str | None = None, as_of: datetime = AS_OF) -> FetchContext:
+    return FetchContext(UUID(int=1), UUID(int=2), TOKEN, as_of, trigger=trigger)
+
+
+async def pages(adapter: PlaidAdapter, c: FetchContext, cursor: str | None) -> list[FetchPage]:
+    return [p async for p in adapter.fetch(c, cursor)]
+
+
+def kinds(ps: list[FetchPage]) -> list[str]:
+    return [i.kind for p in ps for i in p.items]
+
+
+# ======================================================================== gateway (HTTP)
+
+
+class Recorder:
+    def __init__(self, reply: dict[str, Any] | bytes, status: int = 200) -> None:
+        self.reply = reply
+        self.status = status
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        body = self.reply if isinstance(self.reply, bytes) else json.dumps(self.reply).encode()
+        return httpx.Response(
+            self.status, content=body, headers={"content-type": "application/json"}
+        )
+
+    def body(self, n: int = -1) -> dict[str, Any]:
+        return json.loads(self.requests[n].content)
+
+
+def gateway(rec: Recorder, env: PlaidEnv = PlaidEnv.SANDBOX) -> PlaidGateway:
+    settings = PlaidSettings(env, SecretValue("client-id-x"), SecretValue("secret-x"))
+    return PlaidGateway(settings, http=httpx.AsyncClient(transport=httpx.MockTransport(rec)))
+
+
+@pytest.mark.anyio
+async def test_amounts_keep_every_digit() -> None:
+    raw = (
+        b'{"added":[{"transaction_id":"t","amount":12.345678901234567891}],'
+        b'"modified":[],"removed":[],"next_cursor":"c","has_more":false,"accounts":[]}'
+    )
+    rec = Recorder(raw)
+    body = await gateway(rec).sync_transactions(TOKEN, None)
+    amount = body["added"][0]["amount"]
+    assert isinstance(amount, Decimal)
+    assert amount == Decimal("12.345678901234567891")
+    sent = rec.requests[0]
+    assert sent.url.path.endswith("/transactions/sync")
+    assert sent.headers["plaid-client-id"] == "client-id-x"
+    assert sent.headers["plaid-secret"] == "secret-x"
+    assert "cursor" not in rec.body()  # the first call sends no cursor
+
+
+@pytest.mark.anyio
+async def test_link_token_asks_only_for_read_products() -> None:
+    rec = Recorder({"link_token": "link-x", "expiration": "2026-12-12T18:41:00Z"})
+    token = await gateway(rec).create_link_token(client_user_id="u" * 40)
+    assert token.token == "link-x"
+    sent = rec.body()
+    assert sent["products"] == ["transactions"]
+    assert sent["optional_products"] == ["investments", "liabilities"]
+    assert sent["country_codes"] == ["CA"]
+    assert sent["transactions"] == {"days_requested": 730}
+    assert "webhook" not in sent
+    assert "auth" not in json.dumps(sent["products"] + sent["optional_products"])
+    update = await gateway(rec).create_link_token(client_user_id="u", access_token=TOKEN)
+    assert update.token == "link-x"
+    assert "products" not in rec.body()
+    assert rec.body()["access_token"] == TOKEN.reveal()
+
+
+@pytest.mark.anyio
+async def test_investment_transactions_are_decoded_from_the_raw_body() -> None:
+    rec = Recorder(
+        b'{"investment_transactions":[{"investment_transaction_id":"i","amount":301.123456789012345}],'
+        b'"securities":[],"accounts":[],"total_investment_transactions":1,"request_id":"r",'
+        b'"item":{"item_id":"x"}}'
+    )
+    body = await gateway(rec).get_investment_transactions(
+        TOKEN, date(2025, 1, 1), date(2026, 12, 12), 0
+    )
+    assert body["investment_transactions"][0]["amount"] == Decimal("301.123456789012345")
+    assert rec.body()["options"] == {"count": 500, "offset": 0}
+
+
+@pytest.mark.anyio
+async def test_errors_are_reduced_to_codes() -> None:
+    rec = Recorder(
+        {
+            "error_type": "ITEM_ERROR",
+            "error_code": "ITEM_LOGIN_REQUIRED",
+            "error_message": "the login details of this item have changed",
+            "display_message": None,
+            "request_id": "rid",
+        },
+        status=400,
+    )
+    with pytest.raises(PlaidApiError) as caught:
+        await gateway(rec).get_item(TOKEN)
+    err = caught.value
+    assert (err.status, err.error_type, err.error_code, err.request_id) == (
+        400,
+        "ITEM_ERROR",
+        "ITEM_LOGIN_REQUIRED",
+        "rid",
+    )
+    assert "login details" not in str(err)  # Plaid's message is never kept
+
+
+@pytest.mark.anyio
+async def test_transport_failure() -> None:
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    settings = PlaidSettings(PlaidEnv.SANDBOX, SecretValue("c"), SecretValue("s"))
+    gw = PlaidGateway(settings, http=httpx.AsyncClient(transport=httpx.MockTransport(boom)))
+    with pytest.raises(PlaidTransportError):
+        await gw.get_liabilities(TOKEN)
+
+
+@pytest.mark.anyio
+async def test_sandbox_endpoints_are_refused_in_production() -> None:
+    rec = Recorder({"public_token": "public-sandbox-x"})
+    with pytest.raises(PermissionError):
+        await gateway(rec, PlaidEnv.PRODUCTION).sandbox_public_token("ins_1")
+    assert rec.requests == []
+
+
+# ======================================================================== wire format (pure)
+
+
+def test_cursor_round_trip() -> None:
+    c = wire.Cursor(
+        txn="cur-9",
+        stage="inv_txn",
+        inv_from=date(2026, 12, 1),
+        inv_off=500,
+        inv_on=date(2026, 12, 12),
+        liab_on=date(2026, 12, 11),
+        bal={"a": "2026-12-12T14:00:00+00:00"},
+        skip=("liabilities",),
+    )
+    assert wire.Cursor.load(c.dump()) == c
+    assert wire.Cursor.load(None) == wire.Cursor()
+    assert wire.Cursor.load('{"stage": "bogus"}').stage is None
+
+
+def test_error_codes() -> None:
+    assert wire.error_code("ITEM_LOGIN_REQUIRED", "ITEM_ERROR") is ErrorCode.AUTH_REQUIRED
+    assert wire.error_code("X", "RATE_LIMIT_EXCEEDED") is ErrorCode.RATE_LIMITED
+    assert wire.error_code("NO_ACCOUNTS", "ITEM_ERROR") is ErrorCode.BAD_DATA
+    assert wire.error_code(None, None) is ErrorCode.PROVIDER_ERROR
+    assert wire.is_item_limit("TRIAL_CONNECTION_LIMIT", "RATE_LIMIT_EXCEEDED")
+    assert not wire.is_item_limit("ITEM_LOGIN_REQUIRED", "ITEM_ERROR")
+
+
+def _raw(kind: str, payload: dict[str, Any]) -> RawItem:
+    return RawItem(kind, "x", payload, AS_OF)
+
+
+def test_project_signs_money_out_negative_and_owed_balances_negative() -> None:
+    txn = _raw(
+        "txn",
+        {
+            "transaction_id": "t1",
+            "account_id": "a",
+            "amount": "86.40",
+            "iso_currency_code": "CAD",
+            "date": "2026-12-01",
+            "name": "FRESHCO",
+            "merchant_name": None,
+            "pending": False,
+        },
+    )
+    (fact,) = wire.project(txn)
+    assert isinstance(fact, TxnFact)
+    assert fact.amount.amount_minor == -8640
+    assert fact.posted_on == date(2026, 12, 1)
+    assert fact.description == "FRESHCO"
+    pending = _raw("txn", {**txn.payload, "pending": True, "merchant_name": "FreshCo"})
+    (p,) = wire.project(pending)
+    assert isinstance(p, TxnFact)
+    assert p.posted_on is None
+    assert p.description == "FreshCo"
+    removed = _raw("txn", {"removed": True, "transaction_id": "t1", "account_id": "a"})
+    assert wire.project(removed) == [TxnRemoval("a", "t1")]
+    card = _raw(
+        "balance",
+        {
+            "account_id": "cc",
+            "type": "credit",
+            "subtype": "credit card",
+            "as_of": "2026-12-12T14:00:00+00:00",
+            "balances": {
+                "current": "845.12",
+                "available": "4154.88",
+                "limit": "5000.00",
+                "iso_currency_code": "CAD",
+            },
+        },
+    )
+    (bal,) = wire.project(card)
+    assert isinstance(bal, BalanceFact)
+    assert bal.current.amount_minor == -84512
+    assert bal.limit is not None
+    assert bal.limit.amount_minor == 500000
+    assert wire.project(_raw("holding", {"account_id": "a"})) == []
+
+
+def test_unknown_currency_or_missing_fields_project_nothing() -> None:
+    assert wire.project(_raw("txn", {"transaction_id": "t", "account_id": "a"})) == []
+    assert wire.project(_raw("txn", {"account_id": "a"})) == []
+    assert wire.project(_raw("balance", {"account_id": "a", "balances": {}})) == []
+
+
+# ======================================================================== adapter
+
+
+@pytest.mark.anyio
+async def test_full_run_then_nothing_new() -> None:
+    fake = FakePlaid()
+    adapter = PlaidAdapter(fake)
+    first = await pages(adapter, ctx(), None)
+    assert kinds(first).count("txn") == 9  # 7 added, 1 modified, 1 removed
+    assert {"holding", "activity", "liability"} <= set(kinds(first))
+    end = wire.Cursor.load(first[-1].cursor)
+    assert (end.stage, end.txn, end.inv_on, end.liab_on) == (
+        None,
+        "cur-3",
+        AS_OF.date(),
+        AS_OF.date(),
+    )
+    # The next run the same hour: one empty sync, cached balances dropped, nothing else today.
+    fake.calls.clear()
+    again = await pages(adapter, ctx(), first[-1].cursor)
+    assert kinds(again) == []
+    assert [c[0] for c in fake.calls] == ["get_item", "sync_transactions"]
+
+
+@pytest.mark.anyio
+async def test_manual_sync_asks_plaid_to_refresh_and_rereads_investments() -> None:
+    fake = FakePlaid()
+    adapter = PlaidAdapter(fake)
+    done = (await pages(adapter, ctx(), None))[-1].cursor
+    fake.calls.clear()
+    await pages(adapter, ctx("manual"), done)
+    names = [c[0] for c in fake.calls]
+    assert "refresh_transactions" in names
+    assert "get_holdings" in names
+    assert "get_liabilities" not in names  # once a day
+
+
+@pytest.mark.anyio
+async def test_refresh_refusal_does_not_fail_the_run() -> None:
+    fake = FakePlaid(errors={"refresh_transactions": api_error("TRANSACTIONS_REFRESH_LIMIT")})
+    assert await pages(PlaidAdapter(fake), ctx("manual"), None)
+
+
+@pytest.mark.anyio
+async def test_mutation_during_pagination_restarts_from_the_loop_start() -> None:
+    fake = FakePlaid(errors={"sync_transactions:cur-1": api_error(wire.MUTATION_DURING_PAGINATION)})
+    ps = await pages(PlaidAdapter(fake), ctx(), None)
+    syncs = [c[1] for c in fake.calls if c[0] == "sync_transactions"]
+    assert syncs == [None, "cur-1", None, "cur-1", "cur-2"]
+    assert wire.Cursor.load(ps[-1].cursor).txn == "cur-3"
+
+
+@pytest.mark.anyio
+async def test_endless_mutations_fail_the_run() -> None:
+    class Always(FakePlaid):
+        async def sync_transactions(self, access_token: SecretValue, cursor: str | None) -> Any:
+            raise api_error(wire.MUTATION_DURING_PAGINATION)
+
+    with pytest.raises(AdapterError) as caught:
+        await pages(PlaidAdapter(Always()), ctx(), None)
+    assert caught.value.code is ErrorCode.PROVIDER_ERROR
+
+
+@pytest.mark.anyio
+async def test_item_error_stops_the_run_with_our_code() -> None:
+    fake = FakePlaid(item_error={"error_type": "ITEM_ERROR", "error_code": "ITEM_LOGIN_REQUIRED"})
+    with pytest.raises(AdapterError) as caught:
+        await pages(PlaidAdapter(fake), ctx(), None)
+    assert caught.value.code is ErrorCode.AUTH_REQUIRED
+
+
+@pytest.mark.anyio
+async def test_not_ready_is_quiet_and_retried_later() -> None:
+    fake = FakePlaid(
+        errors={
+            "sync_transactions:None": api_error("PRODUCT_NOT_READY"),
+            "get_investment_transactions": api_error("PRODUCT_NOT_READY"),
+        }
+    )
+    ps = await pages(PlaidAdapter(fake), ctx("link"), None)
+    end = wire.Cursor.load(ps[-1].cursor)
+    assert end.txn is None  # no history yet: the follow-up sync starts from the top
+    assert end.inv_on is None
+    assert end.inv_from is None
+    assert end.stage is None
+
+
+@pytest.mark.anyio
+async def test_missing_products_are_skipped_for_good() -> None:
+    fake = FakePlaid(
+        errors={
+            "get_holdings": api_error("NO_INVESTMENT_ACCOUNTS"),
+            "get_liabilities": api_error("NO_LIABILITY_ACCOUNTS"),
+        }
+    )
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx(), None)
+    assert wire.Cursor.load(ps[-1].cursor).skip == ("investments", "liabilities")
+    fake.calls.clear()
+    await pages(adapter, ctx("manual", datetime(2026, 12, 13, 9, tzinfo=UTC)), ps[-1].cursor)
+    assert not {"get_holdings", "get_liabilities"} & {c[0] for c in fake.calls}
+
+
+@pytest.mark.anyio
+async def test_item_without_optional_products() -> None:
+    fake = FakePlaid(products=["transactions"])
+    ps = await pages(PlaidAdapter(fake), ctx(), None)
+    assert set(kinds(ps)) == {"balance", "txn"}
+
+
+@pytest.mark.anyio
+async def test_no_gateway_or_no_token() -> None:
+    with pytest.raises(AdapterError) as no_gw:
+        await pages(PlaidAdapter(None), ctx(), None)
+    assert no_gw.value.code is ErrorCode.INTERNAL
+    bare = FetchContext(UUID(int=1), UUID(int=2), None, AS_OF)
+    with pytest.raises(AdapterError) as no_token:
+        await pages(PlaidAdapter(FakePlaid()), bare, None)
+    assert no_token.value.code is ErrorCode.AUTH_REQUIRED
+
+
+def test_repair_advice() -> None:
+    adapter = PlaidAdapter(None)
+    relink = adapter.repair(ErrorCode.AUTH_REQUIRED)
+    assert relink.kind is RepairKind.RELINK
+    assert relink.params == {"adapter": "plaid", "mode": "update"}
+    revoked = adapter.repair(ErrorCode.CONSENT_REVOKED)
+    assert revoked.kind is RepairKind.IMPORT_FALLBACK
+    assert adapter.repair(ErrorCode.PROVIDER_ERROR).kind is not RepairKind.RELINK
+
+
+# ======================================================================== linker
+
+
+@pytest.mark.anyio
+async def test_linker_maps_errors() -> None:
+    fake = FakePlaid(
+        errors={
+            "exchange_public_token": api_error(
+                "TRIAL_CONNECTION_LIMIT", "RATE_LIMIT_EXCEEDED", 429
+            ),
+            "remove_item": api_error("ITEM_NOT_FOUND", "INVALID_INPUT"),
+        }
+    )
+    linker = PlaidLinker(fake)
+    assert linker.environment == "sandbox"
+    with pytest.raises(ProviderLinkError) as caught:
+        await linker.exchange(SecretValue("public-sandbox-x"))
+    assert caught.value.item_limit
+    with pytest.raises(ProviderLinkError) as gone:
+        await linker.remove(TOKEN)
+    assert gone.value.code == "gone"
+    issued = await linker.link_token("u", None)
+    assert issued.token == "link-sandbox-fake"
+
+
+def test_alternative_routes() -> None:
+    from dollarguru.contexts.connectivity.application.health import (  # noqa: PLC0415
+        alternative_routes,
+    )
+    from dollarguru.engines.connection_health import ConnStatus  # noqa: PLC0415
+
+    broken = alternative_routes("plaid", ["plaid", "file"], ConnStatus.NEEDS_REAUTH)
+    assert [(r.adapter, r.action) for r in broken] == [("file", "import_statement")]
+    healthy_file = alternative_routes("file", ["flinks", "plaid"], ConnStatus.HEALTHY)
+    assert [r.action for r in healthy_file] == ["connect_plaid"]
+    assert [r.action for r in alternative_routes("plaid", [], ConnStatus.BROKEN)] == [
+        "import_statement"
+    ]
+    ordered = alternative_routes("flinks", ["plaid", "file"], ConnStatus.BROKEN)
+    assert [r.adapter for r in ordered] == ["file", "plaid"]

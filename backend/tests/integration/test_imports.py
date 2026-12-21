@@ -120,6 +120,12 @@ class Rig:
         assert found is not None
         return found
 
+    async def batch_in(self, household: uuid.UUID, batch_id: uuid.UUID) -> BatchRow:
+        async with self.api.tx(household) as tx:
+            found = await tx.imports.batch(batch_id)
+        assert found is not None
+        return found
+
     async def import_new(self, data: bytes) -> BatchRow:
         """Upload, parse, map every account to a new ledger account, commit and sync."""
         b = await self.upload(data)
@@ -617,3 +623,77 @@ def test_api_manual_account_balance_transactions(env: Env, tmp_path: Path) -> No
         )
         assert r.status_code == 404
         assert c.post(f"/v1/transactions/{first}/void").status_code == 404
+
+
+@pytest.mark.anyio
+async def test_purge_deletes_only_orphaned_old_files(rig: Rig, tmp_path: Path) -> None:
+    """M1.3 §3.10: unreferenced blobs and never-parsed uploads older than a day go; files a row
+    still points at, and anything younger than a day, stay."""
+    import os  # noqa: PLC0415
+
+    hh = rig.hh
+    purge_line = st.Line(date(2026, 12, 19), "PURGE TEST COFFEE", Decimal("-3.25"))
+    # Content no other test uploads (the module shares one database).
+    kept = await rig.import_new(st.scotia_card_csv(lines(purge_line), last4="9911"))
+    waiting = await rig.upload(st.ofx(lines(purge_line), acctid="99110001"))
+    blob_dir = tmp_path / str(hh)
+    live_blobs = sorted(p for p in blob_dir.glob("*/*"))
+    assert live_blobs
+    orphan = blob_dir / "ab" / ("ab" + "0" * 62)
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_bytes(b"\x01sealed")
+    stray_tmp = blob_dir / "ab" / ("ab" + "1" * 62 + ".tmp")
+    stray_tmp.write_bytes(b"partial")
+    fresh_orphan = blob_dir / "cd" / ("cd" + "0" * 62)
+    fresh_orphan.parent.mkdir(parents=True, exist_ok=True)
+    fresh_orphan.write_bytes(b"\x01new")
+    intake_dir = tmp_path / "intake" / str(hh)
+    lost_upload = intake_dir / str(uuid.uuid4())
+    lost_upload.write_bytes(b"sealed upload")
+    old = NOW.timestamp() - 2 * 86400
+    for path in [*live_blobs, orphan, stray_tmp, *intake_dir.iterdir()]:
+        os.utime(path, (old, old))
+
+    assert imports.purge_households(rig.worker) == sorted({hh})
+    counts = await imports.purge_orphans(rig.worker, hh)
+    assert (counts.blobs, counts.intakes) == (1, 1)
+    assert not orphan.exists()
+    assert not stray_tmp.exists()
+    assert fresh_orphan.exists()  # younger than a day: maybe a write in flight
+    assert all(p.exists() for p in live_blobs)
+    assert not lost_upload.exists()
+    assert waiting.intake_id is not None
+    assert (intake_dir / str(waiting.intake_id)).exists()
+    assert kept.document_id is not None
+    # Nothing left to do: a second run deletes nothing.
+    again = await imports.purge_orphans(rig.worker, hh)
+    assert (again.blobs, again.intakes) == (0, 0)
+
+
+@pytest.mark.anyio
+async def test_stack_e2e_import_script(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """infra/tests/e2e_import.py (the stack test's import step) against a real database; the
+    worker steps the stack's worker container would take run here in between."""
+    import importlib.util  # noqa: PLC0415
+
+    path = Path(__file__).parents[3] / "infra" / "tests" / "e2e_import.py"
+    spec = importlib.util.spec_from_file_location("e2e_import", path)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setenv("DG_DATABASE_URL", rig.env.urls.app)
+    monkeypatch.setenv("DG_BLOBS_DIR", str(tmp_path))
+    hh = rig.env.hh.b
+    batch = uuid.UUID(await script.main("upload", hh, None))
+    assert await script.main("status", hh, batch) == "parsing"
+    assert await imports.parse_batch(rig.worker, rig.tools, hh, batch) == "parsed"
+    assert await script.main("status", hh, batch) in {"needs_input", "ready"}
+    assert await script.main("commit", hh, batch) == "committed"
+    b = await rig.batch_in(hh, batch)
+    assert b.connection_id is not None
+    out = await sync.run_sync(rig.worker, CREDS, hh, b.connection_id, "import")
+    assert out.outcome == "success", out
+    assert await script.main("count", hh, batch) == "3"

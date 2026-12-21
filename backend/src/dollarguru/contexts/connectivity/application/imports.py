@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -799,7 +799,7 @@ async def _propose(
         for a_id, inst, cur, kind, closed in rows
     ]
     masks: dict[UUID, set[str]] = {}
-    for account_id, mask, _adapter in await tx.store.link_adapters():
+    for account_id, mask, _adapter, _live in await tx.store.link_adapters():
         if mask:
             masks.setdefault(account_id, set()).add(mask)
     ledger = [replace(a, masks=frozenset(masks.get(a.account_id, set()))) for a in ledger]
@@ -1062,3 +1062,40 @@ def _page(
             )
         )
     return FetchPage(items=items, accounts=seen, cursor=str(b.seq))
+
+
+# ================================================================== purge (M1.3 §3.10)
+
+PURGE_GRACE = timedelta(days=1)  # files younger than this may belong to a write in flight
+
+
+@dataclass(frozen=True, slots=True)
+class PurgeCounts:
+    blobs: int = 0
+    intakes: int = 0
+
+
+async def purge_orphans(ws: ImportWorkspace, household_id: UUID) -> PurgeCounts:
+    """Delete files no row points at any more: sealed blobs of deleted documents (a crash
+    between the row update and the unlink leaves them) and uploads that will never be parsed
+    (discarded, failed, or whose batch was never written). Only files older than a day."""
+    before = ws.clock.now() - PURGE_GRACE
+    blobs = ws.blobs.stale(household_id, before)
+    intakes = ws.intake.stale(household_id, before)
+    if not blobs and not intakes:
+        return PurgeCounts()
+    async with ws.tx(household_id) as tx:
+        live_blobs = await tx.documents.referenced_blobs(blobs)
+        waiting = await tx.imports.awaiting_intakes(intakes)
+    gone_blobs = sum(ws.blobs.delete(household_id, b) for b in blobs if b not in live_blobs)
+    gone_intakes = 0
+    for intake in intakes:
+        if intake not in waiting:
+            ws.intake.delete(household_id, intake)
+            gone_intakes += 1
+    return PurgeCounts(gone_blobs, gone_intakes)
+
+
+def purge_households(ws: ImportWorkspace) -> list[UUID]:
+    """Households with files on disk (directory names: no cross-household database read)."""
+    return sorted({*ws.blobs.households(), *ws.intake.households()})

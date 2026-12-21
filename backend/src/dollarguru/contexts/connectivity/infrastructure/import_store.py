@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -147,9 +147,22 @@ def _row(r: Any) -> BatchRow:
     )
 
 
+# An upload still waits for the worker while its batch has no document and isn't finished.
+_AWAITING = text(
+    "SELECT intake_id FROM import_batch WHERE intake_id = ANY (CAST(:ids AS uuid[])) "
+    "AND document_id IS NULL AND status NOT IN ('discarded', 'failed', 'undone', 'committed')"
+)
+
+
 class SqlImportStore:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
+
+    async def awaiting_intakes(self, intake_ids: Sequence[UUID]) -> set[UUID]:
+        if not intake_ids:
+            return set()
+        rows = await self._s.execute(_AWAITING, {"ids": [str(i) for i in intake_ids]})
+        return {UUID(str(r[0])) for r in rows}
 
     async def intake_key(self) -> tuple[int, bytes] | None:
         row = (await self._s.execute(_INTAKE_KEY)).first()
@@ -337,3 +350,19 @@ class FileIntakeStore:
 
     def delete(self, household_id: UUID, intake_id: UUID) -> None:
         self._path(household_id, intake_id).unlink(missing_ok=True)
+
+    def households(self) -> list[UUID]:
+        if not self._root.is_dir():
+            return []
+        return sorted(UUID(p.name) for p in self._root.iterdir() if _SAFE.match(p.name))
+
+    def stale(self, household_id: UUID, before: datetime) -> list[UUID]:
+        base = self._root / str(household_id)
+        if not base.is_dir():
+            return []
+        cutoff = before.timestamp()
+        return sorted(
+            UUID(p.name)
+            for p in base.iterdir()
+            if _SAFE.match(p.name) and p.stat().st_mtime < cutoff
+        )

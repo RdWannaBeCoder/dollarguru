@@ -294,11 +294,26 @@ class SuggestionOut(_Out):
     status: str
 
 
+class AlternativeRouteOut(_Out):
+    adapter: str
+    action: Literal["import_statement", "connect_plaid"]
+    label: str
+
+
 class ConnectionDetailOut(_Out):
     connection: ConnectionOut
     runs: list[RunOut]
     notices: list[NoticeOut]
     link_suggestions: list[SuggestionOut]
+
+
+class AlternativeRoutesOut(_Out):
+    """Its own resource, not a field of ConnectionDetailOut: installed apps decode that strictly."""
+
+    connection_id: UUID
+    routes: list[AlternativeRouteOut] = Field(
+        description="Other ways to bring this bank in today; a statement first while broken",
+    )
 
 
 class QueuedOut(_Out):
@@ -543,6 +558,34 @@ async def list_connections(session: Session, principal: Caller, ws: Ws) -> Healt
     _require(principal, Permission.HOUSEHOLD_READ)
     bound = _bound(ws, session, principal)
     return _center_out(await health.health_center(bound, bound.household_id))
+
+
+@router.get(
+    "/connections/{connection_id}/alternatives",
+    operation_id="listAlternativeRoutes",
+    responses=ERRORS,
+)
+async def list_alternative_routes(
+    connection_id: UUID, session: Session, principal: Caller, ws: Ws
+) -> AlternativeRoutesOut:
+    """Other routes for this connection's bank (FR-323), from the institution's routing."""
+    _require(principal, Permission.HOUSEHOLD_READ)
+    bound = _bound(ws, session, principal)
+    try:
+        d = await health.connection_detail(bound, bound.household_id, connection_id)
+    except health.ConnectivityError as exc:
+        raise _problem(exc) from None
+    return AlternativeRoutesOut(
+        connection_id=connection_id,
+        routes=[
+            AlternativeRouteOut(
+                adapter=a.adapter,
+                action=a.action,  # type: ignore[arg-type] - the two actions above
+                label=a.label,
+            )
+            for a in d.alternatives
+        ],
+    )
 
 
 @router.get("/connections/{connection_id}", operation_id="getConnection", responses=ERRORS)

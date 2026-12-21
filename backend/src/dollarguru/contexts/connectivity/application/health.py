@@ -105,11 +105,43 @@ class HealthCenter:
 
 
 @dataclass(frozen=True, slots=True)
+class AlternativeRoute:
+    """Another way to bring this bank's data in today (FR-323)."""
+
+    adapter: str
+    action: str  # import_statement | connect_plaid
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
 class ConnectionDetail:
     view: ConnectionView
     runs: tuple[RunRow, ...]
     notices: tuple[NoticeRow, ...]
     suggestions: tuple[SuggestionRow, ...]
+    alternatives: tuple[AlternativeRoute, ...] = ()
+
+
+# Routes a person can start from the app today. Email alerts (ADR-022) join when built.
+_ROUTE_ACTIONS = {
+    "file": ("import_statement", "Import a statement"),
+    "plaid": ("connect_plaid", "Connect through Plaid"),
+}
+
+
+def alternative_routes(
+    current_adapter: str, routing: Sequence[str], status: ConnStatus
+) -> tuple[AlternativeRoute, ...]:
+    """The institution's other routes, statement import always among them (any bank issues
+    statements). While a connection needs attention, the statement comes first: it works now,
+    whatever the provider's trouble."""
+    order = [r for r in routing if r in _ROUTE_ACTIONS]
+    if "file" not in order:
+        order.append("file")
+    if _needs_attention(status) and "file" in order:
+        order.remove("file")
+        order.insert(0, "file")
+    return tuple(AlternativeRoute(r, *_ROUTE_ACTIONS[r]) for r in order if r != current_adapter)
 
 
 @dataclass(slots=True)
@@ -293,7 +325,9 @@ async def connection_detail(
         inst = view.connection.institution_id
         notices = await tx.store.notices([inst] if inst else [], ws.clock.now())
         suggestions = await tx.store.suggestions(connection_id)
-    return ConnectionDetail(view, tuple(runs), tuple(notices), tuple(suggestions))
+        routing = await tx.store.institution_routing(inst) if inst else []
+    alternatives = alternative_routes(view.connection.adapter, routing, view.connection.status)
+    return ConnectionDetail(view, tuple(runs), tuple(notices), tuple(suggestions), alternatives)
 
 
 async def transactions(

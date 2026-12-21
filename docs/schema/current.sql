@@ -1029,6 +1029,8 @@ CREATE TABLE connection (
   first_failure_at timestamp with time zone,
   failure_count integer NOT NULL DEFAULT 0,
   next_sync_at timestamp with time zone,
+  provider_item_ref text,
+  provider_meta jsonb NOT NULL DEFAULT '{}'::jsonb,
   CONSTRAINT connection_adapter_known CHECK ((adapter = ANY (ARRAY['plaid'::text, 'flinks'::text, 'snaptrade'::text, 'questrade'::text, 'wealthsimple'::text, 'financekit'::text, 'file'::text, 'email'::text, 'wallet'::text, 'fixture'::text]))),
   CONSTRAINT connection_consent_id_household_id_fkey FOREIGN KEY (consent_id, household_id) REFERENCES consent(id, household_id),
   CONSTRAINT connection_error_code_known CHECK (((last_error_code IS NULL) OR (last_error_code ~ '^[A-Za-z_]+$'::text))),
@@ -1037,7 +1039,9 @@ CREATE TABLE connection (
   CONSTRAINT connection_id_household_id_key UNIQUE (id, household_id),
   CONSTRAINT connection_institution_id_fkey FOREIGN KEY (institution_id) REFERENCES institution(id),
   CONSTRAINT connection_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id),
-  CONSTRAINT connection_pkey PRIMARY KEY (id)
+  CONSTRAINT connection_pkey PRIMARY KEY (id),
+  CONSTRAINT connection_provider_item_ref_check CHECK (((provider_item_ref IS NULL) OR (provider_item_ref ~ '^[0-9a-f]{64}$'::text))),
+  CONSTRAINT connection_provider_meta_check CHECK ((jsonb_typeof(provider_meta) = 'object'::text))
 );
 
 ALTER TABLE connection ENABLE ROW LEVEL SECURITY;
@@ -1445,6 +1449,44 @@ CREATE TABLE intake_key (
   CONSTRAINT intake_key_version_check CHECK ((version >= 1))
 );
 
+CREATE TABLE link_session (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  person_id uuid,
+  adapter text NOT NULL,
+  mode text NOT NULL,
+  connection_id uuid,
+  status text NOT NULL,
+  link_token text,
+  public_token_sealed bytea,
+  institution_ext_id text,
+  institution_name text,
+  accounts jsonb NOT NULL DEFAULT '[]'::jsonb,
+  error_code text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  expires_at timestamp with time zone NOT NULL,
+  completed_at timestamp with time zone,
+  CONSTRAINT link_session_accounts_check CHECK ((jsonb_typeof(accounts) = 'array'::text)),
+  CONSTRAINT link_session_adapter_check CHECK ((adapter = 'plaid'::text)),
+  CONSTRAINT link_session_check CHECK (((mode = 'update'::text) <= (connection_id IS NOT NULL))),
+  CONSTRAINT link_session_check1 CHECK (((status <> ALL (ARRAY['done'::text, 'duplicate'::text])) OR (connection_id IS NOT NULL))),
+  CONSTRAINT link_session_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT link_session_error_code_check CHECK (((error_code IS NULL) OR (error_code ~ '^[A-Za-z0-9_]{1,64}$'::text))),
+  CONSTRAINT link_session_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT link_session_id_household_id_key UNIQUE (id, household_id),
+  CONSTRAINT link_session_institution_ext_id_check CHECK (((institution_ext_id IS NULL) OR (institution_ext_id ~ '^[A-Za-z0-9_]{1,64}$'::text))),
+  CONSTRAINT link_session_institution_name_check CHECK (((institution_name IS NULL) OR (length(institution_name) <= 200))),
+  CONSTRAINT link_session_mode_check CHECK ((mode = ANY (ARRAY['create'::text, 'update'::text]))),
+  CONSTRAINT link_session_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id),
+  CONSTRAINT link_session_pkey PRIMARY KEY (id),
+  CONSTRAINT link_session_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'ready'::text, 'exchanging'::text, 'done'::text, 'duplicate'::text, 'failed'::text, 'expired'::text, 'exited'::text])))
+);
+
+ALTER TABLE link_session ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE link_session FORCE ROW LEVEL SECURITY;
+
 CREATE TABLE link_suggestion (
   id uuid NOT NULL,
   household_id uuid NOT NULL,
@@ -1575,7 +1617,7 @@ CREATE TABLE ops_run (
   CONSTRAINT ops_run_check1 CHECK (((finished_at IS NULL) OR (finished_at >= started_at))),
   CONSTRAINT ops_run_detail_check CHECK (((jsonb_typeof(detail) = 'object'::text) AND (octet_length((detail)::text) <= 16384))),
   CONSTRAINT ops_run_host_check CHECK (((length(host) >= 1) AND (length(host) <= 128))),
-  CONSTRAINT ops_run_kind_check CHECK ((kind = ANY (ARRAY['backup'::text, 'backup_copy'::text, 'drill'::text, 'deploy'::text, 'catch_up'::text]))),
+  CONSTRAINT ops_run_kind_check CHECK ((kind = ANY (ARRAY['backup'::text, 'backup_copy'::text, 'drill'::text, 'deploy'::text, 'catch_up'::text, 'purge'::text]))),
   CONSTRAINT ops_run_pkey PRIMARY KEY (id),
   CONSTRAINT ops_run_status_check CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text])))
 );
@@ -1695,16 +1737,32 @@ CREATE TABLE provider_account_link (
   invert_amounts boolean NOT NULL DEFAULT false,
   unlinked_at timestamp with time zone,
   account_number_hmac text,
+  role text NOT NULL DEFAULT 'primary'::text,
   CONSTRAINT provider_account_link_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
   CONSTRAINT provider_account_link_account_number_hmac_check CHECK (((account_number_hmac IS NULL) OR (account_number_hmac ~ '^[0-9a-f]{64}$'::text))),
   CONSTRAINT provider_account_link_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
   CONSTRAINT provider_account_link_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
-  CONSTRAINT provider_account_link_pkey PRIMARY KEY (connection_id, external_account_id)
+  CONSTRAINT provider_account_link_pkey PRIMARY KEY (connection_id, external_account_id),
+  CONSTRAINT provider_account_link_role_check CHECK ((role = ANY (ARRAY['primary'::text, 'secondary'::text])))
 );
 
 ALTER TABLE provider_account_link ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE provider_account_link FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE provider_quota (
+  provider text NOT NULL,
+  environment text NOT NULL,
+  item_cap integer NOT NULL,
+  items_created integer NOT NULL DEFAULT 0,
+  worker_ready_at timestamp with time zone,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT provider_quota_environment_check CHECK ((environment = ANY (ARRAY['sandbox'::text, 'production'::text]))),
+  CONSTRAINT provider_quota_item_cap_check CHECK ((item_cap >= 0)),
+  CONSTRAINT provider_quota_items_created_check CHECK ((items_created >= 0)),
+  CONSTRAINT provider_quota_pkey PRIMARY KEY (provider, environment),
+  CONSTRAINT provider_quota_provider_check CHECK ((provider = 'plaid'::text))
+);
 
 CREATE TABLE raw_record (
   id uuid NOT NULL,
@@ -1722,7 +1780,7 @@ CREATE TABLE raw_record (
   CONSTRAINT raw_record_connection_id_kind_external_id_payload_hash_key UNIQUE (connection_id, kind, external_id, payload_hash),
   CONSTRAINT raw_record_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT raw_record_key_version_check CHECK ((key_version >= 1)),
-  CONSTRAINT raw_record_kind_known CHECK ((kind = ANY (ARRAY['txn'::text, 'balance'::text, 'holding'::text, 'activity'::text, 'statement_line'::text, 'email_alert'::text, 'wallet_tap'::text]))),
+  CONSTRAINT raw_record_kind_known CHECK ((kind = ANY (ARRAY['txn'::text, 'balance'::text, 'holding'::text, 'activity'::text, 'liability'::text, 'statement_line'::text, 'email_alert'::text, 'wallet_tap'::text]))),
   CONSTRAINT raw_record_pkey PRIMARY KEY (id),
   CONSTRAINT raw_record_sync_run_id_household_id_fkey FOREIGN KEY (sync_run_id, household_id) REFERENCES sync_run(id, household_id)
 );
@@ -1810,7 +1868,7 @@ CREATE TABLE sync_run (
   CONSTRAINT sync_run_id_household_id_key UNIQUE (id, household_id),
   CONSTRAINT sync_run_outcome_known CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['success'::text, 'partial'::text, 'failed'::text, 'skipped'::text])))),
   CONSTRAINT sync_run_pkey PRIMARY KEY (id),
-  CONSTRAINT sync_run_trigger_check CHECK ((trigger = ANY (ARRAY['scheduled'::text, 'manual'::text, 'app_open'::text, 'repair'::text, 'webhook'::text, 'import'::text])))
+  CONSTRAINT sync_run_trigger_check CHECK ((trigger = ANY (ARRAY['scheduled'::text, 'manual'::text, 'app_open'::text, 'repair'::text, 'webhook'::text, 'import'::text, 'link'::text, 'followup'::text])))
 );
 
 ALTER TABLE sync_run ENABLE ROW LEVEL SECURITY;
@@ -1879,7 +1937,7 @@ CREATE TABLE txn (
   CONSTRAINT txn_pkey PRIMARY KEY (id),
   CONSTRAINT txn_superseded_by_household_id_fkey FOREIGN KEY (superseded_by, household_id) REFERENCES txn(id, household_id),
   CONSTRAINT txn_void_reason CHECK (((voided_at IS NULL) = (void_reason IS NULL))),
-  CONSTRAINT txn_void_reason_check CHECK (((void_reason IS NULL) OR (void_reason = ANY (ARRAY['import_undone'::text, 'manual_void'::text]))))
+  CONSTRAINT txn_void_reason_check CHECK (((void_reason IS NULL) OR (void_reason = ANY (ARRAY['import_undone'::text, 'manual_void'::text, 'provider_removed'::text]))))
 );
 
 ALTER TABLE txn ENABLE ROW LEVEL SECURITY;
@@ -2006,6 +2064,8 @@ CREATE INDEX connection_due ON public.connection USING btree (next_sync_at) WHER
 
 CREATE UNIQUE INDEX connection_file_route ON public.connection USING btree (household_id, institution_id, person_id) NULLS NOT DISTINCT WHERE (adapter = 'file'::text);
 
+CREATE UNIQUE INDEX connection_plaid_item ON public.connection USING btree (household_id, person_id, ((provider_meta ->> 'institution_ext_id'::text))) NULLS NOT DISTINCT WHERE ((adapter = 'plaid'::text) AND (status <> 'disabled'::conn_status) AND (provider_meta ? 'institution_ext_id'::text));
+
 CREATE UNIQUE INDEX consent_one_active ON public.consent USING btree (household_id, person_id, kind) NULLS NOT DISTINCT WHERE (revoked_at IS NULL);
 
 CREATE UNIQUE INDEX data_quality_finding_open ON public.data_quality_finding USING btree (account_id, check_kind) WHERE (status = 'open'::text);
@@ -2019,6 +2079,8 @@ CREATE INDEX idempotency_key_expiry ON public.idempotency_key USING btree (expir
 CREATE INDEX import_batch_recent ON public.import_batch USING btree (household_id, created_at DESC);
 
 CREATE INDEX institution_notice_active ON public.institution_notice USING btree (institution_id) WHERE (ends_at IS NULL);
+
+CREATE INDEX link_session_expiry ON public.link_session USING btree (household_id, expires_at);
 
 CREATE INDEX llm_usage_month ON public.llm_usage USING btree (household_id, created_at);
 
@@ -2211,6 +2273,13 @@ CREATE POLICY hh_isolation ON insight AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY hh_isolation ON link_session AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY ops_read ON link_session AS PERMISSIVE FOR SELECT TO dg_ops
+  USING (true);
+
 CREATE POLICY hh_isolation ON link_suggestion AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2256,6 +2325,9 @@ CREATE POLICY ops_run_ops_finish ON ops_run AS PERMISSIVE FOR UPDATE TO dg_backu
 
 CREATE POLICY ops_run_ops_insert ON ops_run AS PERMISSIVE FOR INSERT TO dg_backup
   WITH CHECK (true);
+
+CREATE POLICY ops_run_purge ON ops_run AS PERMISSIVE FOR INSERT TO dg_app
+  WITH CHECK (((kind = 'purge'::text) AND (status <> 'running'::text)));
 
 CREATE POLICY ops_run_read ON ops_run AS PERMISSIVE FOR SELECT TO dg_app, dg_backup
   USING (true);
@@ -2465,6 +2537,8 @@ GRANT SELECT ON institution_notice TO dg_app;
 
 GRANT INSERT, SELECT ON intake_key TO dg_app;
 
+GRANT DELETE, INSERT, SELECT, UPDATE ON link_session TO dg_app;
+
 GRANT INSERT, SELECT, UPDATE ON link_suggestion TO dg_app;
 
 GRANT INSERT, SELECT ON llm_usage TO dg_app;
@@ -2490,6 +2564,8 @@ GRANT INSERT ON procrastinate_events TO dg_app;
 GRANT INSERT ON procrastinate_jobs TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON provider_account_link TO dg_app;
+
+GRANT SELECT ON provider_quota TO dg_app;
 
 GRANT INSERT, SELECT ON raw_record TO dg_app;
 
@@ -2551,6 +2627,8 @@ GRANT SELECT ON procrastinate_periodic_defers TO dg_ops;
 
 GRANT SELECT ON procrastinate_workers TO dg_ops;
 
+GRANT SELECT ON provider_quota TO dg_ops;
+
 GRANT DELETE, INSERT, SELECT, UPDATE ON procrastinate_events TO dg_queue;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON procrastinate_jobs TO dg_queue;
@@ -2568,6 +2646,8 @@ GRANT UPDATE (voided_at) ON balance_observation TO dg_app;
 GRANT UPDATE (delivered_at) ON outbox_delivery TO dg_app;
 
 GRANT SELECT (id) ON procrastinate_jobs TO dg_app;
+
+GRANT UPDATE (items_created, updated_at, worker_ready_at) ON provider_quota TO dg_app;
 
 GRANT UPDATE (last_used_at, name, revoke_reason, revoked_at, sign_count) ON webauthn_credential TO dg_app;
 
@@ -2596,6 +2676,8 @@ GRANT SELECT (as_of, base, fetched_at, quote, source) ON fx_rate TO dg_ops;
 GRANT SELECT (created_at, error_code, format, status) ON import_batch TO dg_ops;
 
 GRANT SELECT (id, name) ON institution TO dg_ops;
+
+GRANT SELECT (adapter, created_at, error_code, mode, status) ON link_session TO dg_ops;
 
 GRANT SELECT (cost_micros, created_at, input_tokens, model, output_tokens) ON llm_usage TO dg_ops;
 

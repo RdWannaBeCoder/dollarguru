@@ -34,6 +34,7 @@ from collections.abc import Awaitable, Callable, Mapping
 import procrastinate
 from procrastinate import exceptions as procrastinate_errors
 
+from dollarguru.contexts.connectivity.infrastructure.plaid.gateway import PlaidGateway
 from dollarguru.contexts.identity.infrastructure.auth_lookup import SqlAuthLookup
 from dollarguru.contexts.platform.application.outbox import ConsumerRegistry
 from dollarguru.contexts.platform.infrastructure import ops_store
@@ -59,7 +60,10 @@ from dollarguru.entrypoints.connectivity import (
     build_adapters,
     credential_store,
     load_kek,
+    plaid_gateway,
+    plaid_linker,
     publish_intake_key,
+    publish_plaid_ready,
     worker_tools,
 )
 from dollarguru.secretstore import from_env as secret_store_from_env
@@ -178,6 +182,29 @@ def catch_up_recorder(
     return record
 
 
+async def _configure_connectivity(
+    app_sessions: SessionFactory,
+    cred_sessions: SessionFactory,
+    sched_sessions: SessionFactory,
+    plaid: PlaidGateway | None,
+) -> None:
+    kek = load_kek()
+    workspace = SqlWorkspace(app_sessions, kek, build_adapters(plaid=plaid))
+    bind_file_source(workspace)
+    tools = worker_tools(kek)
+    await publish_intake_key(app_sessions, tools.opener)
+    await publish_plaid_ready(app_sessions, plaid, SystemClock().now())
+    connectivity_tasks.configure(
+        connectivity_tasks.ConnectivityRuntime(
+            workspace,
+            credential_store(cred_sessions, workspace),
+            sched_sessions,
+            tools,
+            linker=plaid_linker(plaid),
+        )
+    )
+
+
 async def _run(once: bool) -> int:
     settings = DatabaseSettings.load()
     fx_url = _require(settings.fx_url, "DG_DATABASE_URL_FX")
@@ -186,8 +213,8 @@ async def _run(once: bool) -> int:
     cred_url = _require(settings.cred_url, "DG_DATABASE_URL_CRED")
     sched_url = _require(settings.sched_url, "DG_DATABASE_URL_SCHED")
     compact_url = _require(settings.compact_url, "DG_DATABASE_URL_COMPACT")
-    kek = load_kek()
-    adapters = build_adapters()
+    # Only the worker holds Plaid's secret (M1.3 Q3); None until secrets-set plaid_*.
+    plaid = plaid_gateway()
     app_engine = make_engine(settings.app_url)
     fx_engine = make_engine(fx_url, pool_size=1)
     auth_engine = make_engine(auth_url, pool_size=1)
@@ -206,17 +233,11 @@ async def _run(once: bool) -> int:
             compact_sessions=make_session_factory(compact_engine),
         )
     )
-    workspace = SqlWorkspace(app_sessions, kek, adapters)
-    bind_file_source(workspace)
-    tools = worker_tools(kek)
-    await publish_intake_key(app_sessions, tools.opener)
-    connectivity_tasks.configure(
-        connectivity_tasks.ConnectivityRuntime(
-            workspace,
-            credential_store(make_session_factory(cred_engine), workspace),
-            make_session_factory(sched_engine),
-            tools,
-        )
+    await _configure_connectivity(
+        app_sessions,
+        make_session_factory(cred_engine),
+        make_session_factory(sched_engine),
+        plaid,
     )
     app = build_app(queue_url, BLUEPRINTS)
     catch_up = CatchUpLoop(
@@ -248,6 +269,8 @@ async def _run(once: bool) -> int:
         configure(None)
         configure_auth(None)
         connectivity_tasks.configure(None)
+        if plaid is not None:
+            await plaid.aclose()
         for engine in engines:
             await engine.dispose()
     return 0

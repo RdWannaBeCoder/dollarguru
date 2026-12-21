@@ -25,8 +25,11 @@ from dollarguru.contexts.connectivity.infrastructure.fixture_adapter import (
     FixtureAdapter,
     rivera_routes,
 )
+from dollarguru.contexts.connectivity.infrastructure.plaid.adapter import PlaidAdapter
 from dollarguru.contexts.platform.application.keys import HouseholdCipher
+from dollarguru.core.secrets import SecretValue
 from support import statements as st
+from support.plaid import FakePlaid
 
 RIVERA = Path(__file__).resolve().parents[4] / "seed" / "rivera_household.yaml"
 AS_OF = datetime(2026, 12, 12, 14, 41, tzinfo=UTC)
@@ -90,4 +93,17 @@ def _file_case() -> AdapterCase:
     return AdapterCase("file", lambda: FileAdapter(source), (ctx,))
 
 
-CASES = [_fixture_case(), _file_case()]
+def _plaid_case() -> AdapterCase:
+    """Synthetic Plaid responses (support/plaid.py): three sync pages with a pending->posted
+    pair, a modification and a removal; holdings; paged investment activity; liabilities."""
+    connection = UUID("00000000-0000-4000-8000-0000000000e1")
+    ctx = FetchContext(
+        household_id=HOUSEHOLD,
+        connection_id=connection,
+        credential=SecretValue("access-sandbox-fake"),
+        as_of=AS_OF,
+    )
+    return AdapterCase("plaid", lambda: PlaidAdapter(FakePlaid()), (ctx,))
+
+
+CASES = [_fixture_case(), _file_case(), _plaid_case()]

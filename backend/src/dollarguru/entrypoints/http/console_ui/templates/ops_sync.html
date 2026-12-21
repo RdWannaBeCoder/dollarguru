@@ -1,32 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Sync<section class="card">
-  <h3>Statement imports this month</h3>
-  {% if import_counts %}
-  <table>
-    <thead><tr><th>Format</th><th>Status</th><th>Error</th><th>Imports</th></tr></thead>
-    <tbody>
-    {% for fmt, st, err, n in import_counts %}
-      <tr><td>{{ fmt|upper }}</td><td><span class="pill {% if st == 'failed' %}fail{% elif st == 'committed' %}ok{% endif %}">{{ st }}</span></td><td>{{ err }}</td><td>{{ n }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}<p>No imports this month.</p>{% endif %}
-</section>
-<section class="card">
-  <h3>Claude statement reading this month</h3>
-  {% if llm %}
-  <table>
-    <thead><tr><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Cost (US$)</th></tr></thead>
-    <tbody>
-    {% for model, calls, tin, tout, micros in llm %}
-      <tr><td>{{ model }}</td><td>{{ calls }}</td><td>{{ tin }}</td><td>{{ tout }}</td><td>{{ "%.2f"|format(micros / 1000000) }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  <p class="muted">All households: US${{ llm_total }}.</p>
-  {% else %}<p>No Claude calls this month.</p>{% endif %}
-</section>
-{% endblock %}
+{% block title %}Sync{% endblock %}
 {% block main %}
 <h1>Account sync</h1>
 <p class="muted">Counts only: no household names or data.</p>
@@ -49,6 +22,32 @@
   </table>
   <p><a href="/console/ops/jobs?task=connectivity:sync_connection&status=failed">Failed syncs on the Jobs page</a></p>
   {% else %}<p>No connectivity jobs yet.</p>{% endif %}
+</section>
+<section class="card">
+  <h3>Plaid</h3>
+  <p class="muted">The free Trial allows 10 Production Items per Plaid team, ever: removing one doesn't give its slot back. DollarGuru warns from 8 and lets Plaid refuse at the cap.</p>
+  {% if plaid %}
+  <table>
+    <thead><tr><th>Environment</th><th>Items created</th><th>Cap</th><th>Worker with keys</th></tr></thead>
+    <tbody>
+    {% for env, cap, used, ready in plaid %}
+      <tr><td>{{ env }}</td><td>{{ used }}</td><td>{{ cap if cap else "none" }}</td><td>{% if ready %}<span class="pill ok">since {{ ready|dt }}</span>{% else %}<span class="pill">no</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <h4>Link sessions, last 7 days</h4>
+  {% if links %}
+  <table>
+    <thead><tr><th>Mode</th><th>Outcome</th><th>Error</th><th>Sessions</th></tr></thead>
+    <tbody>
+    {% for mode, st, err, n in links %}
+      <tr><td>{{ mode }}</td><td><span class="pill {% if st == 'failed' %}fail{% elif st == 'done' %}ok{% endif %}">{{ st }}</span></td><td>{{ err }}</td><td>{{ n }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>No link sessions in the last 7 days.</p>{% endif %}
+  <p><a href="/console/ops/jobs?task=connectivity:forget_credential&status=failed">Failed disconnects (Item removal) on the Jobs page</a></p>
 </section>
 <section class="card">
   <h3>Statement imports this month</h3>

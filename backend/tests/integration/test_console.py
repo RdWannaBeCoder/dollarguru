@@ -383,11 +383,17 @@ class TestConnectivityPages:
         assert "connectivity:sync_connection" in r.text
         assert "Statement imports this month" in r.text
         assert "Claude statement reading this month" in r.text
+        assert "Link sessions, last 7 days" in r.text
+        assert "<title>Sync" in r.text
         # The operator role sees totals, never which household or which file.
         with psycopg.connect(w.urls.ops) as conn:
             for sql in (
                 "SELECT household_id FROM import_batch",
                 "SELECT document_id FROM llm_usage",
+                "SELECT link_token FROM link_session",
+                "SELECT public_token_sealed FROM link_session",
+                "SELECT institution_name FROM link_session",
+                "SELECT household_id FROM link_session",
             ):
                 with pytest.raises(errors.InsufficientPrivilege):
                     conn.execute(sql)

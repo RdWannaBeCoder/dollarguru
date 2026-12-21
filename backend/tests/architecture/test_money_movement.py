@@ -55,6 +55,23 @@ def rules_hit(source: str) -> set[str]:
         ("req(additional_consented_products=[Products('signal')])", "plaid-product"),
         ("p = Products('auth')", "plaid-product"),
         ("p = Products.TRANSFER", "plaid-product"),
+        # 2/5. the Fern-generated SDK (plaid-python 49+): packages and sub-clients
+        ("from plaid.transfer.client import AsyncTransferClient", "module"),
+        ("import plaid.payment_initiation", "module"),
+        ("from plaid import wallet", "module"),
+        ("from plaid.auth import client", "module"),
+        ("from plaid.processor.client import X", "module"),
+        ("import plaid\nclient = plaid.AsyncPlaid()\nclient.transfer.create()", "plaid-client"),
+        (
+            "from plaid import AsyncPlaid\nawait AsyncPlaid().auth.get(access_token=t)",
+            "plaid-client",
+        ),
+        ("from plaid import AsyncPlaid\nsub = getattr(AsyncPlaid(), 'wallet')", "plaid-client"),
+        ("import plaid\nc.bank_transfer.list()", "plaid-client"),
+        ("import plaid\nawait c.investments.get_auth(access_token=t)", "name"),
+        ("import plaid\nawait c.sandbox.create_processor_token(x)", "name"),
+        ("import plaid\nawait c.sandbox.simulate_transfer_sweep()", "name"),
+        ("import plaid\nawait c.sandbox.simulate_payment()", "name"),
     ],
 )
 def test_forbidden_pattern_is_caught(snippet: str, rule: str) -> None:
@@ -75,6 +92,12 @@ def test_forbidden_pattern_is_caught(snippet: str, rule: str) -> None:
         "client.item_public_token_exchange(req)",
         "LinkTokenCreateRequest(products=[Products('transactions'), Products('investments')])",
         "LinkTokenCreateRequest(optional_products=[Products('liabilities')])",
+        # The Fern-generated SDK's read-only sub-clients.
+        "from plaid import AsyncPlaid\nawait AsyncPlaid().transactions.sync(access_token=t)",
+        "import plaid\nc.item.exchange_public_token(public_token=p)\nc.investments.get_holdings()",
+        "from plaid.core.api_error import ApiError",
+        # Without a plaid import, the sub-client names are ordinary words.
+        "row.transfer = pair\nsession.auth = None",
         # Our own ledger nets transfers between the household's own accounts.
         "def detect_transfer_pairs(txns): ...",
         "from dollarguru.engines import transfers\ntransfers.net_transfers(rows)",
@@ -118,6 +141,7 @@ def test_every_rule_has_a_reason() -> None:
         *DENYLIST.modules,
         *DENYLIST.names,
         *DENYLIST.plaid_products,
+        *DENYLIST.plaid_client_attributes,
     )
     assert rules
     assert all(r.reason.strip() for r in rules)

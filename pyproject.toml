@@ -44,10 +44,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S", "DTZ", "T20", "PT", 
 
 [tool.ruff.lint.per-file-ignores]
 # Tests pass made-up passwords to fake secret stores (S106).
-"backend/tests/**" = ["S101", "PLR2004", "S106"]
+"backend/tests/**" = ["S101", "PLR2004", "S105", "S106"]
 # Integration tests build SQL from fixed table-name lists and assert on errors raised by a whole
 # scoped transaction (the error surfaces at COMMIT), which these rules would forbid.
-"backend/tests/integration/**" = ["S101", "PLR2004", "S106", "S608", "PT012", "PLR0913", "PLR0917"]
+"backend/tests/integration/**" = ["S101", "PLR2004", "S105", "S106", "S608", "PT012", "PLR0913", "PLR0917"]
 "backend/tests/support/db.py" = ["S608"]
 "tools/**" = ["T20"]
 # Dev-only seed checker: prints its report, builds SQL from the synthetic Rivera fixture for a

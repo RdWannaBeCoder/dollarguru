@@ -25,7 +25,7 @@ class TestAppleSignIn:
     def test_first_sign_in_creates_the_user_once(self, w: World) -> None:
         phone = w.phone()
         body = phone.sign_in()
-        assert body["token_type"] == "Bearer"  # noqa: S105 - the OAuth token type, not a secret
+        assert body["token_type"] == "Bearer"
         assert body["access_token"].startswith("dga_")
         assert body["refresh_token"].startswith("dgr_")
         assert body["me"]["next"] == "create_or_join_household"

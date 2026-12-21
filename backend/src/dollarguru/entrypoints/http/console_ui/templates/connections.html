@@ -11,7 +11,7 @@
       {% set c = v.connection %}
       <tr>
         <td>{{ c.institution_name or c.display_name or "Unknown" }}</td>
-        <td>{{ c.adapter }}</td>
+        <td>{{ c.adapter }}{% if skipped.get(c.connection_id) %} <small>without {{ skipped[c.connection_id]|join(", ") }}</small>{% endif %}</td>
         <td><span class="pill {% if c.status.value == 'healthy' %}ok{% elif c.status.value == 'disabled' %}{% else %}fail{% endif %}">{{ c.status.value }}</span>{% if c.error %} <small>{{ c.error.value }}</small>{% endif %}{% if v.syncing %} <small>syncing</small>{% endif %}</td>
         <td>{{ c.last_success_at|dt }}</td>
         <td>{{ c.next_sync_at|dt }}</td>
