@@ -32,6 +32,9 @@ public final class AppModel {
     /// The import sheet is up; `importAccount` pre-selects where the file goes.
     public var showsImport = false
     public var importAccount: UUID?
+    /// Connect a bank or sign in again through Plaid Link (M1.3).
+    public let linking: LinkingModel
+    public var showsConnect = false
 
     private let session: SessionManager
     private let store: CacheStore
@@ -48,7 +51,8 @@ public final class AppModel {
 
     public init(
         session: SessionManager, store: CacheStore, sync: any SyncAPI, households: any HouseholdAPI,
-        connectivity: any ConnectivityAPI, imports: any ImportAPI, gate: BiometricGate = .init()
+        connectivity: any ConnectivityAPI, imports: any ImportAPI, linking: any LinkingAPI,
+        launcher: any LinkLauncher, gate: BiometricGate = .init()
     ) {
         self.session = session
         self.store = store
@@ -57,8 +61,10 @@ public final class AppModel {
         self.connectivity = ConnectivityModel(api: connectivity, store: store)
         self.gate = gate
         self.imports = ImportModel(api: imports)
+        self.linking = LinkingModel(api: linking, launcher: launcher)
         self.connectivity.onSignedOut = { [weak self] in self?.phase = .signedOut }
         self.imports.onSignedOut = { [weak self] in self?.phase = .signedOut }
+        self.linking.onSignedOut = { [weak self] in self?.phase = .signedOut }
     }
 
     public func start() async {
@@ -144,6 +150,7 @@ public final class AppModel {
         connectivity.clear()
         imports.clear()
         showsImport = false
+        showsConnect = false
         home = .init(household: nil, usdCad: nil, accountCount: 0, lastSynced: nil)
         phase = .signedOut
     }
@@ -163,6 +170,30 @@ public final class AppModel {
     public func showImport(account: UUID? = nil) {
         importAccount = account
         showsImport = true
+    }
+
+    // MARK: connect a bank (Plaid)
+
+    /// Open the Connect a bank sheet; `update` signs in again on an existing connection.
+    public func showConnect(mode: LinkMode = .create, connection: UUID? = nil) {
+        linking.begin(mode: mode, connection: connection)
+        showsConnect = true
+        Task { await linking.loadProvider() }
+    }
+
+    /// "Import a statement instead" from the Connect sheet: close it, then open the import sheet
+    /// (SwiftUI can't present the second sheet until the first has gone).
+    public func switchToImport(account: UUID? = nil) {
+        showsConnect = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            showImport(account: account)
+        }
+    }
+
+    /// The Connect sheet closed: show the new connection and its accounts.
+    public func connectFinished() async {
+        await connectivity.reload()
     }
 
     /// "Open in DollarGuru" from Files, Mail or a bank's app. The file waits for the sheet, which

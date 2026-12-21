@@ -116,6 +116,48 @@ struct ScreenSnapshotTests {
             named: "connection-degraded")
     }
 
+    // MARK: M1.3 Connect a bank (Plaid Link's own screens are Plaid's and aren't snapshotted)
+
+    @Test func connectBankIntro() {
+        assertScreens(
+            NavigationStack { ConnectBankIntroView(mode: .create, provider: RiveraLinking.provider) },
+            named: "connect-intro")
+        assertScreens(
+            NavigationStack {
+                ConnectBankIntroView(
+                    mode: .create,
+                    provider: LinkProvider(enabled: true, environment: "production", budget: RiveraLinking.fullBudget))
+            },
+            named: "connect-at-limit")
+        assertScreens(
+            NavigationStack { ConnectBankIntroView(mode: .update, provider: RiveraLinking.provider) },
+            named: "connect-repair")
+    }
+
+    @Test func linkProgress() {
+        assertScreens(NavigationStack { LinkProgressView(step: .connecting) }, named: "connect-connecting")
+        assertScreens(
+            NavigationStack {
+                LinkProgressView(step: .connected(connection: RiveraLinking.newConnection, mode: .create))
+            },
+            named: "connect-done")
+        assertScreens(
+            NavigationStack { LinkProgressView(step: .duplicate(connection: RiveraConnectivity.lakeshore)) },
+            named: "connect-duplicate")
+        assertScreens(
+            NavigationStack { LinkProgressView(step: .failed(code: "INSTITUTION_DOWN")) }, named: "connect-failed")
+    }
+
+    @Test func connectionDetailWithAlternatives() {
+        assertScreens(
+            NavigationStack {
+                ConnectionDetailView(
+                    detail: RiveraConnectivity.lakeshoreDetail, alternatives: RiveraLinking.alternatives,
+                    onDisconnect: {})
+            },
+            named: "connection-alternatives")
+    }
+
     // MARK: M1.2 statement import (Rivera, Northbank chequing, December 2026)
 
     @Test func importPreview() {

@@ -19,6 +19,7 @@ struct MoneyScreen: View {
             .refreshable { await model.refresh() }
             .toolbar {
                 Menu {
+                    Button("Connect a bank", systemImage: "building.columns") { model.showConnect() }
                     Button("Import a statement", systemImage: "square.and.arrow.down") { model.showImport() }
                 } label: {
                     Image(systemName: "ellipsis.circle").accessibilityLabel(Text("More"))
@@ -100,6 +101,11 @@ struct HealthCenterScreen: View {
         }
         .refreshable { await model.refresh() }
         .task { await model.connectivity.reloadHealth() }
+        .toolbar {
+            Button { model.showConnect() } label: {
+                Image(systemName: "plus").accessibilityLabel(Text("Connect a bank"))
+            }
+        }
     }
 }
 
@@ -107,6 +113,8 @@ struct ConnectionDetailScreen: View {
     let model: AppModel
     let connectionId: UUID
     @State private var detail: ConnectionDetail?
+    @State private var alternatives: [AlternativeRoute] = []
+    @State private var confirmDisconnect = false
 
     private var connectivity: ConnectivityModel { model.connectivity }
 
@@ -114,9 +122,19 @@ struct ConnectionDetailScreen: View {
         Group {
             if let detail {
                 ConnectionDetailView(
-                    detail: detail, notice: connectivity.notice,
+                    detail: detail, notice: connectivity.notice, alternatives: alternatives,
                     onSyncNow: { Task { await act { await connectivity.syncNow(connectionId) } } },
-                    onRepair: { Task { await act { await repair() } } })
+                    onRepair: { Task { await act { await repair() } } },
+                    onRoute: { route in follow(route) },
+                    onDisconnect: { confirmDisconnect = true })
+                    .confirmationDialog(
+                        "Disconnect \(detail.connection.title)?", isPresented: $confirmDisconnect,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Disconnect", role: .destructive) { Task { await act { await disconnect() } } }
+                    } message: {
+                        Text(Self.disconnectMessage(detail.connection))
+                    }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(DGColor.bg)
             }
@@ -131,14 +149,41 @@ struct ConnectionDetailScreen: View {
 
     private func load() async {
         if let fresh = await connectivity.connection(connectionId) { detail = fresh }
+        alternatives = await model.linking.alternatives(for: connectionId)
     }
 
-    /// FR-323: when the bank can't sync, the repair is importing a statement for its accounts.
+    /// FR-321/FR-323: sign in again through Plaid Link (update mode), or import a statement for the
+    /// connection's accounts when the bank can't sync.
     private func repair() async {
         let action = await connectivity.repair(connectionId)
-        if action?.kind == .importFallback {
-            model.showImport(account: detail?.connection.accountIds.first)
+        switch action?.kind {
+        case .importFallback?: model.showImport(account: detail?.connection.accountIds.first)
+        case .relink?: model.showConnect(mode: .update, connection: connectionId)
+        default: break
         }
+    }
+
+    private func follow(_ route: AlternativeRoute) {
+        switch route.action {
+        case .importStatement: model.showImport(account: detail?.connection.accountIds.first)
+        case .connectPlaid: model.showConnect()
+        }
+    }
+
+    private func disconnect() async {
+        if await model.linking.disconnect(connectionId) {
+            connectivity.notice = String(localized: "Disconnected. Your history is kept.")
+        } else {
+            connectivity.notice = String(localized: "Couldn't disconnect. Check your connection and try again.")
+        }
+        await connectivity.reload()
+    }
+
+    static func disconnectMessage(_ connection: ConnectionSummary) -> String {
+        let base = String(localized: "Syncing stops. Your accounts and their history stay in DollarGuru.")
+        guard connection.adapter == "plaid" else { return base }
+        return base + " " + String(
+            localized: "The bank's free Plaid connection isn't given back, so connecting it again uses another one.")
     }
 
     private func act(_ action: () async -> Void) async {
