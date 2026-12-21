@@ -53,7 +53,7 @@ REPROJECT_TASK = "reproject"
 FORGET_TASK = "forget_credential"
 PARSE_IMPORT_TASK = "parse_import"
 EXTRACT_IMPORT_TASK = "extract_import"
-LINK_TOKEN_TASK = "create_link_token"  # noqa: S105 - a task name, not a secret
+LINK_TOKEN_TASK = "create_link_token"  # noqa: S105  # nosec B105 - a task name, not a secret
 COMPLETE_LINK_TASK = "complete_link"
 
 
