@@ -419,3 +419,20 @@ async def test_linker_maps_errors() -> None:
     assert gone.value.code == "gone"
     issued = await linker.link_token("u", None)
     assert issued.token == "link-sandbox-fake"
+
+
+def test_alternative_routes() -> None:
+    from dollarguru.contexts.connectivity.application.health import (  # noqa: PLC0415
+        alternative_routes,
+    )
+    from dollarguru.engines.connection_health import ConnStatus  # noqa: PLC0415
+
+    broken = alternative_routes("plaid", ["plaid", "file"], ConnStatus.NEEDS_REAUTH)
+    assert [(r.adapter, r.action) for r in broken] == [("file", "import_statement")]
+    healthy_file = alternative_routes("file", ["flinks", "plaid"], ConnStatus.HEALTHY)
+    assert [r.action for r in healthy_file] == ["connect_plaid"]
+    assert [r.action for r in alternative_routes("plaid", [], ConnStatus.BROKEN)] == [
+        "import_statement"
+    ]
+    ordered = alternative_routes("flinks", ["plaid", "file"], ConnStatus.BROKEN)
+    assert [r.adapter for r in ordered] == ["file", "plaid"]

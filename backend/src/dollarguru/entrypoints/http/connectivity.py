@@ -294,11 +294,21 @@ class SuggestionOut(_Out):
     status: str
 
 
+class AlternativeRouteOut(_Out):
+    adapter: str
+    action: Literal["import_statement", "connect_plaid"]
+    label: str
+
+
 class ConnectionDetailOut(_Out):
     connection: ConnectionOut
     runs: list[RunOut]
     notices: list[NoticeOut]
     link_suggestions: list[SuggestionOut]
+    alternative_routes: list[AlternativeRouteOut] = Field(
+        default_factory=list[AlternativeRouteOut],
+        description="Other ways to bring this bank in today; a statement first while broken",
+    )
 
 
 class QueuedOut(_Out):
@@ -557,6 +567,14 @@ async def get_connection(
     except health.ConnectivityError as exc:
         raise _problem(exc) from None
     return ConnectionDetailOut(
+        alternative_routes=[
+            AlternativeRouteOut(
+                adapter=a.adapter,
+                action=a.action,  # type: ignore[arg-type] - the two actions above
+                label=a.label,
+            )
+            for a in d.alternatives
+        ],
         connection=ConnectionOut.of(d.view),
         runs=[RunOut.of(r) for r in d.runs],
         notices=[

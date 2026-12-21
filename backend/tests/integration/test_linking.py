@@ -459,3 +459,8 @@ def test_a_joint_account_seen_twice_is_a_secondary_route_until_promoted(env: Env
         "AND args ->> 'connection_id' = %s AND args ? 'since'",
         (str(conn),),
     ) == [(1,)]
+
+    # Sam's broken Plaid connection offers the statement route first.
+    with _client(env, hh) as c:
+        detail = c.get(f"/v1/connections/{sam_conn}").json()
+        assert detail["alternative_routes"][0]["action"] == "import_statement"

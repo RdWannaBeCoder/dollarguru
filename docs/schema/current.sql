@@ -2277,6 +2277,9 @@ CREATE POLICY hh_isolation ON link_session AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY ops_read ON link_session AS PERMISSIVE FOR SELECT TO dg_ops
+  USING (true);
+
 CREATE POLICY hh_isolation ON link_suggestion AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2670,6 +2673,8 @@ GRANT SELECT (as_of, base, fetched_at, quote, source) ON fx_rate TO dg_ops;
 GRANT SELECT (created_at, error_code, format, status) ON import_batch TO dg_ops;
 
 GRANT SELECT (id, name) ON institution TO dg_ops;
+
+GRANT SELECT (adapter, created_at, error_code, mode, status) ON link_session TO dg_ops;
 
 GRANT SELECT (cost_micros, created_at, input_tokens, model, output_tokens) ON llm_usage TO dg_ops;
 

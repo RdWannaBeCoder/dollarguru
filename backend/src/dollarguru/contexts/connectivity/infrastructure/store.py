@@ -143,6 +143,7 @@ _SAVE_HEALTH = text(
     "last_error_code = :code, next_sync_at = :next WHERE id = :id"
 )
 _SET_NEXT = text("UPDATE connection SET next_sync_at = :next WHERE id = :id")
+_ROUTING = text("SELECT routing FROM institution WHERE id = :id")
 _NOTICES = text(
     "SELECT id, institution_id, severity::text, title, body, starts_at, ends_at "
     "FROM institution_notice WHERE institution_id = ANY (CAST(:ids AS uuid[])) "
@@ -456,6 +457,10 @@ class SqlConnectivityStore:
 
     async def set_next_sync(self, connection_id: UUID, at: datetime | None) -> None:
         await self._s.execute(_SET_NEXT, {"id": connection_id, "next": at})
+
+    async def institution_routing(self, institution_id: UUID) -> list[str]:
+        value = (await self._s.execute(_ROUTING, {"id": institution_id})).scalar_one_or_none()
+        return [str(r) for r in value] if isinstance(value, list) else []
 
     async def notices(self, institution_ids: Sequence[UUID], at: datetime) -> list[NoticeRow]:
         if not institution_ids:

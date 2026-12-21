@@ -41,6 +41,9 @@ ALTER TABLE link_session FORCE ROW LEVEL SECURITY;
 CREATE POLICY hh_isolation ON link_session
   USING (household_id = app_household()) WITH CHECK (household_id = app_household());
 GRANT SELECT, INSERT, UPDATE, DELETE ON link_session TO dg_app;
+-- dg_ops (console Ops > Sync): outcome counts only, never tokens, institutions or accounts.
+GRANT SELECT (adapter, mode, status, error_code, created_at) ON link_session TO dg_ops;
+CREATE POLICY ops_read ON link_session FOR SELECT TO dg_ops USING (true);
 
 -- ───────────── the Plaid Item count (§3.5). Plaid's free Trial allows 10 Production Items per
 -- Plaid team, ever (removing an Item doesn't give its slot back), so the count is per deployment,

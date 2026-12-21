@@ -22,5 +22,5 @@ ALTER TABLE connection DROP COLUMN provider_meta, DROP COLUMN provider_item_ref;
 
 REVOKE ALL ON provider_quota FROM dg_app, dg_ops;
 DROP TABLE provider_quota;
-REVOKE ALL ON link_session FROM dg_app;
+REVOKE ALL ON link_session FROM dg_app, dg_ops;
 DROP TABLE link_session;

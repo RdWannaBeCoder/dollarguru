@@ -40,7 +40,7 @@ from dollarguru.entrypoints.http.wiring import (
     identity_config_from_env,
 )
 
-API_VERSION = "0.4.0"
+API_VERSION = "0.5.0"
 
 
 class Health(BaseModel):
