@@ -114,6 +114,15 @@ struct ScreenSnapshotTests {
                 ConnectionDetailView(detail: RiveraConnectivity.maplecardDetail, notice: "Trying again now.")
             },
             named: "connection-degraded")
+        assertScreens(
+            NavigationStack {
+                ConnectionDetailView(
+                    detail: RiveraConnectivity.lakeshoreDetail,
+                    accounts: RiveraConnectivity.accounts.filter {
+                        RiveraConnectivity.lakeshoreDetail.connection.accountIds.contains($0.id)
+                    })
+            },
+            named: "connection-accounts")
     }
 
     // MARK: M1.3 Connect a bank (Plaid Link's own screens are Plaid's and aren't snapshotted)
