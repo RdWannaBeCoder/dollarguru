@@ -79,13 +79,23 @@ _CREATE_CONN = text(
     "VALUES (:id, app_household(), :inst, :person, :adapter, :name, 'healthy', :consent, "
     ":item_ref, CAST(:meta AS jsonb), :cred_ref, NULL)"
 )
+# One active account-access consent per person (consent_one_active): a person's second bank
+# joins the consent their first one granted.
 _CONSENT = text(
     "INSERT INTO consent (id, household_id, person_id, kind, scope, granted_at) VALUES "
-    "(:id, app_household(), :person, 'account_access', CAST(:scope AS jsonb), :at)"
+    "(:id, app_household(), :person, 'account_access', CAST(:scope AS jsonb), :at) "
+    "ON CONFLICT (household_id, person_id, kind) WHERE revoked_at IS NULL DO NOTHING"
 )
+_ACTIVE_CONSENT = text(
+    "SELECT id FROM consent WHERE person_id IS NOT DISTINCT FROM :person "
+    "AND kind = 'account_access' AND revoked_at IS NULL"
+)
+# Revoked only when the last live connection under it goes.
 _REVOKE_CONSENT = text(
-    "UPDATE consent SET revoked_at = :at WHERE id = (SELECT consent_id FROM connection "
-    "WHERE id = :conn) AND revoked_at IS NULL"
+    "UPDATE consent co SET revoked_at = :at FROM connection c "
+    "WHERE c.id = :conn AND co.id = c.consent_id AND co.revoked_at IS NULL "
+    "AND NOT EXISTS (SELECT 1 FROM connection o WHERE o.consent_id = co.id "
+    "AND o.id <> c.id AND o.status <> 'disabled')"
 )
 _REAUTHED = text(
     "UPDATE connection SET status = 'healthy', status_since = :at, last_error_code = NULL, "
@@ -275,7 +285,8 @@ class SqlLinkStore:
         row = (await self._s.execute(_PERSON_OF_USER, {"user": user_id})).first()
         return None if row is None else row[0]
 
-    async def create_connection(self, new: NewProviderConnection) -> None:
+    async def create_connection(self, new: NewProviderConnection) -> UUID:
+        """Returns the consent the connection is filed under (new, or the person's active one)."""
         await self._s.execute(
             _CONSENT,
             {
@@ -285,6 +296,7 @@ class SqlLinkStore:
                 "at": new.at,
             },
         )
+        consent = (await self._s.execute(_ACTIVE_CONSENT, {"person": new.person_id})).scalar_one()
         await self._s.execute(
             _CREATE_CONN,
             {
@@ -293,13 +305,14 @@ class SqlLinkStore:
                 "person": new.person_id,
                 "adapter": new.adapter,
                 "name": new.display_name,
-                "consent": new.consent_id,
+                "consent": consent,
                 "item_ref": new.item_ref,
                 "meta": json.dumps(dict(new.meta), sort_keys=True),
                 # An opaque reference: the sealed token itself lives in dg_cred's table.
                 "cred_ref": f"credstore://connection/{new.connection_id}",
             },
         )
+        return UUID(str(consent))
 
     async def revoke_consent(self, connection_id: UUID, at: datetime) -> bool:
         return (

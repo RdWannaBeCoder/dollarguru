@@ -79,7 +79,7 @@ class SqlConnectivityJobs:
             f"reproject:{connection_id}",
             household_id=household_id,
             connection_id=connection_id,
-            since=since.isoformat(),
+            since=since,  # a datetime is a date: stored as ISO text
         )
 
     async def followup(self, household_id: UUID, connection_id: UUID, at: datetime) -> int | None:

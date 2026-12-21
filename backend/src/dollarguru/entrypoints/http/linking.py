@@ -49,7 +49,9 @@ type Session = Annotated[AsyncSession, Depends(household_session)]
 type Caller = Annotated[Principal, Depends(household_principal)]
 type Ws = Annotated[SqlWorkspace, Depends(workspace)]
 
-SessionStatus = Literal["pending", "ready", "exchanging", "done", "duplicate", "failed", "expired"]
+SessionStatus = Literal[
+    "pending", "ready", "exchanging", "done", "duplicate", "failed", "expired", "exited"
+]
 
 
 class _Out(BaseModel):

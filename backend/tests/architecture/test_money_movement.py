@@ -62,7 +62,10 @@ def rules_hit(source: str) -> set[str]:
         ("from plaid.auth import client", "module"),
         ("from plaid.processor.client import X", "module"),
         ("import plaid\nclient = plaid.AsyncPlaid()\nclient.transfer.create()", "plaid-client"),
-        ("from plaid import AsyncPlaid\nawait AsyncPlaid().auth.get(access_token=t)", "plaid-client"),
+        (
+            "from plaid import AsyncPlaid\nawait AsyncPlaid().auth.get(access_token=t)",
+            "plaid-client",
+        ),
         ("from plaid import AsyncPlaid\nsub = getattr(AsyncPlaid(), 'wallet')", "plaid-client"),
         ("import plaid\nc.bank_transfer.list()", "plaid-client"),
         ("import plaid\nawait c.investments.get_auth(access_token=t)", "name"),

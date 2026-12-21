@@ -28,6 +28,7 @@ from dollarguru.contexts.connectivity.domain.adapter import (
     RepairAction,
     SourceAdapter,
     TxnFact,
+    TxnRemoval,
 )
 from dollarguru.core.money import Money
 from dollarguru.engines.connection_health import ErrorCode
@@ -95,8 +96,10 @@ async def test_refetch_from_start_has_the_same_keys_and_payloads(case: AdapterCa
         first = _items(await _pages(adapter, ctx, None))
         second = _items(await _pages(case.make(), ctx, None))
         assert [_canon(i) for i in first] == [_canon(i) for i in second]
-        keys = [_key(i) for i in first]
-        assert len(keys) == len(set(keys)), "raw keys are unique per connection"
+        # A provider may send a record again with new content (Plaid's `modified` and
+        # `removed`): raw_record keeps each version, unique by key *and* payload (M1.3).
+        versions = [(_key(i), json.dumps(i.payload, sort_keys=True, default=str)) for i in first]
+        assert len(versions) == len(set(versions)), "raw versions are unique per connection"
         assert all(i.kind in RAW_KINDS for i in first)
         assert all(i.observed_at.tzinfo is not None for i in first)
 
@@ -117,7 +120,9 @@ async def test_project_is_pure_and_well_formed(case: AdapterCase) -> None:
                 account = accounts[fact.external_account_id]
                 for f in fields(fact):
                     assert not isinstance(getattr(fact, f.name), float), f.name
-                if isinstance(fact, TxnFact):
+                if isinstance(fact, TxnRemoval):
+                    assert fact.external_id
+                elif isinstance(fact, TxnFact):
                     assert fact.external_id
                     assert fact.amount.currency.code == account.currency
                     assert fact.certainty is not None

@@ -16,6 +16,7 @@ the cap: Plaid refuses, and the session ends `failed` with `item_limit` (Rahul's
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -365,7 +366,15 @@ async def finish_link(
         await tx.linking.count_item(row.adapter, linker.environment, now)
     # dg_cred: its own session, after the connection row exists. The first sync is queued only
     # once the token is stored, so it never runs without one.
-    await credentials.write(household_id, connection_id, item.access_token)
+    try:
+        await credentials.write(household_id, connection_id, item.access_token)
+    except Exception:
+        # Without its token the Item is unreachable: give it back to Plaid rather than leave
+        # it billed and orphaned (it still counts against the free plan).
+        with contextlib.suppress(ProviderLinkError):
+            await linker.remove(item.access_token)
+        await _fail(ws, household_id, session_id, "credential_store")
+        raise
     async with ws.tx(household_id) as tx:
         await tx.linking.finish(session_id, "done", ws.clock.now(), connection_id=connection_id)
         await tx.jobs.sync(household_id, connection_id, "link")

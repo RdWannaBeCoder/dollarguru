@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -73,9 +73,10 @@ PRODUCT_MISSING = frozenset(
     }
 )
 MUTATION_DURING_PAGINATION = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
-# Plaid's refusal when a Trial (or plan) Item limit is reached. Plaid does not document one
-# code for this, so any of these is reported to the user as "the free plan limit is reached".
-ITEM_LIMIT = frozenset({"ITEM_LIMIT_REACHED", "PLAN_LIMIT_REACHED", "TRIAL_LIMIT_REACHED"})
+# Plaid's refusal when the Trial plan's Item cap is reached (RATE_LIMIT_EXCEEDED, HTTP 429;
+# plaid.com/docs/errors/rate-limit-exceeded, checked 2026-12-20). It can also reach the app as
+# a Link exit error. The session ends `item_limit` and the app offers statement import.
+ITEM_LIMIT = frozenset({"TRIAL_CONNECTION_LIMIT"})
 
 
 _ERROR_GROUPS: tuple[tuple[frozenset[str], ErrorCode], ...] = (
@@ -98,9 +99,8 @@ def error_code(plaid_code: str | None, plaid_type: str | None) -> ErrorCode:
 
 
 def is_item_limit(plaid_code: str | None, plaid_type: str | None) -> bool:
-    return (plaid_code or "") in ITEM_LIMIT or (
-        plaid_type == "INVALID_REQUEST" and "LIMIT" in (plaid_code or "")
-    )
+    del plaid_type  # the code alone identifies it
+    return (plaid_code or "") in ITEM_LIMIT
 
 
 # ------------------------------------------------------------------------------ JSON helpers
@@ -259,19 +259,28 @@ def liability_items(body: Json, observed_at: datetime) -> list[RawItem]:
 
 @dataclass(frozen=True, slots=True)
 class Cursor:
-    """`connection.cursor` for a Plaid connection: one position per product."""
+    """`connection.cursor` for a Plaid connection: where the run is, so a crash after page N
+    resumes at N+1 (NFR-034), and what earlier runs already stored."""
 
     txn: str | None = None  # Plaid's /transactions/sync cursor
+    stage: str | None = None  # None: a new run starts here; else STAGES (mid-run)
     inv_from: date | None = None  # investment transactions fetched up to this day
+    inv_off: int = 0  # mid-run: investment transactions already read in this run
+    inv_on: date | None = None  # investments last fetched on this day (once a day)
     liab_on: date | None = None  # liabilities last fetched on this day (once a day)
+    bal: Mapping[str, str] = field(default_factory=dict)  # account -> last balance as_of stored
     skip: tuple[str, ...] = ()  # optional products this Item does not have
 
     def dump(self) -> str:
         return json.dumps(
             {
                 "txn": self.txn,
+                "stage": self.stage,
                 "inv_from": self.inv_from.isoformat() if self.inv_from else None,
+                "inv_off": self.inv_off,
+                "inv_on": self.inv_on.isoformat() if self.inv_on else None,
                 "liab_on": self.liab_on.isoformat() if self.liab_on else None,
+                "bal": dict(sorted(self.bal.items())),
                 "skip": sorted(self.skip),
             },
             sort_keys=True,
@@ -282,12 +291,34 @@ class Cursor:
         if not text:
             return cls()
         data = json.loads(text)
+        stage = data.get("stage")
         return cls(
             txn=data.get("txn"),
+            stage=stage if stage in STAGES else None,
             inv_from=_day(data.get("inv_from")),
+            inv_off=int(data.get("inv_off") or 0),
+            inv_on=_day(data.get("inv_on")),
             liab_on=_day(data.get("liab_on")),
+            bal={str(k): str(v) for k, v in (data.get("bal") or {}).items()},
             skip=tuple(sorted(data.get("skip") or ())),
         )
+
+    def new_balances(self, items: Sequence[RawItem]) -> tuple[list[RawItem], Cursor]:
+        """Drop balance snapshots already stored (same account and as_of): Plaid repeats its
+        cached balances on every call, and a repeat carries nothing new."""
+        kept: list[RawItem] = []
+        bal = dict(self.bal)
+        for item in items:
+            if item.kind == "balance":
+                account, as_of = str(item.payload["account_id"]), str(item.payload["as_of"])
+                if bal.get(account) == as_of:
+                    continue
+                bal[account] = as_of
+            kept.append(item)
+        return kept, replace(self, bal=bal)
+
+
+STAGES = frozenset({"inv", "inv_txn", "liab", "end"})
 
 
 # ------------------------------------------------------------------------------ project (pure)
