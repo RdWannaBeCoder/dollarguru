@@ -48,3 +48,10 @@ filter:
     - extractImportWithClaude
     - deleteDocument
     - addManualBalance
+    # M1.3: Plaid Link (link sessions), the Item budget and alternative routes.
+    - listProviders
+    - createLinkSession
+    - getLinkSession
+    - completeLinkSession
+    - exitLinkSession
+    - listAlternativeRoutes

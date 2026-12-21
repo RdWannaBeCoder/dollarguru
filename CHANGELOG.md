@@ -4,6 +4,12 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.3 Plaid adapter, PR B: iOS (`docs/specs/M1.3.md` §7)
+- **Connect a bank** (Money › ⋯, Settings › Connections › +, and a connection's other routes): a sheet that says what happens (Plaid's own screens, read-only, up to 2 years of history) and how many free connections are left, with a stronger warning from 8 and statement import offered at the cap. Then Plaid Link (LinkKit 6.5.10, pinned; only the app target links it), "Connecting…", and the result: connected, already connected (open that connection), closed, or Plaid's error in plain words with "Import a statement instead".
+- **Sign in to your bank again** on a connection that needs it opens Link in update mode: same connection, accounts and history.
+- **Connection detail**: other ways to bring the bank in (FR-323) and **Disconnect**, whose confirmation says the free Plaid connection isn't given back.
+- The app sends Plaid only what Link returns: the public token, institution id and name, and per account its id, name and last digits.
+
 ### Added — M1.3 Plaid adapter, PR A: backend and console (`docs/specs/M1.3.md`)
 - **Plaid**, through the official `plaid-python` 49 SDK behind a gateway that calls read-only endpoints only: transactions (`/transactions/sync` with cursor restarts), balances, investments (holdings and activity, two years on the first run) and liabilities, all stored as raw records. Amounts are parsed from Plaid's raw JSON as Decimal; the SDK's float models are never read. Canadian accounts map to our kinds and registered plans (TFSA, RRSP, FHSA, RESP, ...).
 - **Linking** through link sessions: `POST /v1/link-sessions` (new bank or Repair in update mode), the app polls for the link token, `POST .../complete` hands Link's public token over sealed to the worker's key (the API can't open it), the worker exchanges it, stores the access token encrypted and runs the first sync, with follow-up syncs at 5 min, 30 min and 2 h while Plaid gathers history. **Only the worker holds Plaid's secret.**

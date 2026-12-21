@@ -12,6 +12,12 @@ configFiles:
 packages:
   DGKit:
     path: Packages/DGKit
+  # Plaid Link (spec M1.3 §7). Exact version: the tag's manifest pins the binary's sha256
+  # (3b78176801f34ba652f44ef89975d3bd09ed291d971ee6434a06e75c5864738b for 6.5.10). Only the app
+  # target links it; DGKit talks to it through the LinkLauncher protocol.
+  LinkKit:
+    url: https://github.com/plaid/plaid-link-ios-spm
+    exactVersion: 6.5.10
 targets:
   DollarGuru:
     type: application
@@ -26,6 +32,8 @@ targets:
         product: DGAPI
       - package: DGKit
         product: DGStore
+      - package: LinkKit
+        product: LinkKit
     # XcodeGen writes this file on every `xcodegen generate`; keep the source of truth here.
     entitlements:
       path: DollarGuru/DollarGuru.entitlements

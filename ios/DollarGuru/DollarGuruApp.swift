@@ -42,7 +42,8 @@ struct DollarGuruApp: App {
                 connectivity: LiveConnectivityAPI(client: session.client),
                 imports: LiveImportAPI(
                     client: session.client,
-                    uploader: StatementUploader(environment: environment, tokens: session)))
+                    uploader: StatementUploader(environment: environment, tokens: session)),
+                linking: LiveLinkingAPI(client: session.client), launcher: PlaidLinkLauncher())
         } catch {
             failure = "Could not open the local cache."
         }

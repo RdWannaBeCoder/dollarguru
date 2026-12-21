@@ -154,8 +154,13 @@ struct ConnectionStatusLabel: View {
 struct ConnectionDetailView: View {
     let detail: ConnectionDetail
     var notice: String?
+    /// FR-323 (M1.3): other ways to bring this bank in.
+    var alternatives: [AlternativeRoute] = []
     var onSyncNow: () -> Void = {}
     var onRepair: () -> Void = {}
+    var onRoute: (AlternativeRoute) -> Void = { _ in }
+    /// Shown when set and the connection isn't already off.
+    var onDisconnect: (() -> Void)?
 
     var body: some View {
         List {
@@ -193,6 +198,7 @@ struct ConnectionDetailView: View {
                     Button("Sync now", action: onSyncNow)
                 }
             }
+            AlternativeRoutesSection(routes: alternatives, onRoute: onRoute)
             if !detail.notices.isEmpty {
                 Section("From the institution") {
                     ForEach(detail.notices) { n in
@@ -216,6 +222,7 @@ struct ConnectionDetailView: View {
                     }
                 }
             }
+            DisconnectSection(status: detail.connection.status, onDisconnect: onDisconnect)
         }
         .scrollContentBackground(.hidden)
         .background(DGColor.bg)
@@ -240,6 +247,20 @@ struct ConnectionDetailView: View {
         case "skipped": String(localized: "Skipped")
         case nil: String(localized: "Running")
         default: run.outcome ?? ""
+        }
+    }
+}
+
+/// Disconnect stops syncing; history stays. The screen asks for confirmation first.
+struct DisconnectSection: View {
+    let status: ConnectionStatus
+    let onDisconnect: (() -> Void)?
+
+    var body: some View {
+        if let onDisconnect, status != .disabled {
+            Section {
+                Button("Disconnect", role: .destructive, action: onDisconnect)
+            }
         }
     }
 }

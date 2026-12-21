@@ -48,6 +48,9 @@ struct MainTabView: View {
         .sheet(isPresented: $model.showsImport) {
             ImportSheet(model: model, account: model.importAccount)
         }
+        .sheet(isPresented: $model.showsConnect) {
+            ConnectBankSheet(model: model)
+        }
     }
 }
 
