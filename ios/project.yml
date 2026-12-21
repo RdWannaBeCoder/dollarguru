@@ -45,6 +45,9 @@ targets:
       base:
         # Explicit: a build on the reference Mac (2026-12-20) produced an unnamed `.app` without it.
         PRODUCT_NAME: $(TARGET_NAME)
+        # Explicit for the same reason: XcodeGen's preset normally adds it, and without it the app
+        # can't find LinkKit.framework (our first dynamic framework, M1.3) and dies at launch.
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
         TARGETED_DEVICE_FAMILY: "1"
         # iPhone only: no "Designed for iPhone" builds on Mac or Vision Pro (not designed or tested there).
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
