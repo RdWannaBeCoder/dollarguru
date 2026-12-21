@@ -81,7 +81,7 @@ public enum DGClient {
     ) -> Client {
         Client(
             serverURL: environment.baseURL,
-            configuration: Configuration(dateTranscoder: .iso8601WithFractionalSeconds),
+            configuration: Configuration(dateTranscoder: LenientDateTranscoder()),
             transport: URLSessionTransport(configuration: .init(session: session)),
             middlewares: [AuthMiddleware(tokens: tokens)]
         )
