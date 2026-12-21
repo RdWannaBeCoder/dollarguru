@@ -463,7 +463,10 @@ def test_a_joint_account_seen_twice_is_a_secondary_route_until_promoted(env: Env
     # Sam's broken Plaid connection offers the statement route first.
     with _client(env, hh) as c:
         detail = c.get(f"/v1/connections/{sam_conn}").json()
-        assert detail["alternative_routes"][0]["action"] == "import_statement"
+        # Not a field of the detail: older apps decode it with additionalProperties false.
+        assert "alternative_routes" not in detail
+        routes = c.get(f"/v1/connections/{sam_conn}/alternatives").json()
+        assert routes["routes"][0]["action"] == "import_statement"
 
 
 def test_cli_budget_commands(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:

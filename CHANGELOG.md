@@ -4,6 +4,23 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.3 Plaid adapter, PR A: backend and console (`docs/specs/M1.3.md`)
+- **Plaid**, through the official `plaid-python` 49 SDK behind a gateway that calls read-only endpoints only: transactions (`/transactions/sync` with cursor restarts), balances, investments (holdings and activity, two years on the first run) and liabilities, all stored as raw records. Amounts are parsed from Plaid's raw JSON as Decimal; the SDK's float models are never read. Canadian accounts map to our kinds and registered plans (TFSA, RRSP, FHSA, RESP, ...).
+- **Linking** through link sessions: `POST /v1/link-sessions` (new bank or Repair in update mode), the app polls for the link token, `POST .../complete` hands Link's public token over sealed to the worker's key (the API can't open it), the worker exchanges it, stores the access token encrypted and runs the first sync, with follow-up syncs at 5 min, 30 min and 2 h while Plaid gathers history. **Only the worker holds Plaid's secret.**
+- **Item budget** (Plaid's free Trial: 10 Production Items, ever): counted per successful exchange, shown before Link with a warning from 8; at the cap Plaid refuses (`TRIAL_CONNECTION_LIMIT`) and the session ends `item_limit`. A second link of the same bank for the same person never exchanges (it points to Repair). `GET /v1/providers` says whether linking works and how many Items are used.
+- **Sync now** asks Plaid to refresh (`/transactions/refresh`) and queues follow-ups at +2 and +10 minutes (no webhooks: the server has no public address). Transactions Plaid withdraws are voided (`provider_removed`), never deleted.
+- **Joint accounts**: when two people link the same account, the second route is stored but not projected, and takes over after 72 hours without a successful sync on the first.
+- **Disconnect** removes the Item at Plaid before forgetting the token (retried until Plaid confirms).
+- **Alternative routes** for a connection (FR-323), `GET /v1/connections/{id}/alternatives`: statement import first while a connection needs attention. A separate endpoint, so installed apps that decode the connection detail strictly keep working.
+- Daily `connectivity:purge_files` (04:10): blobs no document points at and uploads that will never be parsed, older than a day (carried over from M1.2). The stack test now imports a CSV through the real worker container.
+- API 0.5.0: link sessions, `/v1/providers`, `listAlternativeRoutes`. No existing response gains a field.
+- Migration `0010_plaid`: `link_session`, `provider_quota`, Plaid Item reference and metadata on `connection`, primary/secondary link roles, `liability` raw records, `link`/`followup` sync triggers, `provider_removed` voids, `purge` ops runs.
+- Console: Plaid panel on **Ops › Sync** (Items used, worker readiness, link outcomes); Plaid products an Item lacks on **Connections**. CLI `plaid status|set-cap|set-count|institutions|smoke`. Runbook `docs/runbooks/plaid.md`.
+- INV-10 rules for the Fern-generated SDK: money-movement packages and client attributes (`transfer`, `auth`, `processor`, ...) are refused; only `connectivity/infrastructure/plaid/` may import `plaid`.
+
+### Fixed
+- Console **Ops › Sync** page title (its title block swallowed two sections).
+
 ### Added — M1.2 File import, PR A: backend and console (`docs/specs/M1.2.md`)
 - Statement import: upload (API, console) → preview → commit, for CSV (RBC, Scotiabank bank and card, Tangerine profiles, or a column mapping you save), OFX/QFX, QIF and PDF (RBC chequing, Tangerine chequing and Tangerine Mastercard templates; RBC credit card provisional). The same file twice adds nothing; an overlapping export adds only new rows; identical rows on one day stay separate. Statement checks (opening + rows = closing, running balances) flag rows before commit. Undo voids what only that import brought in.
 - RBC chequing PDF and Scotiabank CSV parsers rebuilt from `tools/import_sniff.py` layouts of real files (no data in the repo). `tools/import_sniff.py` prints a file's layout with digits and letters masked.

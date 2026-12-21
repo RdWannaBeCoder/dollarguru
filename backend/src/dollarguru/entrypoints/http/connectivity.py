@@ -305,8 +305,13 @@ class ConnectionDetailOut(_Out):
     runs: list[RunOut]
     notices: list[NoticeOut]
     link_suggestions: list[SuggestionOut]
-    alternative_routes: list[AlternativeRouteOut] = Field(
-        default_factory=list[AlternativeRouteOut],
+
+
+class AlternativeRoutesOut(_Out):
+    """Its own resource, not a field of ConnectionDetailOut: installed apps decode that strictly."""
+
+    connection_id: UUID
+    routes: list[AlternativeRouteOut] = Field(
         description="Other ways to bring this bank in today; a statement first while broken",
     )
 
@@ -555,6 +560,34 @@ async def list_connections(session: Session, principal: Caller, ws: Ws) -> Healt
     return _center_out(await health.health_center(bound, bound.household_id))
 
 
+@router.get(
+    "/connections/{connection_id}/alternatives",
+    operation_id="listAlternativeRoutes",
+    responses=ERRORS,
+)
+async def list_alternative_routes(
+    connection_id: UUID, session: Session, principal: Caller, ws: Ws
+) -> AlternativeRoutesOut:
+    """Other routes for this connection's bank (FR-323), from the institution's routing."""
+    _require(principal, Permission.HOUSEHOLD_READ)
+    bound = _bound(ws, session, principal)
+    try:
+        d = await health.connection_detail(bound, bound.household_id, connection_id)
+    except health.ConnectivityError as exc:
+        raise _problem(exc) from None
+    return AlternativeRoutesOut(
+        connection_id=connection_id,
+        routes=[
+            AlternativeRouteOut(
+                adapter=a.adapter,
+                action=a.action,  # type: ignore[arg-type] - the two actions above
+                label=a.label,
+            )
+            for a in d.alternatives
+        ],
+    )
+
+
 @router.get("/connections/{connection_id}", operation_id="getConnection", responses=ERRORS)
 async def get_connection(
     connection_id: UUID, session: Session, principal: Caller, ws: Ws
@@ -567,14 +600,6 @@ async def get_connection(
     except health.ConnectivityError as exc:
         raise _problem(exc) from None
     return ConnectionDetailOut(
-        alternative_routes=[
-            AlternativeRouteOut(
-                adapter=a.adapter,
-                action=a.action,  # type: ignore[arg-type] - the two actions above
-                label=a.label,
-            )
-            for a in d.alternatives
-        ],
         connection=ConnectionOut.of(d.view),
         runs=[RunOut.of(r) for r in d.runs],
         notices=[
