@@ -52,14 +52,16 @@ final class PlaidLinkLauncher: LinkLauncher {
     /// it verbatim. The server matches it to plain words; the message itself isn't sent.
     nonisolated static func code(_ error: ExitError?) -> String? {
         guard let error else { return nil }
-        if let json = error.errorJSON, let data = json.data(using: .utf8),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let code = object["error_code"] as? String
-        {
-            return code
-        }
+        if let code = jsonCode(error.errorJSON) { return code }
         if case .unknown(_, let code) = error.errorCode { return code }
         return "LINK_ERROR"
+    }
+
+    nonisolated static func jsonCode(_ json: String?) -> String? {
+        guard let data = json?.data(using: .utf8),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return object["error_code"] as? String
     }
 
     /// The screen on top (the Connect sheet), which Link presents over.
