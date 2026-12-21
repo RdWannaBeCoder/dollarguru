@@ -120,6 +120,12 @@ class Rig:
         assert found is not None
         return found
 
+    async def batch_in(self, household: uuid.UUID, batch_id: uuid.UUID) -> BatchRow:
+        async with self.api.tx(household) as tx:
+            found = await tx.imports.batch(batch_id)
+        assert found is not None
+        return found
+
     async def import_new(self, data: bytes) -> BatchRow:
         """Upload, parse, map every account to a new ledger account, commit and sync."""
         b = await self.upload(data)
@@ -662,3 +668,32 @@ async def test_purge_deletes_only_orphaned_old_files(rig: Rig, tmp_path: Path) -
     # Nothing left to do: a second run deletes nothing.
     again = await imports.purge_orphans(rig.worker, hh)
     assert (again.blobs, again.intakes) == (0, 0)
+
+
+@pytest.mark.anyio
+async def test_stack_e2e_import_script(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """infra/tests/e2e_import.py (the stack test's import step) against a real database; the
+    worker steps the stack's worker container would take run here in between."""
+    import importlib.util  # noqa: PLC0415
+
+    path = Path(__file__).parents[3] / "infra" / "tests" / "e2e_import.py"
+    spec = importlib.util.spec_from_file_location("e2e_import", path)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setenv("DG_DATABASE_URL", rig.env.urls.app)
+    monkeypatch.setenv("DG_BLOBS_DIR", str(tmp_path))
+    hh = rig.env.hh.b
+    batch = uuid.UUID(await script.main("upload", hh, None))
+    assert await script.main("status", hh, batch) == "parsing"
+    assert await imports.parse_batch(rig.worker, rig.tools, hh, batch) == "parsed"
+    assert await script.main("status", hh, batch) in {"needs_input", "ready"}
+    assert await script.main("commit", hh, batch) == "committed"
+    b = await rig.batch_in(hh, batch)
+    assert b.connection_id is not None
+    out = await sync.run_sync(rig.worker, CREDS, hh, b.connection_id, "import")
+    assert out.outcome == "success", out
+    assert await script.main("count", hh, batch) == "3"

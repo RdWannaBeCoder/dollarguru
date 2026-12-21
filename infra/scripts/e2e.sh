@@ -41,6 +41,25 @@ prod exec -T worker python -m dollarguru.entrypoints.worker health
 [[ -z "$(docker ps --filter label=com.docker.compose.project=dollarguru-prod --format '{{.Ports}}' | grep -- '->' || true)" ]] \
   || { echo "a prod container publishes a host port" >&2; exit 1; }
 
+step "statement import through the real worker (M1.3 §3.10)"
+# Household A of the seeded Rivera data; the api container seals the upload (it has no key), the
+# worker container parses it and syncs the commit from the queue.
+HH="$(docker run --rm --network none -v "$DG_REPO/seed:/repo/seed:ro" --entrypoint python "$DG_IMAGE" -c \
+  'import uuid,yaml; d=yaml.safe_load(open("/repo/seed/rivera_household.yaml")); print(uuid.uuid5(uuid.UUID(d["meta"]["id_namespace"]), "household:"+d["household"]["key"]))')"
+e2e_import() { prod exec -T api python - "$@" <"$INFRA/tests/e2e_import.py"; }
+wait_for() {  # wait_for <expected> <cmd...>: poll up to 60 s
+  local want="$1" got=""; shift
+  for _ in $(seq 60); do got="$("$@")"; [[ "$got" == "$want" ]] && return 0; sleep 1; done
+  echo "waited for $want, last saw $got" >&2; return 1
+}
+BATCH="$(e2e_import upload "$HH")"
+for _ in $(seq 60); do
+  st="$(e2e_import status "$HH" "$BATCH")"; [[ "$st" == parsing ]] || break; sleep 1
+done
+[[ "$st" == needs_input || "$st" == ready ]] || { echo "import ended $st" >&2; exit 1; }
+[[ "$(e2e_import commit "$HH" "$BATCH")" == committed ]]
+wait_for 3 e2e_import count "$HH" "$BATCH"
+
 step "backup + drill"
 "$S/backup.sh" --tag manual
 "$S/backup.sh" --if-due      # already done today: must be a no-op
