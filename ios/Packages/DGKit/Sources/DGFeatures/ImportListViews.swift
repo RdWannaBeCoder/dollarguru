@@ -11,9 +11,19 @@ struct ImportsListView: View {
     var message: String?
     var onUndo: (ImportBatch) -> Void = { _ in }
     var onContinue: (ImportBatch) -> Void = { _ in }
+    /// Opens the import sheet, so a statement can be added from here as well as from Money › ⋯.
+    var onImport: () -> Void = {}
 
     var body: some View {
         List {
+            Section {
+                Button(action: onImport) {
+                    Label("Import a statement", systemImage: "square.and.arrow.down")
+                }
+                .disabled(isBusy)
+            } footer: {
+                Text("CSV, OFX, QFX, QIF or PDF from your bank. You'll see what it contains before anything is added.")
+            }
             if let message {
                 Section { Text(message).font(.footnote).foregroundStyle(DGColor.negative) }
             }
