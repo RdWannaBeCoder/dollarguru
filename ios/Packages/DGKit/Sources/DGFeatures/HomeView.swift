@@ -98,11 +98,19 @@ struct StaleBanner: View {
 
     private var detail: String {
         let amount = health.balanceAtRisk.formatted()
-        return health.needsAttention == 1
-            ? String(localized: "\(amount) on 1 connection. Open Settings > Connections to fix it.")
-            : String(
+        switch health.needsAttention {
+        case 0:
+            // Every connection is healthy, so the risk is balances that are simply old, such as an
+            // imported statement past its cycle (FR-322 freshness windows).
+            return String(
+                localized: "\(amount) hasn't been updated recently. Sync or import a newer statement to refresh it.")
+        case 1:
+            return String(localized: "\(amount) on 1 connection. Open Settings > Connections to fix it.")
+        default:
+            return String(
                 localized: """
                     \(amount) on \(health.needsAttention) connections. Open Settings > Connections to fix them.
                     """)
+        }
     }
 }
