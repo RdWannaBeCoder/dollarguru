@@ -1,5 +1,5 @@
 {
-  "originHash" : "e156417e6608a77c92e6969bf4f6f9c41f487324cd636cc0df4caab0d1ff2800",
+  "originHash" : "e2a2f6812793637625305ac369711f62ea1c6a018fe6d1de95cb61d632b98135",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "5b72eb9a6b23b1fec439d9a0bf38f115400421f9",
         "version" : "6.4.0"
+      }
+    },
+    {
+      "identity" : "plaid-link-ios-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/plaid/plaid-link-ios-spm",
+      "state" : {
+        "revision" : "6c5340dc4fa4ab5dd1e14468fc63ae6531eaecc4",
+        "version" : "6.5.10"
       }
     },
     {
