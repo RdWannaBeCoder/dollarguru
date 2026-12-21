@@ -25,6 +25,7 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - INV-10 rules for the Fern-generated SDK: money-movement packages and client attributes (`transfer`, `auth`, `processor`, ...) are refused; only `connectivity/infrastructure/plaid/` may import `plaid`.
 
 ### Fixed
+- iOS **Settings › Statement imports** now has an **Import a statement** button. Before, it only listed past imports, and the upload lived in Money › ⋯ alone, so the screen looked like it had no way to add a CSV.
 - Console **Ops › Sync** page title (its title block swallowed two sections).
 
 ### Added — M1.2 File import, PR A: backend and console (`docs/specs/M1.2.md`)

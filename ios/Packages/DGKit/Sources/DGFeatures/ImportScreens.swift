@@ -113,7 +113,8 @@ struct ImportsScreen: View {
             onContinue: { batch in
                 model.showImport()
                 Task { await model.imports.resume(batch.id) }
-            }
+            },
+            onImport: { model.showImport() }
         )
         .refreshable { await model.imports.loadImports() }
         .task {
