@@ -289,3 +289,14 @@ def test_tailnet_needs_an_auth_key_or_a_past_login(
     else:
         assert result.returncode == 1
         assert "make secrets-set NAME=ts_authkey" in result.stderr
+
+
+def test_only_the_worker_holds_provider_secrets() -> None:
+    """M1.3 Q3: Plaid's secret (and Claude's key) never reach the API or any other service."""
+    provider = {"plaid_client_id", "plaid_secret", "anthropic_api_key"}
+    for name, entry in MANIFEST.items():
+        names = set(entry.get("secrets", []) + entry.get("optional", []))
+        if name == "worker":
+            assert provider <= names
+        else:
+            assert not provider & names, name

@@ -464,3 +464,18 @@ def test_a_joint_account_seen_twice_is_a_secondary_route_until_promoted(env: Env
     with _client(env, hh) as c:
         detail = c.get(f"/v1/connections/{sam_conn}").json()
         assert detail["alternative_routes"][0]["action"] == "import_statement"
+
+
+def test_cli_budget_commands(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dollarguru.entrypoints import plaid_cli  # noqa: PLC0415
+
+    monkeypatch.setenv("DG_DATABASE_URL_OWNER", env.urls.owner)
+    rows = asyncio.run(plaid_cli._budget("set-cap", "production", 25))
+    prod = next(r for r in rows if r["environment"] == "production")
+    assert prod["item_cap"] == 25
+    rows = asyncio.run(plaid_cli._budget("set-count", "production", 3))
+    assert next(r for r in rows if r["environment"] == "production")["items_created"] == 3
+    asyncio.run(plaid_cli._budget("set-cap", "production", 10))
+    asyncio.run(plaid_cli._budget("set-count", "production", 0))
+    with pytest.raises(SystemExit):
+        asyncio.run(plaid_cli._budget("set-count", "production", -1))

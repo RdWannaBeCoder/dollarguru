@@ -211,11 +211,6 @@ def plaid_env(env: Mapping[str, str] | None = None) -> PlaidEnv:
     return chosen
 
 
-def plaid_configured() -> bool:
-    store = secret_store_from_env()
-    return store is not None and store.has("plaid_client_id") and store.has("plaid_secret")
-
-
 def plaid_gateway(env: Mapping[str, str] | None = None) -> PlaidGateway | None:
     """Worker only: the gateway holds Plaid's secret (M1.3 Q3). None when not configured."""
     store = secret_store_from_env()

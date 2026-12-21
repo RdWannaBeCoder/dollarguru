@@ -6,6 +6,7 @@ python -m dollarguru.entrypoints.cli operator list
 python -m dollarguru.entrypoints.cli dev-sync
 python -m dollarguru.entrypoints.cli reproject --household <uuid> [--connection <uuid>]
                                            [--adapter <kind>]
+python -m dollarguru.entrypoints.cli plaid status|set-cap|set-count|institutions|smoke
 
 `operator` (M0.8) runs as the owner role (DG_DATABASE_URL_OWNER): it is the only way to make
 someone a console operator, so no web route can (docs/specs/M0.8.md §3.2).
@@ -22,6 +23,8 @@ balances and data quality. It refuses unless DG_ENV=dev, and needs DG_KEK_V1_FIL
 household (optionally only those of one adapter), after an adapter's parser fix bumps its
 `version`. The worker rebuilds the ledger rows from the raw records with the same transaction ids,
 so annotations survive (docs/runbooks/connections.md).
+
+`plaid` (M1.3): see entrypoints/plaid_cli.py and docs/runbooks/plaid.md.
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ from dollarguru.contexts.identity.infrastructure import operators
 from dollarguru.core.clock import SystemClock
 from dollarguru.db.engine import make_engine, make_session_factory
 from dollarguru.db.settings import DatabaseSettings
+from dollarguru.entrypoints import plaid_cli
 from dollarguru.entrypoints.connectivity import SqlWorkspace, load_kek, rivera_data
 from dollarguru.entrypoints.http.wiring import (
     IdentitySetup,
@@ -224,7 +228,11 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--household", type=UUID, required=True)
     rp.add_argument("--connection", type=UUID, help="only this connection")
     rp.add_argument("--adapter", help="only connections of this adapter kind (e.g. plaid)")
+    plaid_cli.add_parser(sub)
     args = parser.parse_args(argv)
+    if args.command == "plaid":
+        sys.stdout.write(asyncio.run(plaid_cli.run(args)) + "\n")
+        return 0
     if args.command == "reproject":
         lines = asyncio.run(_reproject(args.household, args.connection, args.adapter))
         sys.stdout.write("\n".join(lines or ["no connections matched"]) + "\n")
