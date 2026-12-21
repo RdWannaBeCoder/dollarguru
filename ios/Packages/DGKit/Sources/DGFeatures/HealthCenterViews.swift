@@ -149,11 +149,14 @@ struct ConnectionStatusLabel: View {
     }
 }
 
-/// Connection detail: the status in plain words, what fixes it, recent syncs and any notice from
-/// the institution.
+/// Connection detail: the status in plain words, what fixes it, the accounts it feeds, recent syncs
+/// and any notice from the institution.
 struct ConnectionDetailView: View {
     let detail: ConnectionDetail
     var notice: String?
+    /// The accounts this connection feeds, each opening its detail (and so its transactions).
+    var accounts: [AccountSummary] = []
+    var accountDestination: (AccountSummary) -> AnyView = { _ in AnyView(EmptyView()) }
     /// FR-323 (M1.3): other ways to bring this bank in.
     var alternatives: [AlternativeRoute] = []
     var onSyncNow: () -> Void = {}
@@ -196,6 +199,17 @@ struct ConnectionDetailView: View {
                 }
                 if detail.connection.status != .disabled {
                     Button("Sync now", action: onSyncNow)
+                }
+            }
+            if !accounts.isEmpty {
+                Section("Accounts") {
+                    ForEach(accounts) { account in
+                        NavigationLink {
+                            accountDestination(account)
+                        } label: {
+                            AccountRow(account: account)
+                        }
+                    }
                 }
             }
             AlternativeRoutesSection(routes: alternatives, onRoute: onRoute)

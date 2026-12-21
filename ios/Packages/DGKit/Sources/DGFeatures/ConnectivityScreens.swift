@@ -122,7 +122,12 @@ struct ConnectionDetailScreen: View {
         Group {
             if let detail {
                 ConnectionDetailView(
-                    detail: detail, notice: connectivity.notice, alternatives: alternatives,
+                    detail: detail, notice: connectivity.notice,
+                    accounts: connectivity.accounts.filter { detail.connection.accountIds.contains($0.id) },
+                    accountDestination: { account in
+                        AnyView(AccountDetailScreen(model: model, accountId: account.id))
+                    },
+                    alternatives: alternatives,
                     onSyncNow: { Task { await act { await connectivity.syncNow(connectionId) } } },
                     onRepair: { Task { await act { await repair() } } },
                     onRoute: { route in follow(route) },
