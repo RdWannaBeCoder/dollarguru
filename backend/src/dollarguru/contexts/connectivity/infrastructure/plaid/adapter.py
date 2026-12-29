@@ -6,6 +6,10 @@ investments (holdings and investment transactions) and liabilities, each at most
 after it, including the stage the run had reached, so a crash after page N resumes at N+1
 (NFR-034); the run's last page returns the stage to the start.
 
+Transactions come first in every run, also in one that resumes a later stage. Investments and
+liabilities are optional: when Plaid can't serve them the run goes on, leaves a note, and asks
+again next time (M1.3 §16). Only an error that needs the person (sign in again) stops the run.
+
 Plaid's rule for `/transactions/sync`: if a page fails mid-loop with
 TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION, restart from the cursor the loop started with.
 Pages already yielded stay committed; the restart re-sends their records, which are upserts
@@ -51,6 +55,12 @@ FIRST_INVESTMENT_HISTORY = timedelta(days=730)  # Plaid returns at most 24 month
 INVESTMENT_OVERLAP = timedelta(days=30)  # re-read recent activity: late postings and fixes
 
 
+# Errors only the person can clear: these stop the run whichever call reports them.
+_NEEDS_PERSON = frozenset(
+    {ErrorCode.AUTH_REQUIRED, ErrorCode.MFA_REQUIRED, ErrorCode.CONSENT_REVOKED}
+)
+
+
 def adapter_error(exc: PlaidApiError | PlaidTransportError) -> AdapterError:
     if isinstance(exc, PlaidTransportError):
         return AdapterError(ErrorCode.PROVIDER_ERROR, f"transport {exc}")
@@ -85,16 +95,21 @@ class PlaidAdapter:
         today = ctx.as_of.date()
         try:
             products = await self._products(token)
-            if state.stage is None:
-                if ctx.trigger == "manual":
-                    await self._refresh(token)
-                async for page in self._transactions(ctx, token, state):
-                    state = wire.Cursor.load(page.cursor)
-                    yield page
+            # An earlier run may have stopped in a later stage. Transactions are still read first,
+            # or a product that keeps failing would keep them from ever arriving.
+            resume = state.stage
+            if ctx.trigger == "manual":
+                await self._refresh(token)
+            async for page in self._transactions(ctx, token, state):
+                state = wire.Cursor.load(page.cursor)
+                yield page
+            if resume is not None:
+                state = replace(state, stage=resume)
             if state.stage == "inv" and not self._wants_investments(ctx, products, state):
                 state = replace(state, stage="liab")
             if state.stage in {"inv", "inv_txn"}:
-                async for page in self._investments(ctx, token, state):
+                investments = self._investments(ctx, token, state)
+                async for page in self._optional("investments", investments, state, "liab"):
                     state = wire.Cursor.load(page.cursor)
                     yield page
             if state.stage == "liab" and (
@@ -102,13 +117,32 @@ class PlaidAdapter:
                 and "liabilities" not in state.skip
                 and state.liab_on != today
             ):
-                async for page in self._liabilities(ctx, token, state, today):
+                liabilities = self._liabilities(ctx, token, state, today)
+                async for page in self._optional("liabilities", liabilities, state, "end"):
                     state = wire.Cursor.load(page.cursor)
                     yield page
             if state.stage is not None:  # close the run: the next one starts from the top
                 yield FetchPage([], [], replace(state, stage=None, inv_off=0).dump())
         except (PlaidApiError, PlaidTransportError) as exc:
             raise adapter_error(exc) from None
+
+    @staticmethod
+    async def _optional(
+        product: str, pages: AsyncIterator[FetchPage], state: wire.Cursor, after: str
+    ) -> AsyncIterator[FetchPage]:
+        """`pages`, but a failure at Plaid moves on to the stage `after` instead of ending the
+        run. The once-a-day marks stay unset, so the next run asks for the product again."""
+        try:
+            async for page in pages:
+                state = wire.Cursor.load(page.cursor)
+                yield page
+        except (PlaidApiError, PlaidTransportError) as exc:
+            error = adapter_error(exc)
+            if error.code in _NEEDS_PERSON:
+                raise
+            log.warning("plaid %s not read: %s", product, error.detail)
+            cursor = replace(state, stage=after, inv_off=0).dump()
+            yield FetchPage([], [], cursor, note=f"{product}: {error.detail}")
 
     @staticmethod
     def _wants_investments(ctx: FetchContext, products: frozenset[str], state: wire.Cursor) -> bool:
@@ -139,11 +173,11 @@ class PlaidAdapter:
         """
         try:
             await self._gateway.refresh_transactions(token)
-        except PlaidApiError as exc:
-            code = wire.error_code(exc.error_code, exc.error_type)
-            if code in {ErrorCode.AUTH_REQUIRED, ErrorCode.MFA_REQUIRED, ErrorCode.CONSENT_REVOKED}:
+        except (PlaidApiError, PlaidTransportError) as exc:
+            error = adapter_error(exc)
+            if error.code in _NEEDS_PERSON:
                 raise
-            log.info("plaid refresh not done: %s", exc.error_code)
+            log.info("plaid refresh not done: %s", error.detail)
 
     async def _transactions(
         self, ctx: FetchContext, token: SecretValue, state: wire.Cursor
@@ -159,7 +193,10 @@ class PlaidAdapter:
                     cursor = str(body.get("next_cursor") or "") or cursor
                     done = not body.get("has_more")
                     state = replace(state, txn=cursor, stage="inv" if done else None)
-                    yield FetchPage(items, accounts, state.dump())
+                    # Plaid answers 200 with nothing while it is still collecting a new Item.
+                    waiting = body.get("transactions_update_status") == "NOT_READY"
+                    note = "transactions: NOT_READY" if waiting else None
+                    yield FetchPage(items, accounts, state.dump(), note=note)
                     if done:
                         return
             except PlaidApiError as exc:
@@ -170,7 +207,8 @@ class PlaidAdapter:
                     # The Item was created seconds ago: keep the cursor, and a follow-up or the
                     # next scheduled sync gets the history. Not a failure the person must see.
                     log.info("plaid transactions not ready yet")
-                    yield FetchPage([], [], replace(state, txn=start, stage="inv").dump())
+                    note = "transactions: NOT_READY"
+                    yield FetchPage([], [], replace(state, txn=start, stage="inv").dump(), note)
                     return
                 raise
         raise AdapterError(ErrorCode.PROVIDER_ERROR, "Plaid kept changing during pagination")

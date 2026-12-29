@@ -306,6 +306,8 @@ async def test_manual_sync_asks_plaid_to_refresh_and_rereads_investments() -> No
 async def test_refresh_refusal_does_not_fail_the_run() -> None:
     fake = FakePlaid(errors={"refresh_transactions": api_error("TRANSACTIONS_REFRESH_LIMIT")})
     assert await pages(PlaidAdapter(fake), ctx("manual"), None)
+    fake = FakePlaid(errors={"refresh_transactions": PlaidTransportError("ReadTimeout")})
+    assert await pages(PlaidAdapter(fake), ctx("manual"), None)
 
 
 @pytest.mark.anyio
@@ -350,6 +352,69 @@ async def test_not_ready_is_quiet_and_retried_later() -> None:
     assert end.inv_on is None
     assert end.inv_from is None
     assert end.stage is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "failing", ["get_holdings", "get_investment_transactions", "get_liabilities"]
+)
+async def test_optional_product_failure_does_not_block_the_run(failing: str) -> None:
+    # 2026-12-29, first real bank: /liabilities/get answered 500 after 30 s, past our timeout.
+    fake = FakePlaid(errors={failing: PlaidTransportError("ReadTimeout")})
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx("link"), None)
+    end = wire.Cursor.load(ps[-1].cursor)
+    assert (end.stage, end.txn, end.skip) == (None, "cur-3", ())
+    assert [p.note for p in ps if p.note] == [
+        f"{'liabilities' if failing == 'get_liabilities' else 'investments'}: transport ReadTimeout"
+    ]
+    # Not marked as read today, so the next run asks for it again, after the transactions.
+    fake.calls.clear()
+    await pages(adapter, ctx("followup"), ps[-1].cursor)
+    names = [c[0] for c in fake.calls]
+    assert names[:2] == ["get_item", "sync_transactions"]
+    assert failing in names
+
+
+@pytest.mark.anyio
+async def test_optional_product_sign_in_error_still_stops_the_run() -> None:
+    fake = FakePlaid(errors={"get_liabilities": api_error("ITEM_LOGIN_REQUIRED")})
+    with pytest.raises(AdapterError) as caught:
+        await pages(PlaidAdapter(fake), ctx(), None)
+    assert caught.value.code is ErrorCode.AUTH_REQUIRED
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("stage", ["inv", "inv_txn", "liab", "end"])
+async def test_a_run_resumed_mid_way_still_reads_transactions_first(stage: str) -> None:
+    fake = FakePlaid()
+    ps = await pages(PlaidAdapter(fake), ctx(), wire.Cursor(stage=stage, inv_off=2).dump())
+    names = [c[0] for c in fake.calls]
+    assert names[:2] == ["get_item", "sync_transactions"]
+    assert ("get_holdings" in names) == (stage == "inv")
+    offsets = [c[1][2] for c in fake.calls if c[0] == "get_investment_transactions"]
+    assert offsets[:1] == {"inv": [0], "inv_txn": [2]}.get(stage, [])
+    end = wire.Cursor.load(ps[-1].cursor)
+    assert (end.stage, end.txn) == (None, "cur-3")
+
+
+@pytest.mark.anyio
+async def test_transactions_still_being_gathered_are_noted() -> None:
+    class Gathering(FakePlaid):
+        async def sync_transactions(self, access_token: SecretValue, cursor: str | None) -> Any:
+            return {
+                "accounts": [],
+                "added": [],
+                "modified": [],
+                "removed": [],
+                "next_cursor": "",
+                "has_more": False,
+                "transactions_update_status": "NOT_READY",
+            }
+
+    ps = await pages(PlaidAdapter(Gathering(products=["transactions"])), ctx("link"), None)
+    assert [p.note for p in ps if p.note] == ["transactions: NOT_READY"]
+    assert wire.Cursor.load(ps[-1].cursor).txn is None
 
 
 @pytest.mark.anyio

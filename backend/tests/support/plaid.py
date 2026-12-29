@@ -18,6 +18,7 @@ from dollarguru.contexts.connectivity.infrastructure.plaid.gateway import (
     LinkToken,
     PlaidApiError,
     PlaidEnv,
+    PlaidTransportError,
 )
 from dollarguru.core.secrets import SecretValue
 
@@ -241,7 +242,8 @@ class FakePlaid:
     env_value: PlaidEnv = PlaidEnv.SANDBOX
     products: list[str] = field(default_factory=lambda: list(PRODUCTS))
     item_error: Json | None = None
-    errors: dict[str, PlaidApiError] = field(default_factory=dict)  # method -> raised once
+    # method -> raised once
+    errors: dict[str, PlaidApiError | PlaidTransportError] = field(default_factory=dict)
     inv_page: int = 2
     calls: list[tuple[str, Any]] = field(default_factory=list)
     removed: bool = False

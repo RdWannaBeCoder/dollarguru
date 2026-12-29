@@ -92,6 +92,8 @@ class FetchPage:
     items: Sequence[RawItem]
     accounts: Sequence[AccountSeen]
     cursor: str | None  # resume after this page; committed with it (NFR-034)
+    # Something the run could not read but went on without: codes only, kept on the sync run.
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

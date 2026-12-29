@@ -166,6 +166,7 @@ async def run_sync(
     pages = 0
     error: ErrorCode | None = None
     detail: str | None = None
+    notes: list[str] = []
     try:
         async for page in adapter.fetch(ctx, cursor):
             async with ws.tx(household_id) as tx:
@@ -175,6 +176,8 @@ async def run_sync(
                 await tx.store.set_cursor(connection_id, page.cursor)
             cursor = page.cursor
             pages += 1
+            if page.note:
+                notes.append(page.note)
     except AdapterError as exc:
         error, detail = exc.code, exc.detail or None
     except Exception as exc:
@@ -184,6 +187,8 @@ async def run_sync(
 
     outcome = Outcome.SUCCESS if error is None else Outcome.PARTIAL if pages else Outcome.FAILED
     progress.counts["pages"] = pages
+    # A successful run can have notes too: an optional product that failed (M1.3 §16).
+    detail = "; ".join([*notes, *([detail] if detail else [])]) or None
     end = _RunEnd(run_id, outcome, error, detail, cursor, trigger)
     return await _finish(ws, conn, adapter, end, progress)
 
