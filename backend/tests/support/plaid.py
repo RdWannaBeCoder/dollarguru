@@ -288,6 +288,11 @@ class FakePlaid:
         self._maybe_fail("remove_item")
         self.removed = True
 
+    async def get_accounts(self, access_token: SecretValue) -> Json:
+        self.calls.append(("get_accounts", None))
+        self._maybe_fail("get_accounts")
+        return self._body({})
+
     async def sync_transactions(self, access_token: SecretValue, cursor: str | None) -> Json:
         self.calls.append(("sync_transactions", cursor))
         self._maybe_fail(f"sync_transactions:{cursor}")

@@ -1,6 +1,7 @@
 """The `plaid` source adapter (docs/specs/M1.3.md §3.4).
 
 Fetch order per run: the Item's status and products, then `/transactions/sync` pages, then
+`/accounts/get` (every shared account, also those without transactions), then
 investments (holdings and investment transactions) and liabilities, each at most once a day
 (investments again on a manual sync). Every yielded page carries the cursor to resume right
 after it, including the stage the run had reached, so a crash after page N resumes at N+1
@@ -105,6 +106,12 @@ class PlaidAdapter:
                 yield page
             if resume is not None:
                 state = replace(state, stage=resume)
+            # Investment and mortgage accounts are not in /transactions/sync, and their own
+            # products can fail: list every account the person shared, with its balance.
+            accounts = self._accounts(ctx, token, state)
+            async for page in self._optional("accounts", accounts, state, state.stage):
+                state = wire.Cursor.load(page.cursor)
+                yield page
             if state.stage == "inv" and not self._wants_investments(ctx, products, state):
                 state = replace(state, stage="liab")
             if state.stage in {"inv", "inv_txn"}:
@@ -128,7 +135,7 @@ class PlaidAdapter:
 
     @staticmethod
     async def _optional(
-        product: str, pages: AsyncIterator[FetchPage], state: wire.Cursor, after: str
+        product: str, pages: AsyncIterator[FetchPage], state: wire.Cursor, after: str | None
     ) -> AsyncIterator[FetchPage]:
         """`pages`, but a failure at Plaid moves on to the stage `after` instead of ending the
         run. The once-a-day marks stay unset, so the next run asks for the product again."""
@@ -141,8 +148,9 @@ class PlaidAdapter:
             if error.code in _NEEDS_PERSON:
                 raise
             log.warning("plaid %s not read: %s", product, error.detail)
-            cursor = replace(state, stage=after, inv_off=0).dump()
-            yield FetchPage([], [], cursor, note=f"{product}: {error.detail}")
+            if after != state.stage:
+                state = replace(state, stage=after, inv_off=0)
+            yield FetchPage([], [], state.dump(), note=f"{product}: {error.detail}")
 
     @staticmethod
     def _wants_investments(ctx: FetchContext, products: frozenset[str], state: wire.Cursor) -> bool:
@@ -212,6 +220,13 @@ class PlaidAdapter:
                     return
                 raise
         raise AdapterError(ErrorCode.PROVIDER_ERROR, "Plaid kept changing during pagination")
+
+    async def _accounts(
+        self, ctx: FetchContext, token: SecretValue, state: wire.Cursor
+    ) -> AsyncIterator[FetchPage]:
+        body = await self._gateway.get_accounts(token)
+        accounts, items, state = _accounts_and_balances(body, ctx, state)
+        yield FetchPage(items, accounts, state.dump())
 
     async def _investments(
         self, ctx: FetchContext, token: SecretValue, state: wire.Cursor

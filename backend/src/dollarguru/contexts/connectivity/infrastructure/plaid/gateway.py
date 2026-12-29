@@ -42,6 +42,9 @@ DAYS_REQUESTED = 730  # FR-004: the most history Plaid will fetch for a new Item
 SYNC_PAGE = 500  # /transactions/sync maximum
 INVESTMENT_PAGE = 500  # /investments/transactions/get maximum
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+# Investments and liabilities: Plaid can read the bank during the call, and says the first one
+# after linking may take one to two minutes (plaid.com/docs/investments, checked 2026-12-29).
+SLOW_TIMEOUT_S = 150.0
 
 type Json = dict[str, Any]
 
@@ -119,6 +122,7 @@ class Gateway(Protocol):
     async def exchange_public_token(self, public_token: SecretValue) -> ExchangedItem: ...
     async def get_item(self, access_token: SecretValue) -> Json: ...
     async def remove_item(self, access_token: SecretValue) -> None: ...
+    async def get_accounts(self, access_token: SecretValue) -> Json: ...
     async def sync_transactions(self, access_token: SecretValue, cursor: str | None) -> Json: ...
     async def refresh_transactions(self, access_token: SecretValue) -> None: ...
     async def get_holdings(self, access_token: SecretValue) -> Json: ...
@@ -275,6 +279,11 @@ class PlaidGateway:
 
     # ---------------------------------------------------------------- data
 
+    async def get_accounts(self, access_token: SecretValue) -> Json:
+        """Every account of the Item with its cached balance (free; does not ask the bank)."""
+        accounts = self._client.accounts.with_raw_response
+        return await self._call(lambda: accounts.get(access_token=access_token.reveal()))
+
     async def sync_transactions(self, access_token: SecretValue, cursor: str | None) -> Json:
         txns = self._client.transactions.with_raw_response
         if cursor is None:
@@ -291,7 +300,11 @@ class PlaidGateway:
 
     async def get_holdings(self, access_token: SecretValue) -> Json:
         inv = self._client.investments.with_raw_response
-        return await self._call(lambda: inv.get_holdings(access_token=access_token.reveal()))
+        return await self._call(
+            lambda: inv.get_holdings(
+                access_token=access_token.reveal(), request_options={"timeout": SLOW_TIMEOUT_S}
+            )
+        )
 
     async def get_investment_transactions(
         self, access_token: SecretValue, start: date, end: date, offset: int
@@ -303,12 +316,17 @@ class PlaidGateway:
                 start_date=start,
                 end_date=end,
                 options={"count": INVESTMENT_PAGE, "offset": offset},
+                request_options={"timeout": SLOW_TIMEOUT_S},
             )
         )
 
     async def get_liabilities(self, access_token: SecretValue) -> Json:
         liab = self._client.liabilities.with_raw_response
-        return await self._call(lambda: liab.get(access_token=access_token.reveal()))
+        return await self._call(
+            lambda: liab.get(
+                access_token=access_token.reveal(), request_options={"timeout": SLOW_TIMEOUT_S}
+            )
+        )
 
     # ---------------------------------------------------------------- institutions (refdata)
 
