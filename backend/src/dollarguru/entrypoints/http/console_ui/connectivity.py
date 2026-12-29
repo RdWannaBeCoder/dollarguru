@@ -211,6 +211,14 @@ _LINK_OUTCOMES = text(
     "FROM link_session WHERE created_at >= now() - interval '7 days' "
     "GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
 )
+_LINK_ATTEMPTS = text(
+    "SELECT created_at, status, coalesce(error_code, '') AS error_code, "
+    "coalesce(exit_status, '') AS exit_status, "
+    "coalesce(provider_session_id, '') AS provider_session_id, "
+    "coalesce(provider_request_id, '') AS provider_request_id, events "
+    "FROM link_session WHERE created_at >= now() - interval '7 days' "
+    "ORDER BY created_at DESC LIMIT 10"
+)
 
 
 @router.get("/ops/sync")
@@ -237,6 +245,7 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
             (r.mode, r.status, r.error_code, int(r.n))
             for r in (await session.execute(_LINK_OUTCOMES)).all()
         ]
+        attempts = (await session.execute(_LINK_ATTEMPTS)).all()
     await audit_view(request, user, "sync")
     return render(
         "ops_sync.html",
@@ -248,6 +257,7 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
         llm_total=f"{sum(row[4] for row in llm) / 1_000_000:.2f}",
         plaid=plaid,
         links=links,
+        attempts=attempts,
         **{"csrf": user.csrf, "is_operator": True, "active": "ops-sync"},
     )
 

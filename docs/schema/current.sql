@@ -1467,12 +1467,18 @@ CREATE TABLE link_session (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   expires_at timestamp with time zone NOT NULL,
   completed_at timestamp with time zone,
+  provider_session_id text,
+  provider_request_id text,
+  exit_status text,
+  events jsonb NOT NULL DEFAULT '[]'::jsonb,
   CONSTRAINT link_session_accounts_check CHECK ((jsonb_typeof(accounts) = 'array'::text)),
   CONSTRAINT link_session_adapter_check CHECK ((adapter = 'plaid'::text)),
   CONSTRAINT link_session_check CHECK (((mode = 'update'::text) <= (connection_id IS NOT NULL))),
   CONSTRAINT link_session_check1 CHECK (((status <> ALL (ARRAY['done'::text, 'duplicate'::text])) OR (connection_id IS NOT NULL))),
   CONSTRAINT link_session_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
   CONSTRAINT link_session_error_code_check CHECK (((error_code IS NULL) OR (error_code ~ '^[A-Za-z0-9_]{1,64}$'::text))),
+  CONSTRAINT link_session_events_check CHECK (((jsonb_typeof(events) = 'array'::text) AND (jsonb_array_length(events) <= 500))),
+  CONSTRAINT link_session_exit_status_check CHECK (((exit_status IS NULL) OR (exit_status ~ '^[a-z0-9_]{1,64}$'::text))),
   CONSTRAINT link_session_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT link_session_id_household_id_key UNIQUE (id, household_id),
   CONSTRAINT link_session_institution_ext_id_check CHECK (((institution_ext_id IS NULL) OR (institution_ext_id ~ '^[A-Za-z0-9_]{1,64}$'::text))),
@@ -1480,6 +1486,8 @@ CREATE TABLE link_session (
   CONSTRAINT link_session_mode_check CHECK ((mode = ANY (ARRAY['create'::text, 'update'::text]))),
   CONSTRAINT link_session_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id),
   CONSTRAINT link_session_pkey PRIMARY KEY (id),
+  CONSTRAINT link_session_provider_request_id_check CHECK (((provider_request_id IS NULL) OR (provider_request_id ~ '^[A-Za-z0-9_-]{1,64}$'::text))),
+  CONSTRAINT link_session_provider_session_id_check CHECK (((provider_session_id IS NULL) OR (provider_session_id ~ '^[A-Za-z0-9_-]{1,64}$'::text))),
   CONSTRAINT link_session_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'ready'::text, 'exchanging'::text, 'done'::text, 'duplicate'::text, 'failed'::text, 'expired'::text, 'exited'::text])))
 );
 
@@ -2677,7 +2685,7 @@ GRANT SELECT (created_at, error_code, format, status) ON import_batch TO dg_ops;
 
 GRANT SELECT (id, name) ON institution TO dg_ops;
 
-GRANT SELECT (adapter, created_at, error_code, mode, status) ON link_session TO dg_ops;
+GRANT SELECT (adapter, completed_at, created_at, error_code, events, exit_status, mode, provider_request_id, provider_session_id, status) ON link_session TO dg_ops;
 
 GRANT SELECT (cost_micros, created_at, input_tokens, model, output_tokens) ON llm_usage TO dg_ops;
 

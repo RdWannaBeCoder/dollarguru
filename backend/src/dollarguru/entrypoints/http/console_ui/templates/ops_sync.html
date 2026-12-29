@@ -47,6 +47,26 @@
     </tbody>
   </table>
   {% else %}<p>No link sessions in the last 7 days.</p>{% endif %}
+  {% if attempts %}
+  <h4>Latest attempts</h4>
+  <p class="muted">Search Plaid's Item Debugger for the session id. No exit means the app never heard back from Plaid's screens.</p>
+  {% for a in attempts %}
+  <details>
+    <summary>{{ a.created_at|dt }} · {{ a.status }}{% if a.error_code %} · {{ a.error_code }}{% endif %} · {{ a.events|length }} steps</summary>
+    <p>Plaid session <code>{{ a.provider_session_id or "not reported" }}</code> · request <code>{{ a.provider_request_id or "not reported" }}</code> · stopped at {{ a.exit_status or "not reported" }}</p>
+    {% if a.events %}
+    <table>
+      <thead><tr><th>Time (UTC)</th><th>Step</th><th>Screen</th><th>Approval type</th><th>Error</th></tr></thead>
+      <tbody>
+      {% for e in a.events|sort(attribute="at") %}
+        <tr><td>{{ e.at[11:19] }}</td><td>{{ e.name }}</td><td>{{ e.view or "" }}</td><td>{{ e.mfa_type or "" }}</td><td>{{ e.error_code or "" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </details>
+  {% endfor %}
+  {% endif %}
   <p><a href="/console/ops/jobs?task=connectivity:forget_credential&status=failed">Failed disconnects (Item removal) on the Jobs page</a></p>
 </section>
 <section class="card">

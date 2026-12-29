@@ -42,7 +42,13 @@ public final class LinkingModel {
     /// One key per attempt, kept across retries of that attempt.
     private var attemptKey = UUID().uuidString
     private var sessionId: UUID?
+    /// Steps Plaid reported that the server doesn't have yet, and the upload in progress.
+    private var unsentSteps: [LinkStep] = []
+    private var sendingSteps: Task<Void, Never>?
     var onSignedOut: (@MainActor () -> Void)?
+
+    /// Plaid's screens are up. The bank may send the person to its own app to approve the sign-in.
+    public var isInLink: Bool { step == .inLink }
 
     public init(
         api: any LinkingAPI, launcher: any LinkLauncher, pollInterval: Duration = .milliseconds(500),
@@ -91,8 +97,14 @@ public final class LinkingModel {
                 return
             }
             step = .inLink
-            let outcome = await launcher.open(linkToken: token)
-            try await report(outcome, session: ready.id)
+            let session = ready.id
+            unsentSteps = []
+            let outcome = await launcher.open(linkToken: token) { [weak self] step in
+                self?.note(step, session: session)
+            }
+            // Whatever failed to send while the app was in the background gets one more try.
+            defer { sendRemainingSteps(session) }
+            try await report(outcome, session: session)
         } catch LinkingError.signedOut {
             onSignedOut?()
             step = .failed(code: nil)
@@ -151,10 +163,48 @@ public final class LinkingModel {
             let final = try await follow(completed, polls: exchangePolls) { $0.status.isFinal }
             step = Self.finished(final)
             if case .connected = step { await loadProvider() }
-        case .exit(let code, let status):
+        case .exit(let code, let status, let details):
             // Tell the server so the session ends now (best effort: it also expires on its own).
-            try? await api.exit(session, errorCode: code, exitStatus: status, idempotencyKey: attemptKey + ":exit")
+            try? await api.exit(
+                session, errorCode: code, exitStatus: status, details: details, idempotencyKey: attemptKey + ":exit")
             step = code == nil ? .cancelled : .failed(code: code)
+        }
+    }
+
+    /// Diagnostics: tell the server each step as it happens, so an attempt that never finishes
+    /// still shows how far it got. Best effort: it never delays or fails the connection.
+    private func note(_ step: LinkStep, session: UUID) {
+        guard sessionId == session else { return }  // a late step from an attempt already retried
+        unsentSteps.append(step)
+        sendSteps(session)
+    }
+
+    private func sendSteps(_ session: UUID) {
+        guard sendingSteps == nil, !unsentSteps.isEmpty else { return }
+        sendingSteps = Task { [weak self] in
+            await self?.uploadSteps(session)
+            self?.sendingSteps = nil
+        }
+    }
+
+    private func sendRemainingSteps(_ session: UUID) {
+        Task { [weak self] in
+            await self?.sendingSteps?.value
+            self?.sendSteps(session)
+        }
+    }
+
+    private func uploadSteps(_ session: UUID) async {
+        while sessionId == session, !unsentSteps.isEmpty {
+            let batch = Array(unsentSteps.prefix(50))  // the server's limit per call
+            unsentSteps.removeFirst(batch.count)
+            do {
+                try await api.record(batch, session: session, idempotencyKey: UUID().uuidString)
+            } catch {
+                // Offline or in the background: keep them for the next step or the end of the attempt.
+                if sessionId == session { unsentSteps.insert(contentsOf: batch, at: 0) }
+                return
+            }
         }
     }
 

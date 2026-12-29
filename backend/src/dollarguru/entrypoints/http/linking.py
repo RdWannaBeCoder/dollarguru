@@ -16,12 +16,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from dollarguru.contexts.connectivity.application import health, linking
 from dollarguru.contexts.connectivity.application.link_ports import (
     LinkAccount,
+    LinkDiagnostics,
+    LinkEvent,
     LinkSessionRow,
     Quota,
 )
@@ -139,11 +141,42 @@ class LinkSessionComplete(_In):
     accounts: list[LinkAccountIn] = Field(default_factory=list, max_length=linking.MAX_ACCOUNTS)
 
 
+# Plain aliases, not `type`: those become named schemas the iOS generator would wrap.
+ProviderId = Annotated[str | None, Field(max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
+LinkCode = Annotated[str | None, Field(max_length=64, pattern=r"^[A-Z0-9_]+$")]
+
+
 class LinkSessionExit(_In):
     error_code: str | None = Field(
         default=None, max_length=64, pattern=r"^[A-Z0-9_]+$", description="Plaid's code only"
     )
     exit_status: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9_]+$")
+    provider_session_id: ProviderId = Field(
+        default=None, description="Plaid's link_session_id, which its support asks for"
+    )
+    provider_request_id: ProviderId = None
+    institution_id: str | None = Field(
+        default=None, max_length=64, pattern=r"^[A-Za-z0-9_]+$", description="Plaid's `ins_…` id"
+    )
+
+
+class LinkEventIn(_In):
+    """One step inside Link. Codes only: no institution, account, search term or message."""
+
+    name: str = Field(max_length=64, pattern=r"^[A-Z0-9_]+$")
+    at: AwareDatetime
+    view: LinkCode = None
+    error_code: LinkCode = None
+    mfa_type: LinkCode = None
+
+
+class LinkEventsIn(_In):
+    provider_session_id: ProviderId = None
+    events: list[LinkEventIn] = Field(min_length=1, max_length=50)
+
+
+class LinkEventsOut(_Out):
+    recorded: int = Field(description="0 when the session already holds its 500 events")
 
 
 class ProviderOut(_Out):
@@ -315,6 +348,12 @@ async def exit_link_session(
             user_id=principal.user_id,
             error_code=body.error_code,
             actor=_actor(principal),
+            diagnostics=LinkDiagnostics(
+                provider_session_id=body.provider_session_id,
+                provider_request_id=body.provider_request_id,
+                exit_status=body.exit_status,
+                institution_ext_id=body.institution_id,
+            ),
         )
         row = await linking.session(
             bound, bound.household_id, session_id, user_id=principal.user_id
@@ -322,6 +361,40 @@ async def exit_link_session(
         return LinkSessionOut.of(row)
 
     return await _write(session, request, principal, idempotency_key, body, handler, ws, 200)
+
+
+@router.post(
+    "/link-sessions/{session_id}/events",
+    operation_id="recordLinkEvents",
+    status_code=202,
+    response_model=LinkEventsOut,
+    responses=ERRORS,
+)
+async def record_link_events(
+    session_id: UUID,
+    body: LinkEventsIn,
+    request: Request,
+    session: Session,
+    principal: Caller,
+    ws: Ws,
+    idempotency_key: IdempotencyKey = None,
+) -> JSONResponse:
+    """Steps inside Plaid's screens, sent while Link is open so an attempt that never finishes
+    still shows where it stopped. Accepted after the session ends too: Link doesn't order them."""
+    bound = _bound(ws, session, principal)
+
+    async def handler() -> LinkEventsOut:
+        recorded = await linking.record_events(
+            bound,
+            bound.household_id,
+            session_id,
+            user_id=principal.user_id,
+            provider_session_id=body.provider_session_id,
+            events=[LinkEvent(e.name, e.at, e.view, e.error_code, e.mfa_type) for e in body.events],
+        )
+        return LinkEventsOut(recorded=recorded)
+
+    return await _write(session, request, principal, idempotency_key, body, handler, ws, 202)
 
 
 @router.get(
