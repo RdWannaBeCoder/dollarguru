@@ -64,6 +64,7 @@ an hour: the worker syncs again at 5 min, 30 min and 2 h.
 | Sign in to your bank again | password changed, or the bank asks again (`ITEM_LOGIN_REQUIRED`) | **Repair**: Plaid's screens in update mode; same connection, history kept, no new Item |
 | Access was withdrawn | you or the bank revoked Plaid's access | **Import a statement**, or connect the bank again (uses a new Item) |
 | The bank isn't responding | the bank or Plaid is down | nothing; it retries with backoff. Post a notice on **Ops › Notices** if it lasts |
+| Connected, but no accounts yet | Plaid is still collecting history (`transactions: NOT_READY` in `sync_run.error_detail`) | wait for the follow-up syncs (+5 min, +30 min, +2 h). Don't disconnect: a new link uses another Item |
 | Sync now did nothing new | Plaid refreshes at most a few times a day per Item | wait for the follow-up syncs (+2, +10 min) |
 
 **What to do when RBC (or any bank) breaks for days:** the connection detail lists **Import a

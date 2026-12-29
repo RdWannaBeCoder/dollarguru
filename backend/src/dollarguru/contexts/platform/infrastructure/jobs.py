@@ -27,9 +27,13 @@ from dollarguru.core.clock import Clock
 from dollarguru.db.engine import SessionFactory
 from dollarguru.db.settings import libpq_url
 
+# A job deferred for later takes its lock as a 'mutex': it holds it only once due. With the default
+# ('ordered'), a sync waiting two hours would hold back every other sync of its connection.
 _DEFER = text(
     "SELECT (procrastinate_defer_jobs_v2(ARRAY[ROW(:queue, :task, 0, :lock, :queueing_lock, "
-    "CAST(:args AS jsonb), CAST(:scheduled_at AS timestamptz), NULL)"
+    "CAST(:args AS jsonb), CAST(:scheduled_at AS timestamptz), "
+    "CASE WHEN CAST(:scheduled_at AS timestamptz) IS NULL THEN 'ordered' ELSE 'mutex' END"
+    "::procrastinate_lock_mode)"
     "::procrastinate_job_to_defer_v2]))[1]"
 )
 

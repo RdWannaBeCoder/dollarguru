@@ -29,6 +29,8 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - INV-10 rules for the Fern-generated SDK: money-movement packages and client attributes (`transfer`, `auth`, `processor`, ...) are refused; only `connectivity/infrastructure/plaid/` may import `plaid`.
 
 ### Fixed
+- Plaid: a failure or timeout reading investments or liabilities stopped the sync, and every retry started at the same failing step, so a newly linked bank could stay without accounts and transactions. Transactions are now read first in every run, and the optional products are noted and retried (`docs/specs/M1.3.md` §16).
+- Sync now, Repair and scheduled syncs waited behind follow-up syncs planned for up to two hours later. They now run at once.
 - iOS showed and recorded a generic error when Plaid stopped with one of its typed errors. The app now says what went wrong for more of Plaid's codes, and shows the code when it has no wording for it.
 - iOS could lock after 60 seconds while you approved a sign-in in your bank's app, which closed Plaid's screens underneath. It now waits up to 10 minutes while Plaid is open.
 - iOS Money tab and Home showed "No accounts yet" once an account had a statement-imported balance. The server writes whole-second timestamps (a closing balance at midnight) without fractional seconds, and the app's date decoder required them, so the whole account list failed to decode and the app kept its saved empty list. The API client now reads both forms.

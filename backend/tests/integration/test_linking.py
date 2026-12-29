@@ -21,6 +21,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 
 from dollarguru.contexts.connectivity.application import linking, sync
+from dollarguru.contexts.connectivity.infrastructure.plaid.gateway import PlaidTransportError
 from dollarguru.contexts.connectivity.infrastructure.plaid.linker import PlaidLinker
 from dollarguru.contexts.platform.application.keys import IntakeOpener, Kek
 from dollarguru.core.ids import HouseholdId, UserId
@@ -144,6 +145,11 @@ def q(env: Env, sql: str, params: tuple[object, ...] = ()) -> list[tuple[Any, ..
         return c.execute(sql, params).fetchall()  # type: ignore[arg-type]
 
 
+async def _queue_repair(ws: SqlWorkspace, hh: uuid.UUID, conn: uuid.UUID) -> None:
+    async with ws.tx(hh) as tx:
+        await tx.jobs.sync(hh, conn, "repair")
+
+
 def _items_created(env: Env) -> int:
     return int(
         q(env, "SELECT items_created FROM provider_quota WHERE environment = 'sandbox'")[0][0]
@@ -241,13 +247,20 @@ def test_link_a_bank_end_to_end(env: Env) -> None:  # noqa: PLR0915 - one story
         )
         assert ("link",) in jobs
 
-    # The worker's first sync brings in the Item's accounts and transactions.
+    # The worker's first sync brings in the Item's accounts and transactions, even when an
+    # optional product fails; the run says which one.
+    fake.errors["get_liabilities"] = PlaidTransportError("ReadTimeout")
     out = _worker(
         env,
         fake,
         lambda ws, linker, creds, op: sync.run_sync(ws, creds, hh, conn, "link"),
     )
     assert out.outcome == "success", out
+    assert q(
+        env,
+        "SELECT outcome, error_code, error_detail FROM sync_run WHERE id = %s",
+        (out.run_id,),
+    ) == [("success", None, "liabilities: transport ReadTimeout")]
     txns = q(
         env,
         "SELECT t.amount_minor, t.void_reason FROM txn t JOIN account a ON a.id = t.account_id "
@@ -273,6 +286,34 @@ def test_link_a_bank_end_to_end(env: Env) -> None:  # noqa: PLR0915 - one story
         (str(conn),),
     )
     assert followups == [(3,)]
+    # Follow-ups wait for hours under the connection's lock: a sync asked for meanwhile
+    # (manual, repair, scheduled) must not queue behind them.
+    with psycopg.connect(env.urls.admin) as c:  # its sync ran directly above
+        c.execute(
+            "DELETE FROM procrastinate_jobs WHERE args ->> 'trigger' = 'link' "
+            "AND args ->> 'connection_id' = %s",
+            (str(conn),),
+        )
+    _worker(env, fake, lambda ws, linker, creds, op: _queue_repair(ws, hh, conn))
+    with psycopg.connect(env.urls.admin) as c:  # rolled back below
+        c.execute(
+            "DELETE FROM procrastinate_jobs WHERE status = 'todo' AND scheduled_at IS NULL "
+            "AND args ->> 'trigger' IS DISTINCT FROM 'repair'"
+        )
+        c.execute(
+            "UPDATE procrastinate_jobs SET scheduled_at = now() + interval '1 hour' "
+            "WHERE args ->> 'trigger' = 'followup' AND args ->> 'connection_id' = %s",
+            (str(conn),),
+        )
+        worker = c.execute("SELECT procrastinate_register_worker_v1()").fetchone()
+        assert worker is not None
+        job = c.execute(
+            "SELECT args ->> 'trigger' "
+            "FROM procrastinate_fetch_job_v2(ARRAY['sync']::varchar[], %s)",
+            (worker[0],),
+        ).fetchone()
+        c.rollback()
+    assert job == ("repair",)
 
     # Linking the same bank again for the same person: never exchanged, never counted.
     with _client(env, hh) as c:
