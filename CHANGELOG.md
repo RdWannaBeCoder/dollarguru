@@ -4,6 +4,10 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — Plaid connection diagnostics (`docs/specs/M1.3.md` §15)
+- A failed bank connection now records Plaid's exact error code, session id and each step inside Plaid's screens as it happens, so an attempt that never finishes still shows where it stopped. Codes only: nothing typed, searched or chosen, and no account data. Kept 7 days, shown on console **Ops › Sync › Latest attempts**.
+- API 0.6.0: `POST /v1/link-sessions/{id}/events`; the exit report takes Plaid's ids. Migration `0011_link_diagnostics`. Deploy the server before the app build.
+
 ### Added — M1.3 Plaid adapter, PR B: iOS (`docs/specs/M1.3.md` §7)
 - **Connect a bank** (Money › ⋯, Settings › Connections › +, and a connection's other routes): a sheet that says what happens (Plaid's own screens, read-only, up to 2 years of history) and how many free connections are left, with a stronger warning from 8 and statement import offered at the cap. Then Plaid Link (LinkKit 6.5.10, pinned; only the app target links it), "Connecting…", and the result: connected, already connected (open that connection), closed, or Plaid's error in plain words with "Import a statement instead".
 - **Sign in to your bank again** on a connection that needs it opens Link in update mode: same connection, accounts and history.
@@ -25,6 +29,8 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - INV-10 rules for the Fern-generated SDK: money-movement packages and client attributes (`transfer`, `auth`, `processor`, ...) are refused; only `connectivity/infrastructure/plaid/` may import `plaid`.
 
 ### Fixed
+- iOS showed and recorded a generic error when Plaid stopped with one of its typed errors. The app now says what went wrong for more of Plaid's codes, and shows the code when it has no wording for it.
+- iOS could lock after 60 seconds while you approved a sign-in in your bank's app, which closed Plaid's screens underneath. It now waits up to 10 minutes while Plaid is open.
 - iOS Money tab and Home showed "No accounts yet" once an account had a statement-imported balance. The server writes whole-second timestamps (a closing balance at midnight) without fractional seconds, and the app's date decoder required them, so the whole account list failed to decode and the app kept its saved empty list. The API client now reads both forms.
 - iOS Home's "Some balances may be out of date" banner said "on 0 connections" when every connection was healthy but a balance was old (such as an imported statement past its cycle). It now says the balance hasn't been updated recently.
 - iOS connection detail (Settings › Connections › a connection, including **Statement import**) now lists the accounts the connection feeds, each opening the account and its transactions. Before, an import's account could only be found from the Money tab.

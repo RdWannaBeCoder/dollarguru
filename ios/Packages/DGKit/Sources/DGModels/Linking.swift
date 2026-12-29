@@ -113,7 +113,59 @@ public enum LinkOutcome: Sendable, Hashable {
 
     case success(publicToken: String, institution: Institution, accounts: [Account])
     /// The person closed Link, or Link stopped with Plaid's error code (`ITEM_LOGIN_REQUIRED`…).
-    case exit(errorCode: String?, exitStatus: String?)
+    case exit(errorCode: String?, exitStatus: String?, details: ExitDetails = ExitDetails())
+
+    /// What identifies a failed attempt to Plaid's support, and the bank it was for.
+    public struct ExitDetails: Sendable, Hashable {
+        public var sessionId: String?
+        public var requestId: String?
+        public var institutionId: String?
+
+        public init(sessionId: String? = nil, requestId: String? = nil, institutionId: String? = nil) {
+            self.sessionId = sessionId
+            self.requestId = requestId
+            self.institutionId = institutionId
+        }
+    }
+}
+
+/// One step inside Plaid's screens. Codes only: never what the person typed, searched for or
+/// chose, an account, or Plaid's message text.
+public struct LinkStep: Sendable, Hashable {
+    public var name: String
+    public var at: Date
+    public var view: String?
+    public var errorCode: String?
+    public var mfaType: String?
+    /// Plaid's `link_session_id`.
+    public var sessionId: String?
+
+    public init(
+        name: String, at: Date, view: String? = nil, errorCode: String? = nil, mfaType: String? = nil,
+        sessionId: String? = nil
+    ) {
+        self.name = name
+        self.at = at
+        self.view = view
+        self.errorCode = errorCode
+        self.mfaType = mfaType
+        self.sessionId = sessionId
+    }
+
+    /// LinkKit's names in Plaid's documented spelling (`submitMFA` and `SUBMIT_MFA` both give
+    /// `SUBMIT_MFA`). Anything that isn't a plain code gives nil, so free text never leaves the phone.
+    public static func code(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty, raw.count <= 64 else { return nil }
+        var out = ""
+        var previous: Character?
+        for character in raw {
+            guard character.isASCII, character.isLetter || character.isNumber || character == "_" else { return nil }
+            if character.isUppercase, let previous, previous.isLowercase { out.append("_") }
+            out.append(contentsOf: character.uppercased())
+            previous = character
+        }
+        return out.count <= 64 ? out : nil
+    }
 }
 
 /// Another way to bring a bank in (FR-323), from the institution's routing on the server.
@@ -154,7 +206,11 @@ public protocol LinkingAPI: Sendable {
     func createSession(mode: LinkMode, connection: UUID?, idempotencyKey: String) async throws -> LinkSession
     func session(_ id: UUID) async throws -> LinkSession
     func complete(_ id: UUID, outcome: LinkOutcome, idempotencyKey: String) async throws -> LinkSession
-    func exit(_ id: UUID, errorCode: String?, exitStatus: String?, idempotencyKey: String) async throws
+    func exit(
+        _ id: UUID, errorCode: String?, exitStatus: String?, details: LinkOutcome.ExitDetails, idempotencyKey: String
+    ) async throws
+    /// Diagnostics while Link is open, at most 50 steps a call.
+    func record(_ steps: [LinkStep], session: UUID, idempotencyKey: String) async throws
     func alternatives(connection: UUID) async throws -> [AlternativeRoute]
     /// Stops syncing and removes the connection at Plaid; history and accounts stay.
     func disconnect(connection: UUID, idempotencyKey: String) async throws
@@ -164,14 +220,17 @@ public protocol LinkingAPI: Sendable {
 /// with Plaid's LinkKit; tests and previews use a fake, so DGKit never links Plaid's SDK.
 @MainActor
 public protocol LinkLauncher: AnyObject {
-    func open(linkToken: String) async -> LinkOutcome
+    /// `onStep` gets each step inside Plaid's screens as it happens; one may arrive after the outcome.
+    func open(linkToken: String, onStep: @escaping @MainActor @Sendable (LinkStep) -> Void) async -> LinkOutcome
 }
 
 /// Plaid and server codes in plain words (the same wording as the console and the runbook).
 public enum LinkMessages {
     public static func text(for code: String?) -> String {
         guard let code else { return String(localized: "Connecting the bank didn't finish.") }
-        return messages[code] ?? String(localized: "Connecting the bank didn't finish. Please try again later.")
+        // The code is for looking the failure up (Plaid's docs, its support, the server console).
+        return messages[code]
+            ?? String(localized: "Connecting the bank didn't finish. Please try again later. (Plaid: \(code))")
     }
 
     /// Codes where importing a statement is the useful next step.
@@ -191,6 +250,15 @@ public enum LinkMessages {
         "provider_unavailable": String(localized: "Plaid isn't responding right now. Try again later."),
         "credential_store": String(localized: "DollarGuru couldn't save the connection safely, so it was undone."),
         "INVALID_CREDENTIALS": String(localized: "The bank didn't accept those sign-in details."),
+        "INSUFFICIENT_CREDENTIALS": String(localized: "The bank didn't accept those sign-in details."),
+        "INVALID_MFA": String(localized: "The bank didn't confirm the sign-in approval or code."),
+        "INVALID_SEND_METHOD": String(localized: "The bank couldn't send the sign-in approval or code."),
+        "MFA_NOT_SUPPORTED": String(
+            localized: "Plaid can't use the kind of sign-in approval this bank asks for."),
+        "USER_SETUP_REQUIRED": String(
+            localized: "The bank needs you to finish something first. Sign in on its own site or app, then try again."),
+        "INTERNAL_SERVER_ERROR": String(localized: "Plaid had a problem of its own. Try again later."),
+        "PLANNED_MAINTENANCE": String(localized: "Plaid is down for maintenance. Try again later."),
         "ITEM_LOCKED": String(
             localized: "The bank locked the account after too many attempts. Unlock it with the bank first."),
         "INSTITUTION_DOWN": String(localized: "The bank isn't available through Plaid right now."),

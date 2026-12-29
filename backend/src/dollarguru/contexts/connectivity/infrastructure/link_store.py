@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from dollarguru.contexts.connectivity.application.link_ports import (
     LinkAccount,
+    LinkDiagnostics,
+    LinkEvent,
     LinkSessionRow,
     NewProviderConnection,
     Quota,
@@ -44,6 +46,19 @@ _FINISH = text(
     "connection_id = COALESCE(:conn, connection_id), completed_at = :at, link_token = NULL, "
     "public_token_sealed = NULL WHERE id = :id AND status NOT IN "
     "('done', 'duplicate', 'failed', 'expired', 'exited')"
+)
+# Diagnostics may arrive after the session ended (Link doesn't order its callbacks), so neither
+# statement looks at the status. A later report never erases an earlier value.
+_DIAGNOSE = text(
+    "UPDATE link_session SET "
+    "provider_session_id = COALESCE(:session, provider_session_id), "
+    "provider_request_id = COALESCE(:request, provider_request_id), "
+    "exit_status = COALESCE(:exit_status, exit_status), "
+    "institution_ext_id = COALESCE(institution_ext_id, :inst) WHERE id = :id"
+)
+_ADD_EVENTS = text(
+    "UPDATE link_session SET events = events || CAST(:events AS jsonb) "
+    "WHERE id = :id AND jsonb_array_length(events) + :n <= 500"
 )
 _EXPIRE = text(
     "UPDATE link_session SET status = 'expired', link_token = NULL, public_token_sealed = NULL, "
@@ -230,6 +245,35 @@ class SqlLinkStore:
                 "conn": connection_id,
                 "at": at,
             },
+        )
+        return _rowcount(result) == 1
+
+    async def diagnose(self, session_id: UUID, found: LinkDiagnostics) -> None:
+        await self._s.execute(
+            _DIAGNOSE,
+            {
+                "id": session_id,
+                "session": found.provider_session_id,
+                "request": found.provider_request_id,
+                "exit_status": found.exit_status,
+                "inst": found.institution_ext_id,
+            },
+        )
+
+    async def add_events(self, session_id: UUID, events: Sequence[LinkEvent]) -> bool:
+        """False when the session already holds as many events as it may (nothing is added)."""
+        payload = [
+            {
+                "name": e.name,
+                "at": e.at.astimezone(UTC).isoformat(),
+                "view": e.view,
+                "error_code": e.error_code,
+                "mfa_type": e.mfa_type,
+            }
+            for e in events
+        ]
+        result = await self._s.execute(
+            _ADD_EVENTS, {"id": session_id, "events": json.dumps(payload), "n": len(payload)}
         )
         return _rowcount(result) == 1
 

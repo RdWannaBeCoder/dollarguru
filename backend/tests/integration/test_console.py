@@ -378,12 +378,22 @@ class TestConnectivityPages:
     def test_sync_panel_and_notices(self, w: World, households: Households) -> None:
         uid, _ = operator_with_passkey(w, "000000.console.0102")
         add_job(w, "failed", "connectivity:sync_connection")
+        with psycopg.connect(w.urls.admin) as conn:
+            conn.execute(
+                "INSERT INTO link_session (id, household_id, user_id, adapter, mode, status, "
+                "error_code, provider_session_id, events, expires_at) VALUES (gen_random_uuid(), "
+                "%s, gen_random_uuid(), 'plaid', 'create', 'exited', 'INVALID_MFA', 'sess-77', "
+                """'[{"name": "SUBMIT_MFA", "at": "2026-12-20T15:01:00+00:00"}]', now())""",
+                (households.a,),
+            )
         r = w.client.get("/console/ops/sync")
         assert r.status_code == 200, r.text
         assert "connectivity:sync_connection" in r.text
         assert "Statement imports this month" in r.text
         assert "Claude statement reading this month" in r.text
         assert "Link sessions, last 7 days" in r.text
+        assert "sess-77" in r.text
+        assert "SUBMIT_MFA" in r.text
         assert "<title>Sync" in r.text
         # The operator role sees totals, never which household or which file.
         with psycopg.connect(w.urls.ops) as conn:
@@ -393,6 +403,7 @@ class TestConnectivityPages:
                 "SELECT link_token FROM link_session",
                 "SELECT public_token_sealed FROM link_session",
                 "SELECT institution_name FROM link_session",
+                "SELECT institution_ext_id FROM link_session",
                 "SELECT household_id FROM link_session",
             ):
                 with pytest.raises(errors.InsufficientPrivilege):

@@ -224,7 +224,8 @@ public final class AppModel {
             showsPrivacyCover = false
             return
         }
-        if let since = backgroundedAt, now.timeIntervalSince(since) >= BiometricGate.relockAfter {
+        if let since = backgroundedAt,
+            BiometricGate.shouldRelock(away: now.timeIntervalSince(since), signingInToBank: linking.isInLink) {
             await session.lock()
             phase = .locked
             return

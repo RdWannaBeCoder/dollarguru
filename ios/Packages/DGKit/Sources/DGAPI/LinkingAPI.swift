@@ -81,9 +81,13 @@ public struct LiveLinkingAPI: LinkingAPI {
         }
     }
 
-    public func exit(_ id: UUID, errorCode: String?, exitStatus: String?, idempotencyKey: String) async throws {
+    public func exit(
+        _ id: UUID, errorCode: String?, exitStatus: String?, details: LinkOutcome.ExitDetails, idempotencyKey: String
+    ) async throws {
         let body = Components.Schemas.LinkSessionExit(
-            errorCode: Self.clean(errorCode, upper: true), exitStatus: Self.clean(exitStatus, upper: false))
+            errorCode: Self.clean(errorCode, upper: true), exitStatus: Self.clean(exitStatus, upper: false),
+            providerSessionId: Self.cleanId(details.sessionId), providerRequestId: Self.cleanId(details.requestId),
+            institutionId: Self.cleanId(details.institutionId, hyphens: false))
         let output = try await client.exitLinkSession(
             path: .init(sessionId: Wire.pathId(id)), headers: .init(idempotencyKey: idempotencyKey),
             body: .json(body))
@@ -95,6 +99,21 @@ public struct LiveLinkingAPI: LinkingAPI {
         case .conflict(let c): throw LinkingError.conflict(code: Self.code(try? c.body.json))
         default: throw LinkingError.server(status: 0)
         }
+    }
+
+    public func record(_ steps: [LinkStep], session: UUID, idempotencyKey: String) async throws {
+        let body = Components.Schemas.LinkEventsIn(
+            providerSessionId: Self.cleanId(steps.lazy.compactMap(\.sessionId).first),
+            events: steps.map { step in
+                Components.Schemas.LinkEventIn(
+                    name: Self.clean(step.name, upper: true) ?? "UNKNOWN", at: step.at,
+                    view: Self.clean(step.view, upper: true), errorCode: Self.clean(step.errorCode, upper: true),
+                    mfaType: Self.clean(step.mfaType, upper: true))
+            })
+        let output = try await client.recordLinkEvents(
+            path: .init(sessionId: Wire.pathId(session)), headers: .init(idempotencyKey: idempotencyKey),
+            body: .json(body))
+        guard case .accepted = output else { throw LinkingError.server(status: 0) }
     }
 
     public func alternatives(connection: UUID) async throws -> [AlternativeRoute] {
@@ -135,6 +154,16 @@ public struct LiveLinkingAPI: LinkingAPI {
         guard let value, !value.isEmpty, value.count <= 64 else { return nil }
         let allowed = upper ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" : "abcdefghijklmnopqrstuvwxyz0123456789_"
         return value.allSatisfy { allowed.contains($0) } ? value : nil
+    }
+
+    /// Plaid's ids, against the server's `^[A-Za-z0-9_-]+$` (institutions have no hyphen).
+    static func cleanId(_ value: String?, hyphens: Bool = true) -> String? {
+        guard let value, !value.isEmpty, value.count <= 64 else { return nil }
+        let plain = value.allSatisfy { character in
+            character.isASCII
+                && (character.isLetter || character.isNumber || character == "_" || (hyphens && character == "-"))
+        }
+        return plain ? value : nil
     }
 
     static func map(_ b: Components.Schemas.BudgetOut) -> LinkBudget {

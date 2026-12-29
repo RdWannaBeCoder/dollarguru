@@ -54,4 +54,5 @@ filter:
     - getLinkSession
     - completeLinkSession
     - exitLinkSession
+    - recordLinkEvents
     - listAlternativeRoutes

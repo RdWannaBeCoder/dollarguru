@@ -70,6 +70,14 @@ an hour: the worker syncs again at 5 min, 30 min and 2 h.
 statement** first; import the month's CSV or PDF (`imports.md`). When Plaid recovers, its rows
 meet the imported ones in duplicate review instead of doubling up.
 
+**When connecting a bank fails**, open the console's **Ops › Sync › Latest attempts**. Each attempt
+from the last 7 days shows the steps inside Plaid's screens, Plaid's error code and Plaid's
+session id. Search the session id in Plaid's
+[Item Debugger](https://dashboard.plaid.com/activity/debugger) (choose **Plaid ID**), or give it to
+Plaid support. Several `SUBMIT_MFA` or `TRANSITION_VIEW` steps in one attempt mean Plaid kept asking
+the bank, not DollarGuru. An `OPEN_OAUTH` step means the bank now uses OAuth and Link needs a
+redirect URI (§1 step 3).
+
 ## 5. Disconnect
 
 Settings › Connections › Disconnect: accounts keep their history; the worker asks Plaid to remove

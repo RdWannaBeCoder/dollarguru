@@ -39,6 +39,10 @@ actor FakeLinkingAPI: LinkingAPI {
     private(set) var created: [(LinkMode, UUID?)] = []
     private(set) var completed: [LinkOutcome] = []
     private(set) var exits: [String?] = []
+    private(set) var exitDetails: [LinkOutcome.ExitDetails] = []
+    private(set) var recorded: [LinkStep] = []
+    /// How many `record` calls fail before one works (the app was in the background).
+    var failingRecords = 0
     private(set) var disconnected: [UUID] = []
 
     init(statuses: [LinkSession.Status], createError: LinkingError? = nil) {
@@ -64,8 +68,21 @@ actor FakeLinkingAPI: LinkingAPI {
         return RiveraLinking.linkSession(.exchanging, mode: created.last?.0 ?? .create)
     }
 
-    func exit(_ id: UUID, errorCode: String?, exitStatus: String?, idempotencyKey: String) async throws {
+    func exit(
+        _ id: UUID, errorCode: String?, exitStatus: String?, details: LinkOutcome.ExitDetails, idempotencyKey: String
+    ) async throws {
         exits.append(errorCode)
+        exitDetails.append(details)
+    }
+
+    func failRecords(_ count: Int) { failingRecords = count }
+
+    func record(_ steps: [LinkStep], session: UUID, idempotencyKey: String) async throws {
+        if failingRecords > 0 {
+            failingRecords -= 1
+            throw LinkingError.server(status: 0)
+        }
+        recorded.append(contentsOf: steps)
     }
 
     func alternatives(connection: UUID) async throws -> [AlternativeRoute] { RiveraLinking.alternatives }
@@ -79,13 +96,15 @@ actor FakeLinkingAPI: LinkingAPI {
 final class FakeLauncher: LinkLauncher {
     var outcome: LinkOutcome
     private(set) var tokens: [String] = []
+    var steps: [LinkStep] = []
 
     init(_ outcome: LinkOutcome) {
         self.outcome = outcome
     }
 
-    func open(linkToken: String) async -> LinkOutcome {
+    func open(linkToken: String, onStep: @escaping @MainActor @Sendable (LinkStep) -> Void) async -> LinkOutcome {
         tokens.append(linkToken)
+        for step in steps { onStep(step) }
         return outcome
     }
 }
@@ -165,6 +184,35 @@ final class FakeLauncher: LinkLauncher {
 
         #expect(linking.step == .failed(code: "INSTITUTION_DOWN"))
         #expect(LinkMessages.text(for: "INSTITUTION_DOWN") != LinkMessages.text(for: "SOMETHING_NEW"))
+    }
+
+    @Test func aFailedAttemptReportsItsStepsAndPlaidIds() async throws {
+        let api = FakeLinkingAPI(statuses: [.ready])
+        await api.failRecords(1)  // the first upload is lost; the end of the attempt sends it again
+        let details = LinkOutcome.ExitDetails(sessionId: "sess-1", requestId: "req-1", institutionId: "ins_test")
+        let launcher = FakeLauncher(.exit(errorCode: "INVALID_MFA", exitStatus: "requires_code", details: details))
+        let at = RiveraLinking.expires
+        launcher.steps = [
+            LinkStep(name: "TRANSITION_VIEW", at: at, view: "MFA", mfaType: "DEVICE", sessionId: "sess-1"),
+            LinkStep(name: "ERROR", at: at, errorCode: "INVALID_MFA", sessionId: "sess-1"),
+        ]
+        let linking = model(api, launcher)
+        linking.begin(mode: .create)
+
+        await linking.start()
+
+        #expect(linking.step == .failed(code: "INVALID_MFA"))
+        #expect(await api.exitDetails == [details])
+        for _ in 0..<200 {
+            if await api.recorded.count == 2 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await api.recorded == launcher.steps)
+    }
+
+    @Test func anUnknownCodeIsShownSoItCanBeLookedUp() {
+        #expect(LinkMessages.text(for: "SOMETHING_NEW").contains("SOMETHING_NEW"))
+        #expect(!LinkMessages.text(for: "INVALID_MFA").contains("INVALID_MFA"))
     }
 
     @Test func noTokenFromTheServerMeansItIsNotReady() async throws {

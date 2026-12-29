@@ -32,7 +32,9 @@ from dollarguru.contexts.connectivity.application.health import (
 from dollarguru.contexts.connectivity.application.link_ports import (
     CredentialStoreLike,
     LinkAccount,
+    LinkDiagnostics,
     Linker,
+    LinkEvent,
     LinkSessionRow,
     LinkStore,
     NewProviderConnection,
@@ -236,14 +238,40 @@ async def exit_session(
     user_id: UUID,
     error_code: str | None,
     actor: str,
+    diagnostics: LinkDiagnostics | None = None,
 ) -> None:
     """The person closed Link. `error_code` is Plaid's short code only, never its message."""
     async with ws.tx(household_id) as tx:
         row = await tx.linking.get(session_id, lock=True)
         if row is None or row.user_id != user_id:
             raise NotFoundError("no such link session")
+        if diagnostics is not None:
+            await tx.linking.diagnose(session_id, diagnostics)
         if await tx.linking.finish(session_id, "exited", ws.clock.now(), error_code=error_code):
             await _audit(tx, actor, "link.exit", session_id, error=error_code or "none")
+
+
+async def record_events(
+    ws: LinkWorkspace,
+    household_id: UUID,
+    session_id: UUID,
+    *,
+    user_id: UUID,
+    provider_session_id: str | None,
+    events: Sequence[LinkEvent],
+) -> int:
+    """Steps inside the provider's screens, reported as they happen: an attempt that never
+    finishes (the app closed, the bank kept asking) still shows how far it got. Not audited:
+    diagnostics only, they change nothing about the session."""
+    async with ws.tx(household_id) as tx:
+        row = await tx.linking.get(session_id, lock=True)
+        if row is None or row.user_id != user_id:
+            raise NotFoundError("no such link session")
+        if provider_session_id is not None:
+            await tx.linking.diagnose(
+                session_id, LinkDiagnostics(provider_session_id=provider_session_id)
+            )
+        return len(events) if await tx.linking.add_events(session_id, events) else 0
 
 
 # ================================================================== worker side
@@ -429,6 +457,7 @@ __all__ = [
     "finish_link",
     "issue_token",
     "quota",
+    "record_events",
     "remove_at_provider",
     "session",
     "start",

@@ -8,6 +8,13 @@ public struct BiometricGate: Sendable {
 
     /// Re-lock after this long in the background (decision 4).
     public static let relockAfter: TimeInterval = 60
+    /// While Plaid's screens are up, the bank may send the person to its own app to approve the
+    /// sign-in. Locking removes the screen Plaid sits on and ends that sign-in, so allow longer.
+    public static let relockAfterInBankSignIn: TimeInterval = 600
+
+    public static func shouldRelock(away: TimeInterval, signingInToBank: Bool) -> Bool {
+        away >= (signingInToBank ? relockAfterInBankSignIn : relockAfter)
+    }
 
     public var isAvailable: Bool {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)

@@ -28,6 +28,28 @@ class LinkAccount:
 
 
 @dataclass(frozen=True, slots=True)
+class LinkEvent:
+    """One step inside the provider's own screens, as the app reported it. Codes only: never a
+    credential, an account, a search term or the provider's message."""
+
+    name: str  # OPEN, TRANSITION_VIEW, SUBMIT_CREDENTIALS, ERROR, EXIT, ...
+    at: datetime
+    view: str | None = None
+    error_code: str | None = None
+    mfa_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LinkDiagnostics:
+    """What identifies an attempt to the provider's support, and where it stopped."""
+
+    provider_session_id: str | None = None
+    provider_request_id: str | None = None
+    exit_status: str | None = None
+    institution_ext_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class LinkSessionRow:
     session_id: UUID
     user_id: UUID
@@ -106,6 +128,8 @@ class LinkStore(Protocol):
         error_code: str | None = None,
         connection_id: UUID | None = None,
     ) -> bool: ...
+    async def diagnose(self, session_id: UUID, found: LinkDiagnostics) -> None: ...
+    async def add_events(self, session_id: UUID, events: Sequence[LinkEvent]) -> bool: ...
     async def expire(self, at: datetime, keep_after: datetime) -> int: ...
     async def quota(self, provider: str, environment: str) -> Quota | None: ...
     async def count_item(self, provider: str, environment: str, at: datetime) -> int | None: ...

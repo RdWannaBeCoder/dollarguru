@@ -353,6 +353,60 @@ def test_unconfigured_worker_fails_the_session(env: Env) -> None:
         assert exited.json()["status"] == "failed"  # already finished: exit changes nothing
 
 
+def test_a_failed_attempt_keeps_plaids_ids_and_steps(env: Env) -> None:
+    hh = env.hh.a
+    steps = [
+        {"name": "TRANSITION_VIEW", "at": "2026-12-20T10:00:05-05:00", "view": "CREDENTIAL"},
+        {"name": "SUBMIT_MFA", "at": "2026-12-20T15:01:00Z", "mfa_type": "DEVICE"},
+        {"name": "ERROR", "at": "2026-12-20T15:02:00Z", "error_code": "INVALID_MFA"},
+    ]
+    with _client(env, hh) as c:
+        sid = c.post("/v1/link-sessions", json={}).json()["id"]
+        url = f"/v1/link-sessions/{sid}"
+        key = {"Idempotency-Key": str(uuid.uuid4())}
+        body = {"provider_session_id": "sess-1", "events": steps[:2]}
+        for _ in range(2):  # a retry of the same batch adds nothing
+            r = c.post(f"{url}/events", json=body, headers=key)
+            assert (r.status_code, r.json()) == (202, {"recorded": 2})
+        # Free text and unknown fields never get in: they could carry what the person typed.
+        for bad in (
+            {"events": [{**steps[0], "view": "my bank password"}]},
+            {"events": [{**steps[0], "institution_search_query": "x"}]},
+            {"events": []},
+        ):
+            assert c.post(f"{url}/events", json=bad).status_code == 422
+        r = c.post(
+            f"{url}/exit",
+            json={
+                "error_code": "INVALID_MFA",
+                "exit_status": "requires_code",
+                "provider_session_id": "sess-1",
+                "provider_request_id": "req-1",
+                "institution_id": "ins_900001",
+            },
+        )
+        assert (r.status_code, r.json()["status"]) == (200, "exited")
+        # Link doesn't order its callbacks: a step may arrive after the exit.
+        assert c.post(f"{url}/events", json={"events": steps[2:]}).json() == {"recorded": 1}
+        row = q(
+            env,
+            "SELECT error_code, exit_status, provider_session_id, provider_request_id, "
+            "institution_ext_id, events FROM link_session WHERE id = %s",
+            (sid,),
+        )[0]
+        assert row[:5] == ("INVALID_MFA", "requires_code", "sess-1", "req-1", "ins_900001")
+        assert [e["name"] for e in row[5]] == ["TRANSITION_VIEW", "SUBMIT_MFA", "ERROR"]
+        assert row[5][0]["at"] == "2026-12-20T15:00:05+00:00"
+        # A runaway loop fills up instead of growing without end.
+        batch = {"events": steps[:1] * 50}
+        recorded = [c.post(f"{url}/events", json=batch).json()["recorded"] for _ in range(10)]
+        assert recorded == [50] * 9 + [0]
+    with _client(env, hh, user="sam_user", role="adult") as c:
+        assert c.post(f"{url}/events", json={"events": steps}).status_code == 404
+    with _client(env, env.hh.b) as c:
+        assert c.post(f"{url}/events", json={"events": steps}).status_code == 404
+
+
 def test_sessions_belong_to_their_opener_and_household(env: Env) -> None:
     hh = env.hh.a
     with _client(env, hh) as c:
