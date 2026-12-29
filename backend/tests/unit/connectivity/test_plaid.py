@@ -178,6 +178,22 @@ async def test_sandbox_endpoints_are_refused_in_production() -> None:
     assert rec.requests == []
 
 
+@pytest.mark.anyio
+async def test_accounts_and_slow_calls() -> None:
+    rec = Recorder({"accounts": [], "item": {"item_id": "x"}, "request_id": "r"})
+    gw = gateway(rec)
+    await gw.get_accounts(TOKEN)
+    # The free, cached endpoint: never /accounts/balance/get, which is paid and asks the bank.
+    assert rec.requests[0].url.path == "/accounts/get"
+    rec.reply = {"accounts": [], "holdings": [], "securities": [], "liabilities": {}}
+    await gw.get_holdings(TOKEN)
+    await gw.get_liabilities(TOKEN)
+    rec.reply = {"accounts": [], "investment_transactions": [], "total_investment_transactions": 0}
+    await gw.get_investment_transactions(TOKEN, date(2025, 1, 1), date(2026, 12, 12), 0)
+    # Plaid reads the bank during the first of these calls: one to two minutes.
+    assert [r.extensions["timeout"]["read"] for r in rec.requests[1:]] == [150, 150, 150]
+
+
 # ======================================================================== wire format (pure)
 
 
@@ -286,7 +302,7 @@ async def test_full_run_then_nothing_new() -> None:
     fake.calls.clear()
     again = await pages(adapter, ctx(), first[-1].cursor)
     assert kinds(again) == []
-    assert [c[0] for c in fake.calls] == ["get_item", "sync_transactions"]
+    assert [c[0] for c in fake.calls] == ["get_item", "sync_transactions", "get_accounts"]
 
 
 @pytest.mark.anyio
@@ -374,6 +390,40 @@ async def test_optional_product_failure_does_not_block_the_run(failing: str) -> 
     names = [c[0] for c in fake.calls]
     assert names[:2] == ["get_item", "sync_transactions"]
     assert failing in names
+
+
+@pytest.mark.anyio
+async def test_investment_and_mortgage_accounts_arrive_without_their_products() -> None:
+    # /transactions/sync lists only accounts with transactions; the products that would bring
+    # the others can fail for days.
+    class BankingOnly(FakePlaid):
+        async def sync_transactions(self, access_token: SecretValue, cursor: str | None) -> Any:
+            body = await super().sync_transactions(access_token, cursor)
+            banking = [a for a in body["accounts"] if a["type"] in {"depository", "credit"}]
+            return {**body, "accounts": banking}
+
+    fake = BankingOnly(
+        errors={
+            "get_holdings": api_error("INTERNAL_SERVER_ERROR"),
+            "get_liabilities": api_error("INTERNAL_SERVER_ERROR"),
+        }
+    )
+    ps = await pages(PlaidAdapter(fake), ctx("link"), None)
+    seen = {a.external_account_id: a.kind for p in ps for a in p.accounts}
+    assert seen["pl-acc-tfsa"] == "investment"
+    assert seen["pl-acc-mtg"] == "mortgage"
+    balances = [str(i.payload["account_id"]) for p in ps for i in p.items if i.kind == "balance"]
+    assert sorted(balances) == ["pl-acc-cc", "pl-acc-chq", "pl-acc-mtg", "pl-acc-tfsa"]
+
+
+@pytest.mark.anyio
+async def test_accounts_failure_keeps_the_stage() -> None:
+    fake = FakePlaid(errors={"get_accounts": api_error("INTERNAL_SERVER_ERROR")})
+    start = wire.Cursor(stage="inv_txn", inv_off=2).dump()
+    ps = await pages(PlaidAdapter(fake), ctx(), start)
+    offsets = [c[1][2] for c in fake.calls if c[0] == "get_investment_transactions"]
+    assert offsets[0] == 2
+    assert next(p.note for p in ps if p.note).startswith("accounts: ")
 
 
 @pytest.mark.anyio
