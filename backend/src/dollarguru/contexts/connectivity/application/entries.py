@@ -11,6 +11,7 @@ from uuid import UUID
 
 from dollarguru.contexts.connectivity.application.ports import Tx, Workspace
 from dollarguru.contexts.ledger.application import manual
+from dollarguru.contexts.ledger.application.events import TRANSACTIONS_CHANGED, changed_rows
 from dollarguru.contexts.platform.application.audit import AuditEntry, record
 from dollarguru.core.money import Money
 
@@ -22,9 +23,10 @@ async def _audit(tx: Tx, actor: str, action: str, kind: str, target: UUID, **met
     await record(tx.audit, AuditEntry(actor, action, kind, str(target), meta=meta))
 
 
-async def _changed(tx: Tx, account_id: UUID) -> None:
+async def _changed(tx: Tx, account_id: UUID, *txn_ids: UUID) -> None:
+    payload = await changed_rows(tx.ledger, txn_ids)
     await tx.store.emit(
-        "ledger.transactions_changed", account_id, {"account_ids": [str(account_id)]}
+        TRANSACTIONS_CHANGED, account_id, {**payload, "account_ids": [str(account_id)]}
     )
 
 
@@ -57,7 +59,7 @@ async def add_transaction(
     async with ws.tx(household_id) as tx:
         txn_id, held = await manual.add_transaction(tx.ledger, ws.ids, spec, now=now)
         await _audit(tx, actor, "txn.create_manual", "txn", txn_id)
-        await _changed(tx, spec.account_id)
+        await _changed(tx, spec.account_id, txn_id)
     return txn_id, held
 
 
@@ -68,7 +70,7 @@ async def correct_transaction(
     async with ws.tx(household_id) as tx:
         new_id = await manual.correct_transaction(tx.ledger, ws.ids, txn_id, spec, now=now)
         await _audit(tx, actor, "txn.correct_manual", "txn", txn_id, replaced_by=str(new_id))
-        await _changed(tx, spec.account_id)
+        await _changed(tx, spec.account_id, txn_id, new_id)
     return new_id
 
 
@@ -79,4 +81,4 @@ async def void_transaction(ws: Workspace, household_id: UUID, txn_id: UUID, *, a
         await manual.void_transaction(tx.ledger, txn_id, now=now)
         await _audit(tx, actor, "txn.void_manual", "txn", txn_id)
         if row is not None:
-            await _changed(tx, row.account_id)
+            await _changed(tx, row.account_id, txn_id)

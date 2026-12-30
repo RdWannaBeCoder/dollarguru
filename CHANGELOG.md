@@ -4,6 +4,21 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.8 Transfers and categorization, PR 1: backend pipeline (`docs/specs/M1.8.md`)
+- **Every transaction gets a category, or goes to Review.** A worker job (`ledger:classify`) runs after every change to transactions and tries, in order: a linked transfer, your rules, the bank's own wording, a known merchant's default, Plaid's category when Plaid is confident. Each result keeps its step and reason. A person's edit is never overwritten, and running it again changes nothing.
+- **Transfers between your own accounts** are linked when the amounts are opposite, at most 5 days apart and at least one side looks like a transfer. When several partners fit, they are only suggested. A link breaks by itself when a side is removed or changes amount.
+- **Merchant names**: the same shop gets the same key from Plaid, a CSV or a PDF. Plaid's merchant, category and the bank's original wording are now kept with each transaction (adapter `plaid/2`: run `reproject` once for existing history).
+- CLI `ledger classify --household [--all]` and `ledger coverage --household` (counts only). Runbook `docs/runbooks/categorization.md`.
+- Migration `0012_categorization`: `txn_enrichment`, `ledger_edit`, `category_suggestion`; step and reason on `txn_annotation`; status on `transfer_link`. No API change.
+
+### Changed
+- Undoing an import is refused only when a person edited or linked its transactions; automatic categories don't count.
+- When the bank changes an amount, splits are adjusted in the same transaction (a split over several categories goes to Review). The monthly drill checks each transaction's current version.
+- A person's edits on a pending transaction, or on a manual entry that is then corrected, move to the row that replaces it.
+- Replaying older raw records (`reproject`) no longer brings an older amount or description back for a moment.
+- Transactions the bank removes, and decisions on possible duplicates, now raise `ledger.transactions_changed`.
+- `cli reproject` also works inside the worker container, where the database password comes from the vault.
+
 ### Added — Plaid connection diagnostics (`docs/specs/M1.3.md` §15)
 - A failed bank connection now records Plaid's exact error code, session id and each step inside Plaid's screens as it happens, so an attempt that never finishes still shows where it stopped. Codes only: nothing typed, searched or chosen, and no account data. Kept 7 days, shown on console **Ops › Sync › Latest attempts**.
 - API 0.6.0: `POST /v1/link-sessions/{id}/events`; the exit report takes Plaid's ids. Migration `0011_link_diagnostics`. Deploy the server before the app build.

@@ -167,17 +167,21 @@ erDiagram
 | source / certainty / source_ref | Provenance (principle 2). |
 | superseded_by | When a pending transaction posts, or a CSV row is matched to a provider row. |
 
-`TransactionAnnotation` (append-only, versioned): category splits, notes, tags, `is_excluded`, `budget_overrides`, `tax_relevance`, `business_flag`, `author` (user or `rule:<id>` or `agent:<session>`), `created_at`. The **current view** is the latest annotation. This gives the edit log (FR-441) and lets the agent's suggested categorizations show who made each change.
+`TransactionAnnotation` (append-only, versioned): category splits, notes, tags, `is_excluded`, `budget_overrides`, `tax_relevance`, `business_flag`, `author` (user or `rule:<id>` or `agent:<session>`), `created_at`. From M1.8 a version also says what decided it (`step`: `person`, `transfer`, `rule`, `wording`, `merchant`, `provider`, `claude`, `none`), the `reason`, whether it `needs_review`, and the engine version and inputs hash. A version whose step is `person` is never replaced by an automatic one. When the bank changes an amount or a pending row posts, the ledger writes the next version in the same transaction, so splits always add up. The **current view** is the latest annotation. This gives the edit log (FR-441) and lets the agent's suggested categorizations show who made each change.
 
 `Split(transaction_id, annotation_version, category_id, amount, person_id?, memo)`: split amounts must sum exactly to the transaction amount.
 
-`TransferLink(id, out_txn_id, in_txn_id, method (`rule`,`heuristic`,`user`), confidence)`: both legs become `kind=transfer` and are excluded from spend and income.
+`TransferLink(id, out_txn_id, in_txn_id, method (`rule`,`heuristic`,`user`), confidence)`: both legs are excluded from spend and income. From M1.8 a link has a `status` (`linked`, `suggested`, `rejected`, `broken`), and a row is in at most one `linked` pair. The outgoing leg takes its category from the account the money went to (a card payment, a TFSA contribution, a plain transfer); the incoming leg is always a plain transfer, so nothing counts twice.
+
+`TxnEnrichment(txn_id, bank_description, provider_merchant, provider_category, provider_confidence, merchant_key, merchant_name)`: what the wording says about a row, rebuildable from raw records and reference data. `merchant_key` is `sys:<key>` for a system merchant, else `name:<normalized name>`, whichever route the row came by.
+
+**Kinds and spending (M1.8).** `txn.kind` follows from the category and the link. Spending is the groups `essential` and `discretionary`, without linked, excluded, voided or held rows. Money back in a spending category is a `refund` and lowers that category's spending. Unsorted money in has the category `uncategorized` and the kind `income` until someone says what it was, so it is never spending. A whole mortgage or loan payment is a debt payment until M2.4 splits out the interest.
 
 ### 5.3 Categories, merchants, rules
 
 - `Category(id, household_id?, parent_id, name, group (`income`,`essential`,`discretionary`,`savings`,`debt`,`transfer`,`business`), tax_hint)`. Rows with null `household_id` are the system taxonomy; households add their own (FR-021).
 - `Merchant(id, canonical_name, aliases[], mcc?, website?, default_category_id, is_subscription_capable)`.
-- `Rule(id, household_id, priority, conditions_jsonb, actions_jsonb, origin (`user`,`learned`,`agent_suggested`), status, hit_count, last_hit_at)`. Conditions match description, merchant, amount range, account and day of month. Actions set category, merchant, tag, exclude, mark transfer or set business. Learned rules are proposed after repeated corrections and become active only when the user accepts them (FR-023). Rule evaluation is deterministic and ordered.
+- `Rule(id, household_id, priority, conditions_jsonb, actions_jsonb, origin (`user`,`learned`,`agent_suggested`), status, hit_count, last_hit_at)`. Conditions match merchant, description (contains, starts with, equals; never regular expressions), direction, amount range, account and day of month. Actions set category, tag, exclude, mark transfer or set business. Learned rules are proposed after repeated corrections and become active only when the user accepts them (FR-023). Rule evaluation is deterministic and ordered.
 
 ### 5.4 Balances
 

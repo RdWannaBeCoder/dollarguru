@@ -28,9 +28,12 @@ from dollarguru.contexts.connectivity.infrastructure.credentials import NoCreden
 from dollarguru.contexts.connectivity.infrastructure.parse_sandbox import SandboxParser
 from dollarguru.contexts.documents.application.extraction import LlmSettings
 from dollarguru.contexts.documents.application.ports import ReaderAnswer
+from dollarguru.contexts.ledger.application.classification import classify
+from dollarguru.contexts.ledger.infrastructure.classify_store import SqlClassifyStore
 from dollarguru.contexts.platform.application.keys import IntakeOpener, Kek
 from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.db.engine import make_engine, make_session_factory
+from dollarguru.db.session import household_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import Principal, current_principal
 from dollarguru.entrypoints.api import create_app
@@ -76,6 +79,7 @@ def env(
         # populate_extras wrote placeholder rows not sealed by this test's KEK.
         c.execute("DELETE FROM import_batch")
         c.execute("DELETE FROM extraction")
+        c.execute("DELETE FROM category_suggestion")
         c.execute("DELETE FROM llm_usage")
         c.execute("DELETE FROM import_profile")
         c.execute("DELETE FROM document")
@@ -308,6 +312,28 @@ async def test_undo_refused_after_an_annotation(rig: Rig) -> None:
     with pytest.raises(imports.ImportConflictError) as err:
         await imports.undo(rig.api, rig.hh, b.batch_id, actor="u")
     assert err.value.code == "annotated"
+
+
+@pytest.mark.anyio
+async def test_automatic_categories_do_not_block_undo(rig: Rig) -> None:
+    b = await rig.import_new(st.ofx(acctid="55500012"))
+    rows = q(
+        rig.env,
+        "SELECT t.id, t.posted_on FROM txn t JOIN raw_record r ON r.id = t.raw_record_ids[1] "
+        "WHERE r.import_batch_id = %s",
+        (b.batch_id,),
+    )
+    async with household_scope(rig.api.sessions, HouseholdId(rig.hh)) as session:
+        store = SqlClassifyStore(session)
+        assert (await classify(store, (date.min, date.max), now=datetime.now(UTC))).changed
+    await imports.undo(rig.api, rig.hh, b.batch_id, actor="u")
+    [(payload,)] = q(
+        rig.env,
+        "SELECT payload FROM outbox_event WHERE type = 'ledger.transactions_changed' "
+        "ORDER BY id DESC LIMIT 1",
+    )
+    days = [r[1] for r in rows]
+    assert (payload["from"], payload["to"]) == (min(days).isoformat(), max(days).isoformat())
 
 
 @pytest.mark.anyio

@@ -815,6 +815,7 @@ CREATE TABLE account (
   closed_on date,
   status text NOT NULL DEFAULT 'active'::text,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  ai_excluded boolean NOT NULL DEFAULT false,
   CONSTRAINT account_currency_fkey FOREIGN KEY (currency) REFERENCES currency(code),
   CONSTRAINT account_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT account_id_household_id_key UNIQUE (id, household_id),
@@ -1011,6 +1012,29 @@ ALTER TABLE category ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE category FORCE ROW LEVEL SECURITY;
 
+CREATE TABLE category_suggestion (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  descriptor text NOT NULL,
+  direction text NOT NULL,
+  account_kind account_kind NOT NULL,
+  model text NOT NULL,
+  taxonomy_version text NOT NULL,
+  category_id uuid,
+  llm_usage_id uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT category_suggestion_category_id_fkey FOREIGN KEY (category_id) REFERENCES category(id),
+  CONSTRAINT category_suggestion_direction_check CHECK ((direction = ANY (ARRAY['in'::text, 'out'::text]))),
+  CONSTRAINT category_suggestion_household_id_descriptor_direction_accou_key UNIQUE (household_id, descriptor, direction, account_kind, model, taxonomy_version),
+  CONSTRAINT category_suggestion_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT category_suggestion_llm_usage_id_household_id_fkey FOREIGN KEY (llm_usage_id, household_id) REFERENCES llm_usage(id, household_id),
+  CONSTRAINT category_suggestion_pkey PRIMARY KEY (id)
+);
+
+ALTER TABLE category_suggestion ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE category_suggestion FORCE ROW LEVEL SECURITY;
+
 CREATE TABLE connection (
   id uuid NOT NULL,
   household_id uuid NOT NULL,
@@ -1075,7 +1099,7 @@ CREATE TABLE consent (
   revoked_at timestamp with time zone,
   CONSTRAINT consent_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT consent_id_household_id_key UNIQUE (id, household_id),
-  CONSTRAINT consent_kind_known CHECK ((kind = ANY (ARRAY['account_access'::text, 'ai_access'::text, 'ai_memory'::text, 'email_ingest'::text, 'advisor_share'::text, 'llm_document_extraction'::text]))),
+  CONSTRAINT consent_kind_known CHECK ((kind = ANY (ARRAY['account_access'::text, 'ai_access'::text, 'ai_memory'::text, 'email_ingest'::text, 'advisor_share'::text, 'llm_document_extraction'::text, 'llm_categorization'::text]))),
   CONSTRAINT consent_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id),
   CONSTRAINT consent_pkey PRIMARY KEY (id)
 );
@@ -1449,6 +1473,27 @@ CREATE TABLE intake_key (
   CONSTRAINT intake_key_version_check CHECK ((version >= 1))
 );
 
+CREATE TABLE ledger_edit (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  actor text NOT NULL,
+  action text NOT NULL,
+  detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+  undoes uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT ledger_edit_action_check CHECK ((action ~ '^[a-z_]{1,40}$'::text)),
+  CONSTRAINT ledger_edit_detail_check CHECK ((jsonb_typeof(detail) = 'object'::text)),
+  CONSTRAINT ledger_edit_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT ledger_edit_id_household_id_key UNIQUE (id, household_id),
+  CONSTRAINT ledger_edit_pkey PRIMARY KEY (id),
+  CONSTRAINT ledger_edit_undoes_household_id_fkey FOREIGN KEY (undoes, household_id) REFERENCES ledger_edit(id, household_id),
+  CONSTRAINT ledger_edit_undoes_key UNIQUE (undoes)
+);
+
+ALTER TABLE ledger_edit ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE ledger_edit FORCE ROW LEVEL SECURITY;
+
 CREATE TABLE link_session (
   id uuid NOT NULL,
   household_id uuid NOT NULL,
@@ -1537,7 +1582,7 @@ CREATE TABLE llm_usage (
   CONSTRAINT llm_usage_input_tokens_check CHECK ((input_tokens >= 0)),
   CONSTRAINT llm_usage_output_tokens_check CHECK ((output_tokens >= 0)),
   CONSTRAINT llm_usage_pkey PRIMARY KEY (id),
-  CONSTRAINT llm_usage_purpose_check CHECK ((purpose = 'statement_extraction'::text))
+  CONSTRAINT llm_usage_purpose_check CHECK ((purpose = ANY (ARRAY['statement_extraction'::text, 'categorization'::text])))
 );
 
 ALTER TABLE llm_usage ENABLE ROW LEVEL SECURITY;
@@ -1807,10 +1852,15 @@ CREATE TABLE rule (
   status text NOT NULL DEFAULT 'active'::text,
   hit_count integer NOT NULL DEFAULT 0,
   last_hit_at timestamp with time zone,
+  name text,
+  created_by text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT rule_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT rule_name_check CHECK (((name IS NULL) OR ((length(name) >= 1) AND (length(name) <= 80)))),
   CONSTRAINT rule_origin_check CHECK ((origin = ANY (ARRAY['user'::text, 'learned'::text, 'agent_suggested'::text]))),
   CONSTRAINT rule_pkey PRIMARY KEY (id),
-  CONSTRAINT rule_status_check CHECK ((status = ANY (ARRAY['proposed'::text, 'active'::text, 'disabled'::text])))
+  CONSTRAINT rule_status_check CHECK ((status = ANY (ARRAY['proposed'::text, 'active'::text, 'disabled'::text, 'dismissed'::text])))
 );
 
 ALTER TABLE rule ENABLE ROW LEVEL SECURITY;
@@ -1890,14 +1940,21 @@ CREATE TABLE transfer_link (
   in_txn_id uuid NOT NULL,
   method text NOT NULL,
   confidence numeric(4,3) NOT NULL,
+  status text NOT NULL DEFAULT 'linked'::text,
+  engine_version text,
+  fx_rate numeric(18,10),
+  decided_by text,
+  decided_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT transfer_link_check CHECK ((out_txn_id <> in_txn_id)),
   CONSTRAINT transfer_link_confidence_check CHECK (((confidence >= (0)::numeric) AND (confidence <= (1)::numeric))),
+  CONSTRAINT transfer_link_decided CHECK (((status <> 'rejected'::text) OR (decided_at IS NOT NULL))),
+  CONSTRAINT transfer_link_fx_rate_check CHECK (((fx_rate IS NULL) OR (fx_rate > (0)::numeric))),
   CONSTRAINT transfer_link_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT transfer_link_in_txn_id_household_id_fkey FOREIGN KEY (in_txn_id, household_id) REFERENCES txn(id, household_id),
-  CONSTRAINT transfer_link_in_txn_id_key UNIQUE (in_txn_id),
   CONSTRAINT transfer_link_out_txn_id_household_id_fkey FOREIGN KEY (out_txn_id, household_id) REFERENCES txn(id, household_id),
-  CONSTRAINT transfer_link_out_txn_id_key UNIQUE (out_txn_id),
-  CONSTRAINT transfer_link_pkey PRIMARY KEY (id)
+  CONSTRAINT transfer_link_pkey PRIMARY KEY (id),
+  CONSTRAINT transfer_link_status_check CHECK ((status = ANY (ARRAY['linked'::text, 'suggested'::text, 'rejected'::text, 'broken'::text])))
 );
 
 ALTER TABLE transfer_link ENABLE ROW LEVEL SECURITY;
@@ -1964,8 +2021,17 @@ CREATE TABLE txn_annotation (
   tax_relevance text,
   author text NOT NULL,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  step text NOT NULL DEFAULT 'person'::text,
+  reason text,
+  needs_review boolean NOT NULL DEFAULT false,
+  engine_version text,
+  inputs_hash text,
+  edit_id uuid,
+  CONSTRAINT txn_annotation_edit_fkey FOREIGN KEY (edit_id, household_id) REFERENCES ledger_edit(id, household_id),
+  CONSTRAINT txn_annotation_engine CHECK (((engine_version IS NULL) = (inputs_hash IS NULL))),
   CONSTRAINT txn_annotation_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT txn_annotation_pkey PRIMARY KEY (txn_id, version),
+  CONSTRAINT txn_annotation_step_check CHECK ((step = ANY (ARRAY['person'::text, 'transfer'::text, 'rule'::text, 'wording'::text, 'merchant'::text, 'provider'::text, 'claude'::text, 'none'::text]))),
   CONSTRAINT txn_annotation_txn_id_household_id_fkey FOREIGN KEY (txn_id, household_id) REFERENCES txn(id, household_id) ON DELETE CASCADE,
   CONSTRAINT txn_annotation_txn_id_version_household_id_key UNIQUE (txn_id, version, household_id)
 );
@@ -1999,6 +2065,28 @@ CREATE TABLE txn_duplicate_review (
 ALTER TABLE txn_duplicate_review ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE txn_duplicate_review FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE txn_enrichment (
+  txn_id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  bank_description text,
+  provider_merchant text,
+  provider_category text,
+  provider_confidence text,
+  merchant_key text,
+  merchant_name text,
+  engine_version text,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT txn_enrichment_check CHECK (((merchant_key IS NULL) = (merchant_name IS NULL))),
+  CONSTRAINT txn_enrichment_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT txn_enrichment_merchant_key_check CHECK (((merchant_key IS NULL) OR (merchant_key ~ '^(sys|name):.+$'::text))),
+  CONSTRAINT txn_enrichment_pkey PRIMARY KEY (txn_id),
+  CONSTRAINT txn_enrichment_txn_id_household_id_fkey FOREIGN KEY (txn_id, household_id) REFERENCES txn(id, household_id) ON DELETE CASCADE
+);
+
+ALTER TABLE txn_enrichment ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE txn_enrichment FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE txn_split (
   txn_id uuid NOT NULL,
@@ -2088,6 +2176,8 @@ CREATE INDEX import_batch_recent ON public.import_batch USING btree (household_i
 
 CREATE INDEX institution_notice_active ON public.institution_notice USING btree (institution_id) WHERE (ends_at IS NULL);
 
+CREATE INDEX ledger_edit_recent ON public.ledger_edit USING btree (household_id, created_at DESC, id);
+
 CREATE INDEX link_session_expiry ON public.link_session USING btree (household_id, expires_at);
 
 CREATE INDEX llm_usage_month ON public.llm_usage USING btree (household_id, created_at);
@@ -2122,11 +2212,21 @@ CREATE INDEX raw_record_connection_received ON public.raw_record USING btree (co
 
 CREATE INDEX raw_record_import_batch ON public.raw_record USING btree (import_batch_id) WHERE (import_batch_id IS NOT NULL);
 
+CREATE INDEX rule_order ON public.rule USING btree (household_id, priority, id) WHERE (status = 'active'::text);
+
 CREATE INDEX sync_change_household_xid ON public.sync_change USING btree (household_id, change_xid);
 
 CREATE INDEX sync_change_system_xid ON public.sync_change USING btree (change_xid) WHERE (household_id IS NULL);
 
 CREATE INDEX sync_run_connection_started ON public.sync_run USING btree (connection_id, started_at DESC);
+
+CREATE INDEX transfer_link_in ON public.transfer_link USING btree (in_txn_id);
+
+CREATE UNIQUE INDEX transfer_link_in_linked ON public.transfer_link USING btree (in_txn_id) WHERE (status = 'linked'::text);
+
+CREATE UNIQUE INDEX transfer_link_out_linked ON public.transfer_link USING btree (out_txn_id) WHERE (status = 'linked'::text);
+
+CREATE UNIQUE INDEX transfer_link_pair ON public.transfer_link USING btree (out_txn_id, in_txn_id) WHERE (status <> 'broken'::text);
 
 CREATE INDEX txn_account_date ON public.txn USING btree (account_id, posted_on DESC);
 
@@ -2134,9 +2234,15 @@ CREATE INDEX txn_account_posted ON public.txn USING btree (account_id, posted_on
 
 CREATE INDEX txn_dedupe ON public.txn USING btree (household_id, dedupe_key);
 
+CREATE INDEX txn_household_day ON public.txn USING btree (household_id, posted_on DESC, id);
+
 CREATE INDEX txn_household_dedupe ON public.txn USING btree (household_id, dedupe_key);
 
+CREATE INDEX txn_annotation_edit ON public.txn_annotation USING btree (edit_id) WHERE (edit_id IS NOT NULL);
+
 CREATE INDEX txn_duplicate_review_pending ON public.txn_duplicate_review USING btree (household_id) WHERE (status = 'pending'::text);
+
+CREATE INDEX txn_enrichment_merchant ON public.txn_enrichment USING btree (household_id, merchant_key) WHERE (merchant_key IS NOT NULL);
 
 CREATE INDEX webauthn_credential_user ON public.webauthn_credential USING btree (user_id);
 
@@ -2210,6 +2316,10 @@ CREATE POLICY category_update ON category AS PERMISSIVE FOR UPDATE TO public
 CREATE POLICY category_write ON category AS PERMISSIVE FOR INSERT TO public
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY hh_isolation ON category_suggestion AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
 CREATE POLICY hh_isolation ON connection AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2278,6 +2388,10 @@ CREATE POLICY hh_isolation ON import_profile AS PERMISSIVE FOR ALL TO public
   WITH CHECK ((household_id = app_household()));
 
 CREATE POLICY hh_isolation ON insight AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON ledger_edit AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
@@ -2407,6 +2521,10 @@ CREATE POLICY hh_isolation ON txn_duplicate_review AS PERMISSIVE FOR ALL TO publ
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY hh_isolation ON txn_enrichment AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
 CREATE POLICY hh_isolation ON txn_split AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2435,6 +2553,8 @@ CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.balance_obser
 CREATE TRIGGER category_parent_check BEFORE INSERT OR UPDATE OF parent_id, household_id ON public.category FOR EACH ROW EXECUTE FUNCTION category_parent_check();
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.category FOR EACH ROW EXECUTE FUNCTION sync_log('category', 'household_id', 'id');
+
+CREATE TRIGGER category_suggestion_category_check BEFORE INSERT OR UPDATE OF category_id ON public.category_suggestion FOR EACH ROW WHEN ((new.category_id IS NOT NULL)) EXECUTE FUNCTION txn_split_category_check();
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.connection FOR EACH ROW EXECUTE FUNCTION sync_log('connection', 'household_id', 'id');
 
@@ -2509,6 +2629,8 @@ GRANT INSERT, SELECT ON balance_observation TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON category TO dg_app;
 
+GRANT INSERT, SELECT ON category_suggestion TO dg_app;
+
 GRANT DELETE, INSERT, SELECT, UPDATE ON connection TO dg_app;
 
 GRANT INSERT, SELECT, UPDATE ON consent TO dg_app;
@@ -2544,6 +2666,8 @@ GRANT SELECT ON institution TO dg_app;
 GRANT SELECT ON institution_notice TO dg_app;
 
 GRANT INSERT, SELECT ON intake_key TO dg_app;
+
+GRANT INSERT, SELECT ON ledger_edit TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON link_session TO dg_app;
 
@@ -2596,6 +2720,8 @@ GRANT INSERT, SELECT ON txn_annotation TO dg_app;
 GRANT SELECT ON txn_current TO dg_app;
 
 GRANT INSERT, SELECT, UPDATE ON txn_duplicate_review TO dg_app;
+
+GRANT INSERT, SELECT, UPDATE ON txn_enrichment TO dg_app;
 
 GRANT INSERT, SELECT ON txn_split TO dg_app;
 

@@ -101,6 +101,7 @@ async def test_amounts_keep_every_digit() -> None:
     assert sent.headers["plaid-client-id"] == "client-id-x"
     assert sent.headers["plaid-secret"] == "secret-x"
     assert "cursor" not in rec.body()  # the first call sends no cursor
+    assert rec.body()["options"] == {"include_original_description": True}
 
 
 @pytest.mark.anyio
@@ -250,6 +251,28 @@ def test_project_signs_money_out_negative_and_owed_balances_negative() -> None:
     assert isinstance(p, TxnFact)
     assert p.posted_on is None
     assert p.description == "FreshCo"
+    # What categorization reads travels beside the description that duplicate detection uses.
+    assert (p.bank_description, p.provider_merchant, p.provider_category) == (
+        "FRESHCO",
+        "FreshCo",
+        None,
+    )
+    rich = _raw(
+        "txn",
+        {
+            **txn.payload,
+            "original_description": "FRESHCO #4412 OTTAWA ON",
+            "personal_finance_category": {
+                "detailed": "FOOD_AND_DRINK_GROCERIES",
+                "confidence_level": "HIGH",
+            },
+        },
+    )
+    (r,) = wire.project(rich)
+    assert isinstance(r, TxnFact)
+    assert r.description == "FRESHCO"
+    assert r.bank_description == "FRESHCO #4412 OTTAWA ON"
+    assert (r.provider_category, r.provider_confidence) == ("FOOD_AND_DRINK_GROCERIES", "HIGH")
     removed = _raw("txn", {"removed": True, "transaction_id": "t1", "account_id": "a"})
     assert wire.project(removed) == [TxnRemoval("a", "t1")]
     card = _raw(

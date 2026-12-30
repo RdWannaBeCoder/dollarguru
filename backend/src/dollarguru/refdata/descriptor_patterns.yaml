@@ -1,0 +1,160 @@
+# What a bank's own wording means (docs/specs/M1.8.md §3.1, step 3). Written by us from general
+# knowledge of Canadian bank statements, not copied from any list.
+#
+# `any` holds phrases in "words" form: upper case, punctuation as single spaces ("TFR-TO C/C" is
+# "TFR TO C C"). A phrase matches whole words only. The longest matching phrase wins, so
+# "E TRANSFER" beats "TRANSFER"; on a tie, the entry listed first. So keep phrases short:
+# "TRANSFER TO" would beat "E TRANSFER" on "E-TRANSFER TO SAM".
+#
+# Fields:
+#   key          stable; stored as the reason ("wording:<key>")
+#   any          phrases
+#   first        true: tried before the others whatever its length ("TRANSFER TO X TFSA")
+#   direction    in | out (default: both)
+#   accounts     account kinds it applies to (default: any)
+#   category     system category key; null = we know what it is but not what it was for, so the
+#                row goes to Review instead of on to the provider's guess
+#   evidence     strong | etransfer | none | against: what it says for transfer pairing
+#   merchant     true when the wording also names who was paid (a lender, an employer)
+patterns:
+  # ── cards and plain transfers
+  - key: card_payment_received
+    any: ["PAYMENT THANK YOU", "PAYMENT RECEIVED", "PAIEMENT MERCI", "THANK YOU FOR YOUR PAYMENT", "PAYMENT FROM", "PAYMENT"]
+    direction: in
+    accounts: [credit_card, line_of_credit, loan, mortgage]
+    category: transfer
+    evidence: strong
+  - key: card_payment
+    any: ["CREDIT CARD PAYMENT", "CARD PAYMENT", "VISA PAYMENT", "MASTERCARD PAYMENT", "MC PAYMENT", "AMEX PAYMENT", "PAYMENT TO VISA", "PAYMENT TO MASTERCARD", "TFR TO C C", "TRANSFER TO CREDIT CARD", "SCOTIABANK VISA", "RBC VISA", "TD VISA", "CIBC VISA", "BMO MASTERCARD", "TANGERINE MASTERCARD"]
+    direction: out
+    category: credit_card_payment
+    evidence: strong
+  - key: transfer
+    any: ["TRANSFER", "TFR", "VIREMENT", "TRANSFERT"]
+    category: transfer
+    evidence: strong
+  - key: etransfer
+    any: ["E TRANSFER", "ETRANSFER", "E TFR", "INTERAC TRANSFER", "EMAIL MONEY TRF", "EMAIL MONEY TRANSFER", "VIREMENT INTERAC"]
+    category: null
+    evidence: etransfer
+  # ── contributions and withdrawals
+  - key: tfsa_contribution
+    first: true
+    any: ["TFSA"]
+    direction: out
+    category: savings_tfsa
+    evidence: strong
+  - key: rrsp_contribution
+    first: true
+    any: ["RRSP", "RSP"]
+    direction: out
+    category: savings_rrsp
+    evidence: strong
+  - key: resp_contribution
+    first: true
+    any: ["RESP"]
+    direction: out
+    category: savings_resp
+    evidence: strong
+  - key: fhsa_contribution
+    first: true
+    any: ["FHSA"]
+    direction: out
+    category: savings_fhsa
+    evidence: strong
+  - key: investment_purchase
+    any: ["WEALTHSIMPLE", "QUESTRADE", "MUTUAL FUND", "MUTUAL FUNDS", "INVESTMENT PURCHASE", "INVESTMENT", "SCOTIA ITRADE", "ITRADE"]
+    direction: out
+    category: savings_non_registered
+    evidence: strong
+  - key: contribution_received
+    any: ["CONTRIBUTION"]
+    direction: in
+    category: transfer
+    evidence: strong
+  - key: plan_withdrawal
+    any: ["TFSA", "TFSA WD", "TFSA WITHDRAWAL", "WEALTHSIMPLE", "QUESTRADE", "INVESTMENT REDEMPTION", "MUTUAL FUND REDEMPTION"]
+    direction: in
+    category: transfer
+    evidence: strong
+  # ── debt
+  - key: mortgage_payment
+    any: ["MORTGAGE", "MTG", "MTGE", "HYPOTHEQUE"]
+    direction: out
+    category: mortgage_principal
+    evidence: strong
+    merchant: true
+  - key: loan_payment
+    any: ["LOAN PAYMENT", "LOAN PMT", "LOAN", "AUTO FIN PMT", "AUTO FINANCE", "CAR LOAN", "AUTO LOAN", "STUDENT LOAN", "NSLSC", "LOC PAYMENT", "LINE OF CREDIT PAYMENT", "SCL PAYMENT"]
+    direction: out
+    category: loan_principal
+    evidence: strong
+    merchant: true
+  - key: interest_charge
+    any: ["INTEREST CHARGE", "INTEREST CHARGES", "PURCHASE INTEREST", "CASH ADVANCE INTEREST", "LOC INTEREST", "LOAN INTEREST", "OVERDRAFT INTEREST", "OD INTEREST", "INTEREST", "INTERET"]
+    direction: out
+    category: loan_interest
+    evidence: against
+  # ── fees
+  - key: bank_fee
+    any: ["SERVICE CHARGE", "SERVICE FEE", "MONTHLY FEE", "MONTHLY ACCOUNT FEE", "ACCOUNT FEE", "ACCT FEE", "OVERDRAFT FEE", "OVERDRAFT PROTECTION FEE", "NSF FEE", "NSF CHARGE", "ABM FEE", "ATM FEE", "ANNUAL FEE", "E TRANSFER FEE", "INTERAC E TRANSFER FEE", "FOREIGN CURRENCY CONVERSION", "TRANSACTION FEE", "WIRE FEE", "CASH ADVANCE FEE"]
+    category: bank_fees
+    evidence: against
+  # ── income
+  - key: payroll
+    any: ["PAYROLL", "PAYROLL DEP", "PAYROLL DEPOSIT", "SALARY", "DIRECT DEPOSIT PAY", "PAIE"]
+    direction: in
+    category: salary
+    evidence: against
+    merchant: true
+  - key: interest_earned
+    any: ["INTEREST", "INTEREST CREDIT", "INTEREST PAID", "INTEREST EARNED", "DEPOSIT INTEREST", "CREDIT INTEREST", "SAVINGS INTEREST"]
+    direction: in
+    category: interest_income
+    evidence: against
+  - key: dividend
+    any: ["DIVIDEND", "DIVIDENDS"]
+    direction: in
+    category: dividend_income
+    evidence: against
+  - key: government_benefit
+    any: ["CANADA CHILD BENEFIT", "CHILD BENEFIT", "CCB", "CANADA FED", "CANADA PRO", "GST HST CREDIT", "GST CREDIT", "GST", "GST HST", "CLIMATE ACTION INCENTIVE", "CANADA CARBON REBATE", "ONTARIO TRILLIUM", "OTB", "TRILLIUM", "CANADA PENSION PLAN", "CPP", "OLD AGE SECURITY", "OAS", "EMPLOYMENT INSURANCE", "CANADA EI", "WORKERS BENEFIT"]
+    direction: in
+    category: benefits
+    evidence: against
+  - key: tax_refund
+    any: ["TAX REFUND", "INCOME TAX REFUND", "CANADA RIT", "CRA REFUND", "CRA"]
+    direction: in
+    category: refunds_rebates
+    evidence: against
+  - key: cash_back
+    any: ["CASH BACK", "CASHBACK", "CASH BACK REWARD", "REWARDS CREDIT", "STATEMENT CREDIT"]
+    direction: in
+    category: refunds_rebates
+    evidence: against
+  # ── tax
+  - key: tax_instalment
+    any: ["TAX INSTALMENT", "TAX INSTALLMENT", "CRA INSTALMENT", "CRA INSTALLMENT", "INSTALMENT PAYMENT CRA", "PERSONAL TAX INSTALMENT"]
+    direction: out
+    category: tax_instalment
+    evidence: against
+  - key: tax_payment
+    any: ["CRA TAX OWING", "TAX OWING", "CANADA REVENUE AGENCY", "CRA PAYMENT", "TAX PAYMENT CRA"]
+    direction: out
+    category: tax_payment
+    evidence: against
+  # ── cash, cheques and deposits
+  - key: cash_withdrawal
+    any: ["ATM WITHDRAWAL", "ABM WITHDRAWAL", "ABM WD", "ATM WD", "CASH WITHDRAWAL", "CASH ADVANCE", "INTERAC CASH WITHDRAWAL"]
+    direction: out
+    category: cash_withdrawal
+    evidence: against
+  - key: withdrawal
+    any: ["WITHDRAWAL"]
+    direction: out
+    category: null
+    evidence: none
+  - key: cheque
+    any: ["CHEQUE", "CHQ", "CHEQUE DEPOSIT", "MOBILE CHEQUE DEPOSIT", "MOBILE DEPOSIT", "BRANCH DEPOSIT", "ATM DEPOSIT", "ABM DEPOSIT", "CASH DEPOSIT", "BANK DRAFT", "WIRE TRANSFER"]
+    category: null
+    evidence: none

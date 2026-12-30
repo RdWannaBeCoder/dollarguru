@@ -112,9 +112,11 @@ sequenceDiagram
     W->>W: project(raw → Transaction / Holding / Balance)
     W->>W: dedupe (dedupe_key, pending→posted, possible duplicates held for review)
     W->>DB: SyncRun(outcome, counts), data-quality findings, next_sync_at
-    W->>W: transfer pairing (amount ± fx, ±3 days, own accounts)
-    W->>W: categorize (user rules → learned rules → merchant default → ML/LLM suggestion)
-    W->>DB: Transaction + TransactionAnnotation + OutboxEvent(TransactionsChanged)
+    W->>DB: OutboxEvent(TransactionsChanged: accounts and days)
+    W->>W: outbox consumer → job ledger:classify (one at a time per household)
+    W->>W: transfer pairing (equal amounts, same currency, up to 5 days apart, own accounts)
+    W->>W: categorize (link → rules → bank wording → merchant default → provider's category → Claude suggestion)
+    W->>DB: TransactionAnnotation versions + TransferLinks
     W->>W: outbox consumer → recompute BudgetPeriods, RecurringSeries, Forecast
     W->>W: detectors → FinancialEvent → Insight (dedupe, severity)
     W->>W: notifier → APNs (respecting budget and quiet hours)
@@ -124,7 +126,7 @@ sequenceDiagram
 - **Fast spend signals (ADR-022)** fill the hours between Plaid syncs. Neither is a source of record: each becomes a `RawRecord` that the dedupe step later matches to the provider or statement transaction (amount, card, merchant similarity, ±2 days), and unmatched signals expire into a review list after 10 days.
     - **Apple Wallet taps (primary).** iOS lets no app read another app's notifications, so the bank apps' push alerts can't be used. Instead, each person adds the Shortcuts *Transaction* automation ("when I pay with any Wallet card") pointing to DollarGuru's App Intent *Log card purchase*. The intent receives the amount, merchant and card name and posts them to `/v1/signals/wallet-tap` as `RawRecord(kind=wallet_tap, source=wallet_tap)`. It covers Apple Pay only: physical-card and card-number purchases and e-Transfers are not seen, and the automation does not always fire. A card-name → account mapping is set once in the app.
     - **Bank alert emails (optional, per person).** For card and e-Transfer alerts that Wallet can't see, through the person's `EmailRoute` (§3.4).
-- **Categorization order** is deterministic: (1) user rules, (2) accepted learned rules, (3) merchant default, (4) a model suggestion. The model is a small classifier trained on your own corrections, or a Claude Haiku call batched per sync, cached per normalized description. Model output is stored as `certainty=estimated` with `author=model`, and the UI shows it as a suggestion until it is confirmed or a rule covers it.
+- **Categorization order** is deterministic: (0) a person's edit, never overwritten, (1) a linked transfer, (2) your rules, including learned ones you accepted, in your order, (3) the bank's own wording (`refdata/descriptor_patterns.yaml`), (4) merchant default, (5) the provider's category when the provider is confident, (6) a model suggestion, (7) nothing: Review. Steps 0 to 5 are built (M1.8 PR 1, `docs/runbooks/categorization.md`). The model step comes in PR 2 as a Claude Haiku call, off by default, batched and cached per normalized description. Model output is stored as `certainty=estimated` with `author=model`, and the UI shows it as a suggestion until it is confirmed or a rule covers it.
 - **Recurring detection** groups by merchant and normalized amount, fits a cadence (weekly to annual) by interval statistics, and needs three or more occurrences or user confirmation. Its tolerance absorbs price changes, and a price change raises a `price_increase` event (FR-063).
 
 ### 3.2 Proactive loop (Module 20, Module 14)

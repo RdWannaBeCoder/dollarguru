@@ -16,6 +16,8 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
+from dollarguru.contexts.ledger.application.events import Places
+from dollarguru.contexts.ledger.application.versions import VersionStore, carry_edits, refit
 from dollarguru.core.money import Money
 from dollarguru.core.provenance import Certainty, DataSource
 from dollarguru.engines import dedupe
@@ -61,6 +63,22 @@ class TxnInput:
     original_amount: Money | None = None
     fx_rate: Decimal | None = None
     kind: str | None = None
+    # What the provider says about the row (`txn_enrichment`, M1.8 §3.2).
+    bank_description: str | None = None
+    provider_merchant: str | None = None
+    provider_category: str | None = None
+    provider_confidence: str | None = None
+
+    @property
+    def enriched(self) -> bool:
+        return any(
+            (
+                self.bank_description,
+                self.provider_merchant,
+                self.provider_category,
+                self.provider_confidence,
+            )
+        )
 
     @property
     def resolved_kind(self) -> str:
@@ -92,6 +110,7 @@ class ApplyReport:
     suspected_duplicates: int = 0
     balances_new: int = 0
     txns_removed: int = 0
+    txns_enriched: int = 0
     accounts: set[UUID] = field(default_factory=set[UUID])
     first_day: date | None = None
     last_day: date | None = None
@@ -105,6 +124,7 @@ class ApplyReport:
             "suspected_duplicates": self.suspected_duplicates,
             "balances_new": self.balances_new,
             "txns_removed": self.txns_removed,
+            "txns_enriched": self.txns_enriched,
         }
 
     def touch(self, account_id: UUID, day: date | None) -> None:
@@ -114,9 +134,13 @@ class ApplyReport:
             self.last_day = day if self.last_day is None else max(self.last_day, day)
 
 
-class ProjectionStore(Protocol):
+class ProjectionStore(VersionStore, Places, Protocol):
     async def upsert_txn(self, txn: TxnInput, dedupe_key: str) -> str:
         """Insert or update; returns "new", "updated" or "unchanged"."""
+        ...
+
+    async def save_enrichment(self, txn: TxnInput) -> bool:
+        """Keep what the provider says about the row; False when nothing changed."""
         ...
 
     async def candidates(self, account_id: UUID, start: date, end: date) -> list[Candidate]:
@@ -171,6 +195,7 @@ async def review_new(store: ProjectionStore, ids: Ids, t: TxnInput, report: Appl
         pending = dedupe.match_pending(me, pool)
         if pending is not None and await store.supersede(pending, t.txn_id):
             report.superseded += 1
+            await carry_edits(store, pending, t.txn_id)
         pool = [c for c in pool if c.txn_id != pending]
     decided = await store.decided_pairs(t.txn_id)
     for d in dedupe.suspected_duplicates(me, pool, decided):
@@ -191,13 +216,20 @@ async def apply(
     voided, never deleted, after the batch's own upserts (Plaid sends a pending row's removal
     in the same page as the posted row that replaces it)."""
     report = report or ApplyReport()
+    if txns or removals:
+        await store.lock_ledger()
     for t in sorted(txns, key=lambda x: (x.posted_on is not None, str(x.txn_id))):
         key = dedupe.dedupe_key(t.account_id, t.posted_on, t.amount, t.description)
         outcome = await store.upsert_txn(t, key)
         setattr(report, f"txns_{outcome}", getattr(report, f"txns_{outcome}") + 1)
-        report.touch(t.account_id, _candidate(t).day)
-        if outcome == "unchanged":
+        enriched = t.enriched and await store.save_enrichment(t)
+        report.txns_enriched += enriched
+        changed = outcome != "unchanged"
+        report.touch(t.account_id, _candidate(t).day if changed or enriched else None)
+        if not changed:
             continue
+        if outcome == "updated":
+            await refit(store, t.txn_id)
         await review_new(store, ids, t, report)
     for b in balances:
         if await store.add_balance(b):
@@ -206,5 +238,6 @@ async def apply(
     for removed_id, account_id, at in removals:
         if await store.void_txn(removed_id, PROVIDER_REMOVED, at):
             report.txns_removed += 1
-            report.touch(account_id, None)
+            place = await store.txn_place(removed_id)
+            report.touch(account_id, place[1] if place else None)
     return report

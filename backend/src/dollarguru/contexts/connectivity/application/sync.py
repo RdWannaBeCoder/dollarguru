@@ -44,6 +44,7 @@ from dollarguru.contexts.connectivity.domain.adapter import (
     TxnRemoval,
 )
 from dollarguru.contexts.ledger.application import accounts as ledger_accounts
+from dollarguru.contexts.ledger.application.events import TRANSACTIONS_CHANGED, changed_payload
 from dollarguru.contexts.ledger.application.projection import (
     ApplyReport,
     BalanceInput,
@@ -473,6 +474,10 @@ def _txn_input(
         original_amount=original,
         fx_rate=fact.fx_rate,
         kind=fact.kind,
+        bank_description=fact.bank_description,
+        provider_merchant=fact.provider_merchant,
+        provider_category=fact.provider_category,
+        provider_confidence=fact.provider_confidence,
     )
 
 
@@ -668,15 +673,17 @@ async def _status_event(tx: Tx, conn: ConnectionRow, status: ConnStatus) -> None
 
 
 async def _changed_event(tx: Tx, report: ApplyReport) -> None:
-    changed = report.txns_new + report.txns_updated + report.superseded
+    changed = (
+        report.txns_new
+        + report.txns_updated
+        + report.superseded
+        + report.txns_removed
+        + report.txns_enriched
+    )
     if not changed or not report.accounts:
         return
-    # Ids and dates only: consumers read the rows they need (no amounts in events).
-    payload: dict[str, object] = {"account_ids": sorted(str(a) for a in report.accounts)}
-    if report.first_day is not None and report.last_day is not None:
-        payload["from"] = report.first_day.isoformat()
-        payload["to"] = report.last_day.isoformat()
-    await tx.store.emit("ledger.transactions_changed", min(report.accounts), payload)
+    payload = changed_payload(report.accounts, report.first_day, report.last_day)
+    await tx.store.emit(TRANSACTIONS_CHANGED, min(report.accounts), payload)
 
 
 # ------------------------------------------------------------------------------------ reproject

@@ -53,7 +53,7 @@ from dollarguru.core.clock import Clock, SystemClock
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
 from dollarguru.db.session import system_scope
 from dollarguru.db.settings import DatabaseSettings, libpq_url
-from dollarguru.entrypoints import connectivity_tasks
+from dollarguru.entrypoints import connectivity_tasks, ledger_tasks
 from dollarguru.entrypoints.connectivity import (
     SqlWorkspace,
     bind_file_source,
@@ -70,6 +70,7 @@ from dollarguru.secretstore import from_env as secret_store_from_env
 
 # Consumers register here as contexts add them (budgets, recurring, detectors … from M1).
 REGISTRY = ConsumerRegistry()
+ledger_tasks.register(REGISTRY)
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +85,7 @@ BLUEPRINTS: dict[str, procrastinate.Blueprint] = {
     "platform": platform_tasks.blueprint,
     "identity": identity_tasks,
     "connectivity": connectivity_tasks.blueprint,
+    "ledger": ledger_tasks.blueprint,
 }
 
 _auth_sessions: SessionFactory | None = None

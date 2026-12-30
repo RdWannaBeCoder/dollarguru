@@ -117,7 +117,7 @@ Each detector is a pure function, `detect(snapshot) -> list[InsightCandidate]`, 
 - Every insight records `seen`, `acted`, `dismissed (reason)` and `snoozed` (FR-285).
 - Each `Recommendation` that leads to a `Decision` gets an `OutcomeCheck` 30/90/365 days later (FR-315).
 - A weekly offline job (Opus) reviews dismissed insights and suggests threshold changes. **You** approve threshold changes; they never auto-apply.
-- Categorization learning: three consistent corrections for a pattern produce a proposed rule.
+- Categorization learning: two consistent corrections for a merchant, with none to another category, produce a proposed rule.
 
 ## 8. Evals (gate for prompt or model changes)
 

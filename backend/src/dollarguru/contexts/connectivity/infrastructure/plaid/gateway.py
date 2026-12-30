@@ -28,6 +28,7 @@ import httpx
 from plaid import AsyncPlaid
 from plaid.core.api_error import ApiError
 from plaid.environment import PlaidEnvironment
+from plaid.requests.transactions_sync_request_options import TransactionsSyncRequestOptionsParams
 
 from dollarguru.core.secrets import SecretValue
 
@@ -286,12 +287,18 @@ class PlaidGateway:
 
     async def sync_transactions(self, access_token: SecretValue, cursor: str | None) -> Json:
         txns = self._client.transactions.with_raw_response
+        # Rules read the bank's own wording, which Plaid leaves out by default (M1.8 §3.2).
+        options: TransactionsSyncRequestOptionsParams = {"include_original_description": True}
         if cursor is None:
             return await self._call(
-                lambda: txns.sync(access_token=access_token.reveal(), count=SYNC_PAGE)
+                lambda: txns.sync(
+                    access_token=access_token.reveal(), count=SYNC_PAGE, options=options
+                )
             )
         return await self._call(
-            lambda: txns.sync(access_token=access_token.reveal(), cursor=cursor, count=SYNC_PAGE)
+            lambda: txns.sync(
+                access_token=access_token.reveal(), cursor=cursor, count=SYNC_PAGE, options=options
+            )
         )
 
     async def refresh_transactions(self, access_token: SecretValue) -> None:

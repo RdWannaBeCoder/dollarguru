@@ -74,6 +74,8 @@ class VoidCounts:
     txns: int
     balances: int
     accounts: tuple[UUID, ...]
+    first_day: date | None = None
+    last_day: date | None = None
 
 
 class ImportStore(Protocol):

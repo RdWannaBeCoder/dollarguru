@@ -57,6 +57,10 @@ uv run python -m dollarguru.entrypoints.cli reproject --household <household-uui
 uv run python -m dollarguru.entrypoints.cli reproject --household <household-uuid> --connection <uuid>
 ```
 
+On the server Mac the database password is in the vault, so run it inside the worker instead:
+`docker exec dollarguru-prod-worker-1 python -m dollarguru.entrypoints.cli reproject …`
+([categorization.md](categorization.md) §2 has the full commands).
+
 Each connection gets one queued job; asking again while it waits does nothing. The worker runs it
 under the same per-connection lock as syncs, so the two never overlap. Watch it on the console's
 **Ops > Jobs** page (`connectivity:reproject`).

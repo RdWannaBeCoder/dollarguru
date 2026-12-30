@@ -118,6 +118,12 @@ class TxnFact:
     fx_rate: Decimal | None = None
     kind: str | None = None  # a txn_kind hint; the ledger falls back on the sign
     certainty: Certainty = Certainty.REPORTED
+    # What the provider says about the row, for categorization (M1.8 §3.2). `description` stays
+    # what duplicate detection compares.
+    bank_description: str | None = None  # the bank's own wording
+    provider_merchant: str | None = None
+    provider_category: str | None = None  # the provider's own code
+    provider_confidence: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

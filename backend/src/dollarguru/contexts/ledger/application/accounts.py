@@ -13,6 +13,8 @@ from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
+from dollarguru.contexts.ledger.application.events import Places
+from dollarguru.contexts.ledger.application.versions import VersionStore, carry_edits
 from dollarguru.core.money import Money
 from dollarguru.engines import data_quality
 from dollarguru.engines.data_quality import AccountSummary, Finding
@@ -139,7 +141,7 @@ class AccountPatch:
     hidden: bool | None = None
 
 
-class LedgerStore(Protocol):
+class LedgerStore(VersionStore, Places, Protocol):
     async def create_account(self, new: NewAccount) -> None: ...
     async def accounts_for_matching(self) -> list[tuple[UUID, UUID | None, str, str, bool]]:
         """(id, institution_id, currency, kind, closed) for every account."""
@@ -267,10 +269,12 @@ async def decide_duplicate(
         raise NotFoundError("no such duplicate review")
     if review.status != "pending":
         raise ConflictError("this duplicate was already decided")
+    await store.lock_ledger()
     status = "confirmed" if confirm else "dismissed"
     await store.decide_review(review_id, status, actor, at)
     if confirm:
         await store.supersede(review.txn_id, review.duplicate_of_txn_id)
+        await carry_edits(store, review.txn_id, review.duplicate_of_txn_id)
     return ReviewRow(review.review_id, review.txn_id, review.duplicate_of_txn_id, status)
 
 

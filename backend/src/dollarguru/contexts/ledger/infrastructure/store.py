@@ -16,7 +16,6 @@ from uuid import UUID
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.types import Uuid
 
 from dollarguru.contexts.ledger.application.accounts import (
@@ -29,6 +28,7 @@ from dollarguru.contexts.ledger.application.accounts import (
 )
 from dollarguru.contexts.ledger.application.manual import ManualTxnRow
 from dollarguru.contexts.ledger.application.projection import BalanceInput, TxnInput
+from dollarguru.contexts.ledger.infrastructure.versions_store import SqlVersionStore
 from dollarguru.core.currency import Currency
 from dollarguru.core.money import Money
 from dollarguru.engines.data_quality import AccountSummary, Finding
@@ -63,10 +63,13 @@ _UPSERT_TXN = text(
     "AND NOT (CAST(:raw AS uuid) = ANY (txn.raw_record_ids)) THEN NULL ELSE txn.void_reason END, "
     "updated_seq = txn.updated_seq + 1 "
     # A re-projection that changes nothing writes nothing (INV-04, and no /v1/sync churn).
-    "WHERE (txn.account_id, txn.posted_on, txn.authorized_at, txn.amount_minor, txn.currency, "
+    # Replaying an older record the row already took in must not bring its values back for a
+    # moment: a changed amount would collapse a person's split (M1.8 §3.6).
+    "WHERE ((EXCLUDED.observed_at >= txn.observed_at) AND "
+    "(txn.account_id, txn.posted_on, txn.authorized_at, txn.amount_minor, txn.currency, "
     "txn.orig_amount_minor, txn.description_raw, txn.certainty) IS DISTINCT FROM "
     "(EXCLUDED.account_id, EXCLUDED.posted_on, EXCLUDED.authorized_at, EXCLUDED.amount_minor, "
-    "EXCLUDED.currency, EXCLUDED.orig_amount_minor, EXCLUDED.description_raw, EXCLUDED.certainty) "
+    "EXCLUDED.currency, EXCLUDED.orig_amount_minor, EXCLUDED.description_raw, EXCLUDED.certainty)) "
     "OR NOT (CAST(:raw AS uuid) = ANY (txn.raw_record_ids)) "
     "RETURNING (xmax = 0) AS inserted"
 )
@@ -81,6 +84,21 @@ _CANDIDATES = text(
 _SUPERSEDE = text(
     "UPDATE txn SET superseded_by = :posted, updated_seq = updated_seq + 1 "
     "WHERE id = :pending AND superseded_by IS NULL AND id <> :posted"
+)
+_ENRICH = text(
+    "INSERT INTO txn_enrichment (txn_id, household_id, bank_description, provider_merchant, "
+    "provider_category, provider_confidence) SELECT t.id, t.household_id, :bank, :merchant, "
+    "CAST(:category AS text), CAST(:confidence AS text) FROM txn t "
+    # As for the row itself: an older record never replaces a newer one's wording.
+    "WHERE t.id = :id AND t.observed_at <= :observed_at "
+    "ON CONFLICT (txn_id) DO UPDATE SET bank_description = EXCLUDED.bank_description, "
+    "provider_merchant = EXCLUDED.provider_merchant, "
+    "provider_category = EXCLUDED.provider_category, "
+    "provider_confidence = EXCLUDED.provider_confidence, updated_at = now() "
+    "WHERE (txn_enrichment.bank_description, txn_enrichment.provider_merchant, "
+    "txn_enrichment.provider_category, txn_enrichment.provider_confidence) IS DISTINCT FROM "
+    "(EXCLUDED.bank_description, EXCLUDED.provider_merchant, EXCLUDED.provider_category, "
+    "EXCLUDED.provider_confidence)"
 )
 _DECIDED = text(
     "SELECT txn_id, duplicate_of_txn_id FROM txn_duplicate_review "
@@ -235,10 +253,7 @@ def _rowcount(result: Any) -> int:
     return int(getattr(result, "rowcount", 0) or 0)
 
 
-class SqlLedgerStore:
-    def __init__(self, session: AsyncSession) -> None:
-        self._s = session
-
+class SqlLedgerStore(SqlVersionStore):
     # ------------------------------------------------------------------ projection
 
     async def upsert_txn(self, txn: TxnInput, dedupe_key: str) -> str:
@@ -274,6 +289,20 @@ class SqlLedgerStore:
         if row is None:
             return "unchanged"
         return "new" if row.inserted else "updated"
+
+    async def save_enrichment(self, txn: TxnInput) -> bool:
+        result = await self._s.execute(
+            _ENRICH,
+            {
+                "id": txn.txn_id,
+                "bank": txn.bank_description,
+                "merchant": txn.provider_merchant,
+                "category": txn.provider_category,
+                "confidence": txn.provider_confidence,
+                "observed_at": txn.observed_at,
+            },
+        )
+        return _rowcount(result) == 1
 
     async def candidates(self, account_id: UUID, start: date, end: date) -> list[Candidate]:
         rows = (
