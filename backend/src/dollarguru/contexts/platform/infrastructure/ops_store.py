@@ -207,13 +207,16 @@ async def rls_catalogue_problems(session: AsyncSession) -> list[DrillProblem]:
 
 
 async def inv01_problems(session: AsyncSession) -> list[DrillProblem]:
-    """INV-01: the splits of each annotation version sum exactly to the transaction amount."""
+    """INV-01: the splits of the current version sum exactly to the transaction amount.
+
+    Older versions keep the amounts of their day: a provider may correct an amount later."""
     await _no_rls(session)
     rows = (
         await session.execute(
             text(
                 "SELECT s.txn_id, s.version FROM txn_split s JOIN txn t ON t.id = s.txn_id "
-                "GROUP BY s.txn_id, s.version, t.amount_minor "
+                "WHERE s.version = (SELECT max(a.version) FROM txn_annotation a "
+                "WHERE a.txn_id = s.txn_id) GROUP BY s.txn_id, s.version, t.amount_minor "
                 "HAVING sum(s.amount_minor) <> t.amount_minor LIMIT 5"
             )
         )

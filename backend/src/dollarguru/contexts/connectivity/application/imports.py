@@ -52,6 +52,7 @@ from dollarguru.contexts.documents.application.extraction import (
 )
 from dollarguru.contexts.documents.application.ports import NewDocument, NewExtraction
 from dollarguru.contexts.ledger.application import accounts as ledger_accounts
+from dollarguru.contexts.ledger.application.events import TRANSACTIONS_CHANGED, changed_payload
 from dollarguru.contexts.platform.application.audit import AuditEntry
 from dollarguru.contexts.platform.application.audit import record as audit
 from dollarguru.contexts.platform.application.keys import (
@@ -402,6 +403,7 @@ async def undo(ws: ImportWorkspace, household_id: UUID, batch_id: UUID, *, actor
             raise ImportConflictError("not_committed", f"an import that is {b.status}")
         if b.connection_id in await tx.store.running():
             raise ImportConflictError("sync_running", "this import is being applied; try again")
+        await tx.ledger.lock_ledger()
         if await tx.imports.annotated_txns(batch_id):
             raise ImportConflictError(
                 "annotated", "some of these transactions have notes or splits now"
@@ -414,9 +416,9 @@ async def undo(ws: ImportWorkspace, household_id: UUID, batch_id: UUID, *, actor
         await tx.imports.save_batch(b)
         if voided.accounts:
             await tx.store.emit(
-                "ledger.transactions_changed",
+                TRANSACTIONS_CHANGED,
                 min(voided.accounts),
-                {"account_ids": sorted(str(a) for a in voided.accounts)},
+                changed_payload(voided.accounts, voided.first_day, voided.last_day),
             )
         await _audit(tx, actor, "import.undo", batch_id, txns=str(voided.txns))
     return b

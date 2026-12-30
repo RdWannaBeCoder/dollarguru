@@ -715,6 +715,7 @@ def platform_sql(fx: Fixture, ins, out: list[str], cat_ids: dict[str, str]) -> N
             "merchant",
             {
                 "id": U("merchant", m["key"]),
+                "key": f"fixture_{m['key']}",
                 "canonical_name": m["canonical_name"] or m["aliases"][0],
                 "aliases": m["aliases"],
                 "default_category_id": cat_ids.get(m["default_category"])

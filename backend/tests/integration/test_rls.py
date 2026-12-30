@@ -51,6 +51,7 @@ HOUSEHOLD_TABLES = [
     "audit_log",
     "balance_observation",
     "category",
+    "category_suggestion",
     "connection",
     "consent",
     "data_key",
@@ -62,6 +63,7 @@ HOUSEHOLD_TABLES = [
     "import_batch",
     "import_profile",
     "insight",
+    "ledger_edit",
     "link_session",
     "link_suggestion",
     "llm_usage",
@@ -79,6 +81,7 @@ HOUSEHOLD_TABLES = [
     "txn",
     "txn_annotation",
     "txn_duplicate_review",
+    "txn_enrichment",
     "txn_split",
 ]
 # Household tables the app role cannot touch at all; their isolation is tested with their role.

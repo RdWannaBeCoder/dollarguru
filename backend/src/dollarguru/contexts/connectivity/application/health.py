@@ -24,6 +24,7 @@ from dollarguru.contexts.connectivity.application.ports import (
 )
 from dollarguru.contexts.connectivity.domain.adapter import RepairAction, RepairKind, default_repair
 from dollarguru.contexts.ledger.application import accounts as ledger
+from dollarguru.contexts.ledger.application.events import TRANSACTIONS_CHANGED, changed_rows
 from dollarguru.contexts.platform.application.audit import AuditEntry, record
 from dollarguru.contexts.platform.application.fx import currency_registry, rate_on
 from dollarguru.core.currency import Currency
@@ -526,6 +527,9 @@ async def decide_duplicate(
             raise NotFoundError(str(exc)) from None
         except ledger.ConflictError as exc:
             raise ConflictError(str(exc)) from None
+        # Either way a row starts or stops counting, so its category and transfers change too.
+        payload = await changed_rows(tx.ledger, (row.txn_id, row.duplicate_of_txn_id))
+        await tx.store.emit(TRANSACTIONS_CHANGED, row.txn_id, payload)
         await _audit(tx, actor, f"duplicate.{row.status}", "txn_duplicate_review", review_id)
     return row
 

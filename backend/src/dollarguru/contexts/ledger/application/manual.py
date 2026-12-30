@@ -32,6 +32,7 @@ from dollarguru.contexts.ledger.application.projection import (
     TxnInput,
     review_new,
 )
+from dollarguru.contexts.ledger.application.versions import carry_edits
 from dollarguru.core.money import Money
 from dollarguru.core.provenance import Certainty, DataSource
 from dollarguru.engines import dedupe
@@ -193,6 +194,7 @@ async def add_transaction(
         observed_at=now,
         kind=spec.kind,
     )
+    await store.lock_ledger()
     key = dedupe.dedupe_key(txn.account_id, txn.posted_on, txn.amount, txn.description)
     await store.insert_manual_txn(txn, key)
     report = ApplyReport()
@@ -220,9 +222,11 @@ async def correct_transaction(
         raise InvalidInputError("a correction stays on the same account")
     new_id, _ = await add_transaction(store, ids, spec, now=now)
     await store.supersede(txn_id, new_id)
+    await carry_edits(store, txn_id, new_id)
     return new_id
 
 
 async def void_transaction(store: ManualStore, txn_id: UUID, *, now: datetime) -> None:
+    await store.lock_ledger()
     await _manual(store, txn_id)
     await store.void_txn(txn_id, "manual_void", now)

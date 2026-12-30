@@ -218,6 +218,23 @@ def populate_extras(admin: str, household: uuid.UUID) -> None:
             "expires_at) VALUES (%s, %s, %s, 'plaid', 'create', 'pending', now())",
             (uuid.uuid4(), household, uuid.uuid4()),
         )
+        # M1.8 tables.
+        conn.execute(
+            "INSERT INTO ledger_edit (id, household_id, actor, action) "
+            "VALUES (%s, %s, 'system:test', 'test')",
+            (uuid.uuid4(), household),
+        )
+        conn.execute(
+            "INSERT INTO txn_enrichment (txn_id, household_id, bank_description) "
+            "VALUES (%s, %s, 'TEST')",
+            (txns[0], household),
+        )
+        conn.execute(
+            "INSERT INTO category_suggestion (id, household_id, descriptor, direction, "
+            "account_kind, model, taxonomy_version, llm_usage_id) VALUES (%s, %s, 'test', 'out', "
+            "'depository', 'test-model', 'test', %s)",
+            (uuid.uuid4(), household, usage),
+        )
         event = conn.execute(
             "INSERT INTO outbox_event (household_id, aggregate, type, payload, processed_at) "
             "VALUES (%s, 'test', 'test.seeded', '{}', now()) RETURNING id",

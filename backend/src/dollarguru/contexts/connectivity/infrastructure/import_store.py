@@ -91,14 +91,15 @@ _ORPHANED = (
 )
 _ANNOTATED = text(
     "SELECT count(*) FROM txn t WHERE t.voided_at IS NULL AND " + _ORPHANED + " AND ("  # noqa: S608  # nosec B608 - constant fragments
-    "EXISTS (SELECT 1 FROM txn_annotation a WHERE a.txn_id = t.id) OR "
-    "EXISTS (SELECT 1 FROM txn_split s WHERE s.txn_id = t.id) OR "
-    "EXISTS (SELECT 1 FROM transfer_link l WHERE l.out_txn_id = t.id OR l.in_txn_id = t.id))"
+    # Only what a person did blocks an undo; automatic categories and links don't (M1.8 §2).
+    "(SELECT a.step FROM txn_annotation a WHERE a.txn_id = t.id ORDER BY a.version DESC LIMIT 1) "
+    "= 'person' OR EXISTS (SELECT 1 FROM transfer_link l WHERE l.status = 'linked' "
+    "AND l.method = 'user' AND (l.out_txn_id = t.id OR l.in_txn_id = t.id)))"
 )
 _VOID_TXNS = text(
     "UPDATE txn t SET voided_at = :at, void_reason = 'import_undone', "  # noqa: S608  # nosec B608 - constant fragments
     "updated_seq = t.updated_seq + 1 WHERE t.voided_at IS NULL AND " + _ORPHANED + " "
-    "RETURNING t.account_id"
+    "RETURNING t.account_id, COALESCE(t.posted_on, (t.authorized_at AT TIME ZONE 'UTC')::date)"
 )
 _VOID_BALANCES = text(
     "UPDATE balance_observation SET voided_at = :at WHERE source = 'file_import' "
@@ -304,7 +305,14 @@ class SqlImportStore:
             await self._s.execute(_VOID_BALANCES, {"at": at, "ref": f"import:{batch_id}|%"})
         ).all()
         accounts = sorted({r[0] for r in txns} | {r[0] for r in balances})
-        return VoidCounts(len(txns), len(balances), tuple(accounts))
+        days = [r[1] for r in txns if r[1] is not None]
+        return VoidCounts(
+            len(txns),
+            len(balances),
+            tuple(accounts),
+            min(days, default=None),
+            max(days, default=None),
+        )
 
     async def grant_llm_consent(
         self, consent_id: UUID, person_id: UUID | None, document_id: UUID, at: datetime

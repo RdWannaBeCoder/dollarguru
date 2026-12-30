@@ -6,6 +6,8 @@ python -m dollarguru.entrypoints.cli operator list
 python -m dollarguru.entrypoints.cli dev-sync
 python -m dollarguru.entrypoints.cli reproject --household <uuid> [--connection <uuid>]
                                            [--adapter <kind>]
+python -m dollarguru.entrypoints.cli ledger classify --household <uuid> [--all]
+python -m dollarguru.entrypoints.cli ledger coverage --household <uuid>
 python -m dollarguru.entrypoints.cli plaid status|set-cap|set-count|institutions|smoke
 
 `operator` (M0.8) runs as the owner role (DG_DATABASE_URL_OWNER): it is the only way to make
@@ -24,6 +26,10 @@ household (optionally only those of one adapter), after an adapter's parser fix 
 `version`. The worker rebuilds the ledger rows from the raw records with the same transaction ids,
 so annotations survive (docs/runbooks/connections.md).
 
+`ledger classify` (M1.8) queues categorization of the last 90 days, or of everything with `--all`
+(after a rule or reference data change). `ledger coverage` prints how many transactions each step
+decided: counts only, so it can be shared (docs/runbooks/categorization.md).
+
 `plaid` (M1.3): see entrypoints/plaid_cli.py and docs/runbooks/plaid.md.
 """
 
@@ -35,6 +41,7 @@ import getpass
 import json
 import os
 import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid5
@@ -51,10 +58,16 @@ from dollarguru.contexts.connectivity.infrastructure.fixture_adapter import (
 from dollarguru.contexts.identity.application.sign_in import dev_sign_in
 from dollarguru.contexts.identity.domain.errors import IdentityError
 from dollarguru.contexts.identity.infrastructure import operators
+from dollarguru.contexts.ledger.application import classification
+from dollarguru.contexts.ledger.infrastructure.classify_store import SqlClassifyStore
+from dollarguru.contexts.ledger.infrastructure.jobs import SqlLedgerJobs
+from dollarguru.contexts.platform.infrastructure.jobs import SqlJobQueue
 from dollarguru.core.clock import SystemClock
+from dollarguru.core.ids import HouseholdId
 from dollarguru.db.engine import make_engine, make_session_factory
+from dollarguru.db.session import household_scope
 from dollarguru.db.settings import DatabaseSettings
-from dollarguru.entrypoints import plaid_cli
+from dollarguru.entrypoints import ledger_tasks, plaid_cli
 from dollarguru.entrypoints.connectivity import SqlWorkspace, load_kek, rivera_data
 from dollarguru.entrypoints.http.wiring import (
     IdentitySetup,
@@ -63,6 +76,7 @@ from dollarguru.entrypoints.http.wiring import (
 )
 
 SEED = Path(__file__).resolve().parents[4] / "seed" / "rivera_household.yaml"
+RECENT = timedelta(days=90)
 
 
 def seeded_apple_sub(user_key: str, seed: Path = SEED) -> str:
@@ -191,7 +205,7 @@ async def _dev_sync() -> list[dict[str, object]]:
 
 
 async def _reproject(household: UUID, connection: UUID | None, adapter: str | None) -> list[str]:
-    db = DatabaseSettings.from_env()
+    db = DatabaseSettings.load()  # the vault in the worker container, the URL variable elsewhere
     engine = make_engine(db.app_url, pool_size=1)
     ws = SqlWorkspace(make_session_factory(engine), None, {})
     queued: list[str] = []
@@ -213,6 +227,20 @@ async def _reproject(household: UUID, connection: UUID | None, adapter: str | No
     return queued
 
 
+async def _ledger(action: str, household: UUID, everything: bool) -> list[str]:
+    engine = make_engine(DatabaseSettings.load().app_url, pool_size=1)
+    try:
+        async with household_scope(make_session_factory(engine), HouseholdId(household)) as session:
+            if action == "coverage":
+                return (await classification.coverage(SqlClassifyStore(session))).lines()
+            today = SystemClock().now().date()
+            span = ledger_tasks.ALL_DAYS if everything else (today - RECENT, today)
+            job = await SqlLedgerJobs(session, SqlJobQueue(session)).classify(household, span)
+            return [f"classification {'queued' if job is not None else 'already queued'}"]
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dollarguru")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -228,10 +256,18 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--household", type=UUID, required=True)
     rp.add_argument("--connection", type=UUID, help="only this connection")
     rp.add_argument("--adapter", help="only connections of this adapter kind (e.g. plaid)")
+    lg = sub.add_parser("ledger", help="queue categorization, or count what decided categories")
+    lg.add_argument("action", choices=["classify", "coverage"])
+    lg.add_argument("--household", type=UUID, required=True)
+    lg.add_argument("--all", action="store_true", help="classify every day, not the last 90")
     plaid_cli.add_parser(sub)
     args = parser.parse_args(argv)
     if args.command == "plaid":
         sys.stdout.write(asyncio.run(plaid_cli.run(args)) + "\n")
+        return 0
+    if args.command == "ledger":
+        lines = asyncio.run(_ledger(args.action, args.household, args.all))
+        sys.stdout.write("\n".join(lines) + "\n")
         return 0
     if args.command == "reproject":
         lines = asyncio.run(_reproject(args.household, args.connection, args.adapter))

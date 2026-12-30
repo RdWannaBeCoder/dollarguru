@@ -34,7 +34,7 @@ from dollarguru.core.money import Money
 from dollarguru.engines import plaid_mapping
 from dollarguru.engines.connection_health import ErrorCode
 
-PLAID_VERSION = "plaid/1"  # bump when project() output changes (stored on each sync run)
+PLAID_VERSION = "plaid/2"  # bump when project() output changes (stored on each sync run)
 
 type Json = Mapping[str, Any]
 
@@ -345,6 +345,7 @@ def _project_txn(p: Json) -> Sequence[LedgerFact]:
     if currency is None or p.get("amount") is None:
         return []
     pending = bool(p.get("pending"))
+    category = p.get("personal_finance_category") or {}
     authorized = _instant(p.get("authorized_datetime")) or _instant(p.get("authorized_date"))
     return [
         TxnFact(
@@ -355,6 +356,10 @@ def _project_txn(p: Json) -> Sequence[LedgerFact]:
             posted_on=None if pending else _day(p.get("date")),
             authorized_at=authorized,
             pending_ref=_str(p.get("pending_transaction_id")),
+            bank_description=_str(p.get("original_description")) or _str(p.get("name")),
+            provider_merchant=_str(p.get("merchant_name")),
+            provider_category=_str(category.get("detailed")),
+            provider_confidence=_str(category.get("confidence_level")),
         )
     ]
 

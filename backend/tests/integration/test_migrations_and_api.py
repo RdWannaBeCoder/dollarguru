@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from typing import Annotated
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
@@ -20,7 +21,7 @@ from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import Principal, current_principal, household_session
 from dollarguru.entrypoints.api import create_app
 from schema_snapshot import OUTPUT, snapshot
-from support.db import Households, Urls, alembic_config
+from support.db import Households, Urls, alembic_config, new_household, one
 
 
 def test_upgrade_downgrade_upgrade_round_trip(fresh_db_factory: Callable[[], Urls]) -> None:
@@ -33,6 +34,44 @@ def test_upgrade_downgrade_upgrade_round_trip(fresh_db_factory: Callable[[], Url
     assert snapshot(urls.owner) == empty
     command.upgrade(cfg, "head")
     assert snapshot(urls.owner) == migrated
+
+
+def test_categorization_downgrade_drops_the_rows_the_old_schema_refuses(
+    fresh_db_factory: Callable[[], Urls],
+) -> None:
+    """0012 down deletes under forced row-level security, which hides rows from a plain DELETE."""
+    urls = fresh_db_factory()
+    cfg = alembic_config(urls.owner)
+    command.upgrade(cfg, "head")
+    with psycopg.connect(urls.admin) as conn:
+        conn.execute("INSERT INTO currency (code, name, minor_units) VALUES ('CAD', 'x', 2)")
+    hh = new_household(urls.admin)
+    with psycopg.connect(urls.admin) as conn:
+        conn.execute(
+            "INSERT INTO consent (id, household_id, kind) VALUES (%s, %s, 'llm_categorization')",
+            (uuid.uuid4(), hh),
+        )
+        for status in ("active", "dismissed"):
+            conn.execute(
+                "INSERT INTO rule (id, household_id, priority, conditions, actions, origin, "
+                "status) VALUES (%s, %s, 1, '{}', '{}', 'learned', %s)",
+                (uuid.uuid4(), hh, status),
+            )
+        conn.execute(
+            "INSERT INTO llm_usage (id, household_id, purpose, model, input_tokens, "
+            "output_tokens, cost_micros) VALUES (%s, %s, 'categorization', 'm', 1, 1, 1)",
+            (uuid.uuid4(), hh),
+        )
+    command.downgrade(cfg, "0011_link_diagnostics")
+    with psycopg.connect(urls.admin) as conn:
+        assert one(conn, "SELECT count(*) FROM rule") == 1
+        assert one(conn, "SELECT count(*) FROM llm_usage") == 0
+        assert one(conn, "SELECT count(*) FROM consent") == 0
+        forced = conn.execute(
+            "SELECT count(*) FROM pg_class WHERE relname IN ('consent', 'llm_usage', 'rule', "
+            "'transfer_link') AND relforcerowsecurity"
+        ).fetchone()
+    assert forced == (4,)
 
 
 def test_committed_schema_snapshot_is_current(urls: Urls) -> None:

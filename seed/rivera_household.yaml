@@ -255,8 +255,8 @@ accounts:
 # Tag `shared` marks shared household spending paid from a personal account (Module 5 settle-up).
 transactions:
   # ── 2026 history the screens depend on (not exhaustive) ──
-  - {key: t0105_alex_tfsa,   acct: nb_chequing,      date: 2026-01-05, amt: "-4500.00", desc: "SUMMIT INVEST TFSA CONTRIB",  kind: investment_contribution, cat: transfer}
-  - {key: t0105_alex_tfsa_in, acct: summit_alex_tfsa, date: 2026-01-05, amt: "4500.00", desc: "CONTRIBUTION",                kind: investment_contribution, cat: transfer}
+  - {key: t0105_alex_tfsa,   acct: nb_chequing,      date: 2026-01-05, amt: "-4500.00", desc: "SUMMIT INVEST TFSA CONTRIB",  kind: investment_contribution, cat: savings_tfsa}
+  - {key: t0105_alex_tfsa_in, acct: summit_alex_tfsa, date: 2026-01-05, amt: "4500.00", desc: "CONTRIBUTION",                kind: transfer, cat: transfer}
   - {key: t0214_air,         acct: maplecard_visa,   date: 2026-02-14, amt: "-2480.00", desc: "SKYMAPLE AIR",                merchant: skymaple_air,      kind: spend, cat: travel}
   - {key: t0302_lodge,       acct: maplecard_visa,   date: 2026-03-02, amt: "-1260.00", desc: "LAKESIDE LODGE",              merchant: lakeside_lodge,    kind: spend, cat: travel}
   - {key: t0313_instal_q1,   acct: nb_chequing,      date: 2026-03-13, amt: "-1150.00", desc: "CRA INSTALMENT SAM",          kind: tax_payment, cat: tax_instalment}
@@ -267,8 +267,8 @@ transactions:
   - {key: t0720_hotel,       acct: maplecard_visa,   date: 2026-07-20, amt: "-1575.00", desc: "HARBOURVIEW HOTEL",           merchant: harbourview_hotel, kind: spend, cat: travel}
   - {key: t0803_car,         acct: maplecard_visa,   date: 2026-08-03, amt: "-475.00",  desc: "COASTAL CAR RENTAL",          merchant: coastal_car,       kind: spend, cat: travel}
   - {key: t0901_condo,       acct: nb_chequing,      date: 2026-09-01, amt: "-561.50",  desc: "HSCC 1204 FEES",              merchant: harbour_condo,     kind: spend, cat: condo_fees, property: harbour_1204}
-  - {key: t0914_sam_tfsa,    acct: lc_savings,       date: 2026-09-14, amt: "-6000.00", desc: "TRANSFER TO SUMMIT TFSA",     kind: investment_contribution, cat: transfer}
-  - {key: t0914_sam_tfsa_in, acct: summit_sam_tfsa,  date: 2026-09-14, amt: "6000.00",  desc: "CONTRIBUTION",                kind: investment_contribution, cat: transfer}
+  - {key: t0914_sam_tfsa,    acct: lc_savings,       date: 2026-09-14, amt: "-6000.00", desc: "TRANSFER TO SUMMIT TFSA",     kind: investment_contribution, cat: savings_tfsa}
+  - {key: t0914_sam_tfsa_in, acct: summit_sam_tfsa,  date: 2026-09-14, amt: "6000.00",  desc: "CONTRIBUTION",                kind: transfer, cat: transfer}
   - {key: t0915_instal_q3,   acct: nb_chequing,      date: 2026-09-15, amt: "-1150.00", desc: "CRA INSTALMENT SAM",          kind: tax_payment, cat: tax_instalment}
   - {key: t1001_condo,       acct: nb_chequing,      date: 2026-10-01, amt: "-561.50",  desc: "HSCC 1204 FEES",              merchant: harbour_condo,     kind: spend, cat: condo_fees, property: harbour_1204}
 
@@ -283,19 +283,19 @@ transactions:
   - {key: t1101_rental_ins,  acct: nb_chequing, date: 2026-11-01, amt: "-128.00",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance,   property: harbour_1204}   # insurance + condo reserve top-up
   - {key: t1101_afterschool, acct: nb_chequing, date: 2026-11-01, amt: "-420.00",  desc: "GLEBE AFTER SCHOOL",    merchant: after_school,   kind: spend, splits: [{cat: childcare, amt: "-420.00", person: maya}]}
   - {key: t1101_home_ins,    acct: nb_chequing, date: 2026-11-01, amt: "-245.25",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance}
-  - {key: t1101_resp,        acct: nb_chequing, date: 2026-11-01, amt: "-150.00",  desc: "SUMMIT INVEST RESP",    kind: investment_contribution, cat: transfer}
-  - {key: t1101_resp_in,     acct: summit_resp, date: 2026-11-01, amt: "150.00",   desc: "CONTRIBUTION",          kind: investment_contribution, cat: transfer}
+  - {key: t1101_resp,        acct: nb_chequing, date: 2026-11-01, amt: "-150.00",  desc: "SUMMIT INVEST RESP",    kind: investment_contribution, cat: savings_resp}
+  - {key: t1101_resp_in,     acct: summit_resp, date: 2026-11-01, amt: "150.00",   desc: "CONTRIBUTION",          kind: transfer, cat: transfer}
   - {key: t1102_hydro,       acct: nb_chequing, date: 2026-11-02, amt: "-128.90",  desc: "HYDRO OTTAWA PAP",      merchant: hydro_ottawa,   kind: spend, cat: utilities}
   - {key: t1103_gas,         acct: nb_chequing, date: 2026-11-03, amt: "-141.20",  desc: "ENBRIDGE GAS PAP",      merchant: enbridge,       kind: spend, cat: utilities}
   - {key: t1105_rogers,      acct: nb_chequing, date: 2026-11-05, amt: "-165.00",  desc: "ROGERS PAP",            merchant: rogers,         kind: spend, cat: phone_internet}
-  - {key: t1105_rrsp,        acct: nb_chequing, date: 2026-11-05, amt: "-1210.00", desc: "SUMMIT INVEST RRSP",    kind: investment_contribution, cat: transfer}
-  - {key: t1105_rrsp_in,     acct: summit_alex_rrsp, date: 2026-11-05, amt: "1210.00", desc: "CONTRIBUTION",      kind: investment_contribution, cat: transfer}
+  - {key: t1105_rrsp,        acct: nb_chequing, date: 2026-11-05, amt: "-1210.00", desc: "SUMMIT INVEST RRSP",    kind: investment_contribution, cat: savings_rrsp}
+  - {key: t1105_rrsp_in,     acct: summit_alex_rrsp, date: 2026-11-05, amt: "1210.00", desc: "CONTRIBUTION",      kind: transfer, cat: transfer}
   - {key: t1108_water,       acct: nb_chequing, date: 2026-11-08, amt: "-89.00",   desc: "CITY OF OTTAWA WATER",  merchant: ottawa_city,    kind: spend, cat: utilities}
   - {key: t1115_payroll,     acct: nb_chequing, date: 2026-11-15, amt: "4560.00",  desc: "NORTHBANK PAYROLL DEP", merchant: northbank_payroll, kind: income, splits: [{cat: salary, amt: "4560.00", person: alex}]}
   - {key: t1115_home_ptax,   acct: nb_chequing, date: 2026-11-15, amt: "-498.00",  desc: "CITY OF OTTAWA TAX",    merchant: ottawa_city,    kind: spend, cat: property_tax}
   - {key: t1116_to_hisa,     acct: nb_chequing, date: 2026-11-16, amt: "-1000.00", desc: "TRANSFER TO HISA",      kind: transfer, cat: transfer}
   - {key: t1116_to_hisa_in,  acct: nb_hisa,     date: 2026-11-16, amt: "1000.00",  desc: "TRANSFER FROM CHQ",     kind: transfer, cat: transfer}
-  - {key: t1118_mc_pay,      acct: nb_chequing, date: 2026-11-18, amt: "-1900.00", desc: "MAPLECARD PAYMENT",     kind: transfer, cat: transfer}
+  - {key: t1118_mc_pay,      acct: nb_chequing, date: 2026-11-18, amt: "-1900.00", desc: "MAPLECARD PAYMENT",     kind: transfer, cat: credit_card_payment}
   - {key: t1118_mc_pay_in,   acct: maplecard_visa, date: 2026-11-18, amt: "1900.00", desc: "PAYMENT THANK YOU",   kind: transfer, cat: transfer}
   - {key: t1120_ccb,         acct: nb_chequing, date: 2026-11-20, amt: "186.50",   desc: "CANADA CHILD BENEFIT",  kind: income, splits: [{cat: benefits, amt: "186.50", person: maya}]}
   - {key: t1122_home_mtg,    acct: nb_chequing, date: 2026-11-22, amt: "-2448.00", desc: "CEDAR MTG PMT 3001",    merchant: cedar_mortgage, kind: debt_principal,
@@ -352,16 +352,16 @@ transactions:
   - {key: t1201_rental_ins,  acct: nb_chequing, date: 2026-12-01, amt: "-128.00",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance,   property: harbour_1204}
   - {key: t1201_afterschool, acct: nb_chequing, date: 2026-12-01, amt: "-420.00",  desc: "GLEBE AFTER SCHOOL",    merchant: after_school,   kind: spend, splits: [{cat: childcare, amt: "-420.00", person: maya}]}
   - {key: t1201_home_ins,    acct: nb_chequing, date: 2026-12-01, amt: "-245.25",  desc: "LAKEVIEW MUTUAL INS",   merchant: lakeview_mutual, kind: spend, cat: insurance}
-  - {key: t1201_resp,        acct: nb_chequing, date: 2026-12-01, amt: "-150.00",  desc: "SUMMIT INVEST RESP",    kind: investment_contribution, cat: transfer}
-  - {key: t1201_resp_in,     acct: summit_resp, date: 2026-12-01, amt: "150.00",   desc: "CONTRIBUTION",          kind: investment_contribution, cat: transfer}
+  - {key: t1201_resp,        acct: nb_chequing, date: 2026-12-01, amt: "-150.00",  desc: "SUMMIT INVEST RESP",    kind: investment_contribution, cat: savings_resp}
+  - {key: t1201_resp_in,     acct: summit_resp, date: 2026-12-01, amt: "150.00",   desc: "CONTRIBUTION",          kind: transfer, cat: transfer}
   - {key: t1202_hydro,       acct: nb_chequing, date: 2026-12-02, amt: "-142.30",  desc: "HYDRO OTTAWA PAP",      merchant: hydro_ottawa,   kind: spend, cat: utilities}
   - {key: t1203_gas,         acct: nb_chequing, date: 2026-12-03, amt: "-168.45",  desc: "ENBRIDGE GAS PAP",      merchant: enbridge,       kind: spend, cat: utilities}
   - {key: t1205_rogers,      acct: nb_chequing, date: 2026-12-05, amt: "-165.00",  desc: "ROGERS PAP",            merchant: rogers,         kind: spend, cat: phone_internet}
-  - {key: t1205_rrsp,        acct: nb_chequing, date: 2026-12-05, amt: "-1210.00", desc: "SUMMIT INVEST RRSP",    kind: investment_contribution, cat: transfer}
-  - {key: t1205_rrsp_in,     acct: summit_alex_rrsp, date: 2026-12-05, amt: "1210.00", desc: "CONTRIBUTION",      kind: investment_contribution, cat: transfer}
+  - {key: t1205_rrsp,        acct: nb_chequing, date: 2026-12-05, amt: "-1210.00", desc: "SUMMIT INVEST RRSP",    kind: investment_contribution, cat: savings_rrsp}
+  - {key: t1205_rrsp_in,     acct: summit_alex_rrsp, date: 2026-12-05, amt: "1210.00", desc: "CONTRIBUTION",      kind: transfer, cat: transfer}
   - {key: t1207_swim,        acct: nb_chequing, date: 2026-12-07, amt: "-130.00",  desc: "CITY OTTAWA RECREATION", merchant: ottawa_city,   kind: spend, splits: [{cat: kids_activities, amt: "-130.00", person: maya}]}
   - {key: t1208_water,       acct: nb_chequing, date: 2026-12-08, amt: "-89.00",   desc: "CITY OF OTTAWA WATER",  merchant: ottawa_city,    kind: spend, cat: utilities}
-  - {key: t1209_mc_pay,      acct: nb_chequing, date: 2026-12-09, amt: "-1701.80", desc: "MAPLECARD PAYMENT",     kind: transfer, cat: transfer}   # Alex pays new purchases; the statement balance keeps revolving
+  - {key: t1209_mc_pay,      acct: nb_chequing, date: 2026-12-09, amt: "-1701.80", desc: "MAPLECARD PAYMENT",     kind: transfer, cat: credit_card_payment}   # Alex pays new purchases; the statement balance keeps revolving
   - {key: t1209_mc_pay_in,   acct: maplecard_visa, date: 2026-12-09, amt: "1701.80", desc: "PAYMENT THANK YOU",   kind: transfer, cat: transfer}
   - {key: t1210_etransfer_in, acct: nb_chequing, date: 2026-12-10, amt: "600.00",  desc: "E-TRANSFER FROM S. RIVERA", kind: transfer, cat: transfer, review: {reason: transfer_between_members}}
   - {key: t1211_pharmacy,    acct: nb_chequing, date: 2026-12-11, amt: "-100.00",  desc: "RIDEAU PHARMACY",       merchant: rideau_pharmacy, kind: spend, cat: personal_care}
@@ -413,7 +413,7 @@ transfer_links:   # 001: transfer_link. Both legs are kind transfer/contribution
 
 rules:   # 001: rule. The digest's "Create rule · Approve to apply" card (screens 2, 23).
   - {key: r_fithub, priority: 100, origin: agent_suggested, status: proposed,
-     conditions: {merchant: fithub}, actions: {set_category: health_fitness, apply_to_past: true}}
+     conditions: {merchant: "sys:fixture_fithub"}, actions: {set_category: health_fitness, apply_to_past: true}}
 
 # ───────────── later phases (entities from docs/01 not in 001 yet) ─────────────
 later_phase:
