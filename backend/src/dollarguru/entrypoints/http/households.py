@@ -21,6 +21,8 @@ from dollarguru.entrypoints.http.auth import AUTH_ERRORS
 from dollarguru.entrypoints.http.deps import HouseholdActor, HouseholdTx, Identity
 from dollarguru.entrypoints.http.idempotent import IdempotencyKey, respond_once
 from dollarguru.entrypoints.http.schemas import (
+    ClaudeConsentIn,
+    ClaudeConsentOut,
     ConsentCreate,
     ConsentOut,
     HouseholdCreate,
@@ -183,8 +185,47 @@ async def update_person(
 
 @router.get("/consents", operation_id="listConsents", responses=ERRORS)
 async def list_consents(tx: HouseholdTx, actor: HouseholdActor) -> list[ConsentOut]:
-    """Every consent ever given in the household, active and revoked."""
-    return [ConsentOut.of(c) for c in await svc.consents(tx, actor)]
+    """Every consent ever given in the household, active and revoked. The one for category
+    suggestions is at `/v1/consents/claude-categories`."""
+    return [
+        ConsentOut.of(c)
+        for c in await svc.consents(tx, actor)
+        if c.kind is not ConsentKind.LLM_CATEGORIZATION
+    ]
+
+
+@router.get(
+    "/consents/claude-categories", operation_id="getClaudeCategoriesConsent", responses=ERRORS
+)
+async def claude_consent(tx: HouseholdTx, actor: HouseholdActor) -> ClaudeConsentOut:
+    """Who agreed that Claude may suggest categories for shops nothing else recognizes."""
+    return ClaudeConsentOut.of(await svc.claude_consents(tx, actor))
+
+
+@router.put(
+    "/consents/claude-categories",
+    operation_id="setClaudeCategoriesConsent",
+    response_model=ClaudeConsentOut,
+    responses=ERRORS,
+)
+async def set_claude_consent(
+    body: ClaudeConsentIn,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(household_session)],
+    principal: Annotated[Principal, Depends(current_principal)],
+    actor: HouseholdActor,
+    deps: Identity,
+    idempotency_key: IdempotencyKey = None,
+) -> JSONResponse:
+    """Agree or withdraw, for yourself only. Withdrawing removes the unconfirmed suggestions."""
+    tx = make_tx(session)
+
+    async def handler() -> ClaudeConsentOut:
+        return ClaudeConsentOut.of(
+            await svc.set_claude_consent(deps, tx, actor, agreed=body.agreed)
+        )
+
+    return await _idempotent(session, request, principal, idempotency_key, body, 200, handler, deps)
 
 
 @router.post(

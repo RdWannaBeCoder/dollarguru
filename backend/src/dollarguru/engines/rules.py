@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import cast
 from uuid import UUID
@@ -30,7 +30,7 @@ from uuid import UUID
 from dollarguru.core.money import Money
 from dollarguru.engines.merchant_names import words
 
-ENGINE_VERSION = "rules/1"
+ENGINE_VERSION = "rules/2"
 OPS = frozenset({"contains", "starts_with", "equals"})
 DIRECTIONS = frozenset({"in", "out"})
 LAST_DAY = 31
@@ -75,6 +75,8 @@ class Rule:
     rule_id: UUID
     conditions: Conditions
     actions: Actions
+    # Set when the person did not ask for the past: only rows that arrived since then match.
+    since: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +88,7 @@ class RuleTarget:
     amount: Money
     account_id: UUID
     day: date | None  # None while pending without a date
+    arrived_at: datetime | None = None  # when the household first had the row
 
 
 def _object(value: object, what: str) -> Mapping[str, object]:
@@ -213,12 +216,15 @@ def _parse_actions(raw: Mapping[str, object]) -> Actions:
     return actions
 
 
-def parse_rule(rule_id: UUID, conditions: object, actions: object) -> Rule:
+def parse_rule(
+    rule_id: UUID, conditions: object, actions: object, since: datetime | None = None
+) -> Rule:
     """Validate the stored JSON; raises `RuleError` with a message a person can act on."""
     return Rule(
         rule_id,
         _parse_conditions(_object(conditions, "conditions")),
         _parse_actions(_object(actions, "actions")),
+        since,
     )
 
 
@@ -257,6 +263,10 @@ def matches(c: Conditions, t: RuleTarget) -> bool:
     )
 
 
+def _in_force(rule: Rule, target: RuleTarget) -> bool:
+    return rule.since is None or (target.arrived_at is not None and target.arrived_at >= rule.since)
+
+
 def first_match(rules: Sequence[Rule], target: RuleTarget) -> Rule | None:
     """The first rule in the household's order whose conditions all hold."""
-    return next((r for r in rules if matches(r.conditions, target)), None)
+    return next((r for r in rules if _in_force(r, target) and matches(r.conditions, target)), None)

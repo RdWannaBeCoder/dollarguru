@@ -9,6 +9,17 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - iOS: **Rename** on every account's page (an empty name goes back to the original), and a name field in the import preview when a statement goes into a new account.
 - API 0.6.1: `POST /v1/imports/{id}/commit` takes optional `names`. No response changed and no migration. Deploy the server before the app build.
 
+### Added — M1.8 Transfers and categorization, PR 2: edits, review, rules and console (`docs/specs/M1.8.md` §15)
+- **Search every transaction** by words, account, category, merchant, tag, amount, date, direction and state, and open one to see its category, "why this category?", the other side of its transfer and every past version.
+- **Edit**: category, splits that must add up, note, tags, exclude, business; one category for many rows at once. A change made by someone else in the meantime is never overwritten (`409`). **Activity** lists every change, and each can be undone.
+- **Review**: rows that need you, grouped by merchant, with suggested transfers to confirm or reject. "Always" makes a rule from the decision.
+- **Rules**: create, preview against past transactions, reorder, switch on and off. A rule changes past rows only when you ask for it. After two separate corrections of the same merchant, a rule is proposed; nothing applies until you accept it.
+- **Your own categories**, under the existing groups. Transfers can be linked, confirmed and unlinked by hand.
+- **Claude suggestions, off by default.** For shops nothing else recognizes, Claude Haiku may be asked for a category once each person agrees for themselves. Only the cleaned shop name, in or out, the kind of account and the category list are sent. Never amounts, dates, people's names, e-Transfers, cheques or pay. Answers wait in Review. At most US$1 a month (`DG_LLM_CATEGORIES_MONTHLY_CAP_USD`), inside the existing US$5 cap. An account can be kept out.
+- Console pages **Transactions**, **Review**, **Rules**, **Categories** and **Activity**; Ops > Sync shows Claude's cost by purpose.
+- `ledger coverage` breaks down the rows without a category by reason, and counts the shops Claude could be asked about.
+- API 0.7.0, additions only. Migration `0013_ledger_edits` (`rule.applies_since`; `dg_ops` may read `llm_usage.purpose`), reversible.
+
 ### Added — M1.8 Transfers and categorization, PR 1: backend pipeline (`docs/specs/M1.8.md`)
 - **Every transaction gets a category, or goes to Review.** A worker job (`ledger:classify`) runs after every change to transactions and tries, in order: a linked transfer, your rules, the bank's own wording, a known merchant's default, Plaid's category when Plaid is confident. Each result keeps its step and reason. A person's edit is never overwritten, and running it again changes nothing.
 - **Transfers between your own accounts** are linked when the amounts are opposite, at most 5 days apart and at least one side looks like a transfer. When several partners fit, they are only suggested. A link breaks by itself when a side is removed or changes amount.

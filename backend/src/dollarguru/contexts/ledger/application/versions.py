@@ -17,6 +17,8 @@ from typing import Protocol
 from uuid import UUID
 
 PERSON = "person"
+CHOSEN = "chosen"  # reason: a person decided the category
+KEPT = "kept"  # reason: a person changed something else and left the category
 AMOUNT_CHANGED = "carried:split_amount_changed"
 
 
@@ -43,6 +45,7 @@ class Version:
     tax_relevance: str | None = None
     engine_version: str | None = None
     inputs_hash: str | None = None
+    edit_id: UUID | None = None  # the logged action it belongs to; moves along when carried
     splits: tuple[Split, ...] = ()
 
 

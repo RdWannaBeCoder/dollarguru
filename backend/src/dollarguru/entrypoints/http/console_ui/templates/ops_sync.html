@@ -83,13 +83,13 @@
   {% else %}<p>No imports this month.</p>{% endif %}
 </section>
 <section class="card">
-  <h3>Claude statement reading this month</h3>
+  <h3>Claude this month</h3>
   {% if llm %}
   <table>
-    <thead><tr><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Cost (US$)</th></tr></thead>
+    <thead><tr><th>For</th><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Cost (US$)</th></tr></thead>
     <tbody>
-    {% for model, calls, tin, tout, micros in llm %}
-      <tr><td>{{ model }}</td><td>{{ calls }}</td><td>{{ tin }}</td><td>{{ tout }}</td><td>{{ "%.2f"|format(micros / 1000000) }}</td></tr>
+    {% for purpose, model, calls, tin, tout, micros in llm %}
+      <tr><td>{{ purpose|replace("_", " ") }}</td><td>{{ model }}</td><td>{{ calls }}</td><td>{{ tin }}</td><td>{{ tout }}</td><td>{{ "%.2f"|format(micros / 1000000) }}</td></tr>
     {% endfor %}
     </tbody>
   </table>

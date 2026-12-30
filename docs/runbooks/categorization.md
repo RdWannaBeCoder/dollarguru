@@ -14,6 +14,7 @@ The first match wins:
 | `wording` | The bank's own words: interest, service charge, payroll, "transfer to" | |
 | `merchant` | The merchant's usual category (`refdata/merchants.yaml`) | |
 | `provider` | Plaid's category, only when Plaid is highly confident | An estimate |
+| `claude` | Claude's suggestion, only if you switched it on (section 6) | Waits in Review |
 | `none` | Nothing matched | `Uncategorized`, in Review |
 
 It runs by itself after every sync, import and manual entry (job `ledger:classify` on the console's
@@ -36,7 +37,9 @@ dgcli() { docker exec dollarguru-prod-worker-1 python -m dollarguru.entrypoints.
 dgcli reproject --household "$HH"
 ```
 
-Wait until `connectivity:reproject` is done on **Ops > Jobs** (a minute or so), then:
+The command prints "queued" once and returns; the worker does the job in the background, and
+nothing more appears in Terminal. Wait until `connectivity:reproject` shows `succeeded` on
+**Ops > Jobs** (a minute or so), then:
 
 ```sh
 dgcli ledger classify --household "$HH" --all
@@ -55,6 +58,9 @@ is safe to paste into the project chat.
 
 - `waiting`: not looked at yet. It should be gone once the job is done.
 - `none`: nothing matched. This is what Review, your rules and (if you switch it on) Claude are for.
+- `no category, by reason`: `no_match` is a shop nothing recognizes. `wording:…` is something only
+  you can know, such as an e-Transfer or a cheque; a rule helps, Claude is never asked.
+- `Claude could be asked about`: how many shops, and transactions, switching Claude on could cover.
 - `transfers unsure`: several rows could be the other side. They wait for you in Review.
 - `provider categories we don't map`: Plaid codes we have no category for. Some are left out on
   purpose, because the code says too little ("other", a deposit).
@@ -62,7 +68,7 @@ is safe to paste into the project chat.
 ## 4. Run it again
 
 Needed only when something other than a transaction changed: `refdata/merchants.yaml`,
-`refdata/descriptor_patterns.yaml`, a rule edited in the database, or an account's type.
+`refdata/descriptor_patterns.yaml`, or an account's type.
 
 ```sh
 dgcli ledger classify --household "$HH"        # the last 90 days
@@ -79,3 +85,27 @@ what a person decided.
 | The job fails with `categories missing` | The reference data is older than the code | `make prod-deploy` loads it; in dev, `make refdata` |
 | A transfer isn't linked | The other account isn't connected, the amounts differ (a fee), or more than 5 days passed | It still counts as a transfer if the bank's wording says so |
 | A rule does nothing | Its category is gone, or its conditions can't be read. The job's log line counts these as `unusable_rules` | Fix or disable the rule |
+
+## 6. Sorting, rules and undo in the console
+
+- **Review** groups what needs you by merchant. Pick a category for a group; tick "always" to make
+  a rule of it.
+- **Rules** run in the order shown. **Preview** says how many past transactions a rule matches and
+  would change. Past rows change only if you tick that box.
+- **Activity** lists every change with **Undo**. A row you changed again since
+  keeps the newer change.
+
+## 7. Switching Claude suggestions on or off
+
+Off by default. Look at `ledger coverage` first: if few shops have the reason `no_match`, it isn't
+worth it. What is sent, and what never is: `docs/06-security-and-privacy.md` §1c.
+
+1. The worker needs the Anthropic key, the same one that reads statements ([imports.md](imports.md)).
+2. Each person signs in to the console, opens **Household > Grant a consent**, chooses their own name
+   and "Claude may suggest categories". You can't do this for someone else.
+3. `ledger:suggest_categories` runs by itself. The suggestions appear in **Review**.
+
+To stop, revoke the consent on the same page: suggestions you haven't confirmed go away. To keep one
+account out, use `PUT /v1/accounts/{id}/ai-exclusion` (the app gets a switch in PR 3). The monthly
+limit is US$1 (`DG_LLM_CATEGORIES_MONTHLY_CAP_USD` on the worker), inside the US$5 limit for all
+Claude use. **Ops > Sync** shows what was spent.

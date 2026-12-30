@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import money, categories %}
+{% block title %}Transactions{% endblock %}
+{% block main %}
+<h1>Transactions</h1>
+<form method="get" class="filters">
+  <label>Search<input name="q" value="{{ asked.q }}" placeholder="Words or an amount" maxlength="200"></label>
+  <label>Account<select name="account"><option value="">All</option>{% for id, name in accounts %}<option value="{{ id }}" {% if id|string == asked.account %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+  <label>Category{{ categories(choices, asked.category, name="category", empty="All") }}</label>
+  <label>Show<select name="view">{% for v, text in [("all", "Everything"), ("review", "To review"), ("income", "Income"), ("transfers", "Transfers")] %}<option value="{{ v }}" {% if v == asked.view %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+  <label>From<input type="date" name="first" value="{{ asked.first }}"></label>
+  <label>To<input type="date" name="last" value="{{ asked.last }}"></label>
+  {% if asked.merchant %}<input type="hidden" name="merchant" value="{{ asked.merchant }}">{% endif %}
+  <button type="submit">Search</button>
+  <a href="/console/transactions">Clear</a>
+</form>
+<section class="card">
+  <table>
+    <thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Account</th></tr></thead>
+    <tbody>
+    {% for t in rows %}
+      <tr>
+        <td>{{ t.posted_on or "pending" }}</td>
+        <td><a href="/console/transactions/{{ t.txn_id }}">{{ t.merchant_name or t.description }}</a>{% if t.merchant_name %}<br><small class="muted">{{ t.description }}</small>{% endif %}{% for tag in t.tags %} <span class="pill">{{ tag }}</span>{% endfor %}{% if t.note %}<br><small>{{ t.note }}</small>{% endif %}</td>
+        <td>{{ money(t.amount) }}{% if t.excluded %}<br><small class="muted">not in totals</small>{% endif %}</td>
+        <td>{{ t.category.name if t.category else "" }}{% if t.splits > 1 %} <small class="muted">+{{ t.splits - 1 }}</small>{% endif %}{% if t.needs_review %} <span class="pill warn">review</span>{% elif t.estimate %} <span class="pill">estimate</span>{% endif %}</td>
+        <td>{{ t.account_name }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">No transactions match.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if cursor %}<p><a href="?{{ asked|urlencode }}&amp;before={{ cursor|urlencode }}">Older</a></p>{% endif %}
+</section>
+{% endblock %}

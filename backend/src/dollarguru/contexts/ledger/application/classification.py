@@ -22,8 +22,10 @@ from uuid import UUID
 from dollarguru.contexts.ledger.application.events import Places
 from dollarguru.contexts.ledger.application.versions import PERSON, Split, Version, VersionStore
 from dollarguru.contexts.ledger.application.wording import packaged_patterns
+from dollarguru.core.engine import EngineResult
 from dollarguru.core.money import Money
 from dollarguru.engines import categorize, plaid_mapping, transfers
+from dollarguru.engines.ai_questions import Question, private_words, question
 from dollarguru.engines.categorize import (
     TRANSFER,
     UNCATEGORIZED,
@@ -56,6 +58,9 @@ class CategoryRow:
     category_id: UUID
     key: str | None  # None: the household's own
     group: str
+    name: str = ""
+    archived: bool = False
+    parent_id: UUID | None = None
 
     @property
     def ref(self) -> str:
@@ -68,6 +73,16 @@ class RuleRow:
     rule_id: UUID
     conditions: Mapping[str, object]
     actions: Mapping[str, object]
+    since: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Suggestions:
+    """Claude's cached answers, and where they may be used (empty while it is switched off)."""
+
+    accounts: frozenset[UUID] = frozenset()  # every owner with a login agreed; not opted out
+    names: tuple[str, ...] = ()  # household members: descriptions with these are never asked
+    answers: Mapping[Question, UUID | None] = field(default_factory=dict[Question, UUID | None])
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +91,7 @@ class Reference:
     merchants: Sequence[tuple[UUID, SystemMerchant]]
     rules: Sequence[RuleRow]  # active, in the household's order
     accounts: Mapping[UUID, AccountFacts]
+    suggestions: Suggestions = field(default_factory=Suggestions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +105,7 @@ class CurrentVersion:
     business: bool
     category_ids: tuple[UUID, ...]
     total_minor: int
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +126,7 @@ class LedgerRow:
     provider_category: str | None
     provider_confidence: str | None
     current: CurrentVersion | None
+    arrived_at: datetime | None = None  # when the household first had the row
 
     @property
     def edited(self) -> bool:
@@ -174,6 +192,7 @@ class ClassifyReport:
     suggested: int = 0
     broken: int = 0
     unusable_rules: int = 0
+    unanswered: int = 0  # rows Claude could be asked about and wasn't yet
     steps: Counter[str] = field(default_factory=Counter[str])
 
     def counts(self) -> dict[str, int]:
@@ -184,6 +203,7 @@ class ClassifyReport:
             "suggested": self.suggested,
             "broken": self.broken,
             "unusable_rules": self.unusable_rules,
+            "unanswered": self.unanswered,
             **{f"step_{k}": n for k, n in sorted(self.steps.items())},
         }
 
@@ -200,6 +220,14 @@ class _Book:
     rules: Sequence[Rule]
     unusable_rules: int
     accounts: Mapping[UUID, AccountFacts]
+    suggestions: Suggestions
+    private: frozenset[str]
+    refs: Mapping[UUID, str]
+
+    def question(self, row: LedgerRow, facts: RowFacts, signals: Signals) -> Question | None:
+        if row.account_id not in self.suggestions.accounts:
+            return None
+        return question(facts, signals, self.private)
 
 
 def _book(ref: Reference) -> _Book:
@@ -214,7 +242,7 @@ def _book(ref: Reference) -> _Book:
     unusable = 0
     for row in ref.rules:
         try:
-            rule = parse_rule(row.rule_id, row.conditions, row.actions)
+            rule = parse_rule(row.rule_id, row.conditions, row.actions, row.since)
         except RuleError:
             unusable += 1
             continue
@@ -231,6 +259,9 @@ def _book(ref: Reference) -> _Book:
         rules=rules,
         unusable_rules=unusable,
         accounts=ref.accounts,
+        suggestions=ref.suggestions,
+        private=private_words(ref.suggestions.names),
+        refs={c.category_id: c.ref for c in ref.categories},
     )
 
 
@@ -248,6 +279,7 @@ def _facts(row: LedgerRow, book: _Book) -> RowFacts:
         provider_merchant=row.provider_merchant,
         provider_category=row.provider_category,
         provider_confidence=row.provider_confidence,
+        arrived_at=row.arrived_at,
     )
 
 
@@ -357,6 +389,43 @@ def _kind(row: LedgerRow, decision: Decision) -> str:
     return decision.kind
 
 
+async def _linked_as(
+    store: ClassifyStore,
+    row: LedgerRow,
+    links: _Links,
+    accounts: dict[UUID, UUID],
+    book: _Book,
+) -> Link | None:
+    """The category a linked row takes; None when it is not linked."""
+    partner = links.partner.get(row.txn_id)
+    if partner is None:
+        return None
+    if partner not in accounts:
+        place = await store.txn_place(partner)
+        accounts[partner] = place[0] if place else row.account_id
+    return _link_for(row, links, accounts, book)
+
+
+def _version(row: LedgerRow, result: EngineResult[categorize.Decision], book: _Book) -> Version:
+    d = result.value
+    # What a person added to a linked transfer stays: links never set these themselves.
+    mine = row.current if row.current and row.current.step == Step.TRANSFER.value else None
+    return Version(
+        version=row.current.version + 1 if row.current else 1,
+        author=AUTHOR,
+        step=d.step.value,
+        reason=d.reason,
+        needs_review=d.needs_review,
+        tags=tuple(sorted({*d.tags, *mine.tags})) if mine else d.tags,
+        excluded=d.excluded or (mine is not None and mine.excluded),
+        business=d.business or (mine is not None and mine.business),
+        note=row.current.note if row.current else None,
+        engine_version=result.engine_version,
+        inputs_hash=result.inputs_hash,
+        splits=(Split(book.category_ids[d.category], row.amount.amount_minor),),
+    )
+
+
 async def classify(store: ClassifyStore, span: Span | None, *, now: datetime) -> ClassifyReport:
     """Decide the rows whose day is in `span`, everything their links reach, and rows without a
     day. `None`: only broken links and rows without a day."""
@@ -396,37 +465,25 @@ async def classify(store: ClassifyStore, span: Span | None, *, now: datetime) ->
         row = rows[t]
         if row.edited:
             continue
-        link = None
-        if t in links.partner:
-            partner = links.partner[t]
-            if partner not in accounts:
-                place = await store.txn_place(partner)
-                accounts[partner] = place[0] if place else row.account_id
-            link = _link_for(row, links, accounts, book)
+        link = await _linked_as(store, row, links, accounts, book)
+        facts = _facts(row, book)
+        asked = book.question(row, facts, signals[t])
+        answer = book.suggestions.answers.get(asked) if asked is not None else None
         result = categorize.decide(
-            _facts(row, book),
+            facts,
             signals[t],
             book.rules,
             book.groups,
             link=link,
             ambiguous=t in links.ambiguous,
+            suggestion=book.refs[answer] if answer is not None else None,
         )
         d = result.value
         report.decided += 1
         report.steps[d.step.value] += 1
-        version = Version(
-            version=row.current.version + 1 if row.current else 1,
-            author=AUTHOR,
-            step=d.step.value,
-            reason=d.reason,
-            needs_review=d.needs_review,
-            tags=d.tags,
-            excluded=d.excluded,
-            business=d.business,
-            engine_version=result.engine_version,
-            inputs_hash=result.inputs_hash,
-            splits=(Split(book.category_ids[d.category], row.amount.amount_minor),),
-        )
+        if d.step is Step.NONE and asked is not None and asked not in book.suggestions.answers:
+            report.unanswered += 1
+        version = _version(row, result, book)
         if not _same(row.current, version):
             versions.append((t, version))
             if d.rule_id is not None:
@@ -453,6 +510,8 @@ class Coverage:
     needs_review: int
     linked: int
     suggested: int
+    undecided: Mapping[str, int]  # rows without a category, by reason
+    askable: tuple[int, int]  # (rows, distinct merchants) Claude could be asked about
     unmapped: Mapping[str, int]  # confident provider codes without one of our categories
 
     def lines(self) -> list[str]:
@@ -463,6 +522,11 @@ class Coverage:
         out = [f"transactions     {self.transactions:>7}"]
         out += [f"  {step:<15}{pct(n)}" for step, n in sorted(self.steps.items())]
         out.append(f"to review        {pct(self.needs_review)}")
+        if self.undecided:
+            out.append("no category, by reason:")
+            out += [f"  {reason:<24}{n:>6}" for reason, n in sorted(self.undecided.items())]
+            rows, names = self.askable
+            out.append(f"Claude could be asked about {names} merchants ({rows} transactions)")
         out.append(f"transfers linked {self.linked:>7}")
         out.append(f"transfers unsure {self.suggested:>7}")
         if self.unmapped:
@@ -474,6 +538,8 @@ class Coverage:
 class CoverageStore(Protocol):
     async def step_counts(self) -> dict[str, int]: ...
     async def review_count(self) -> int: ...
+    async def undecided_reasons(self) -> dict[str, int]: ...
+    async def askable(self) -> tuple[int, int]: ...
     async def link_counts(self) -> dict[str, int]: ...
     async def provider_codes(self) -> list[tuple[str, str | None, int]]:
         """(code, confidence, rows) over current rows."""
@@ -496,8 +562,29 @@ async def coverage(store: CoverageStore) -> Coverage:
         needs_review=await store.review_count(),
         linked=links.get("linked", 0),
         suggested=links.get("suggested", 0),
+        undecided=await store.undecided_reasons(),
+        askable=await store.askable(),
         unmapped=unmapped,
     )
+
+
+def open_questions(ref: Reference, rows: Iterable[LedgerRow]) -> dict[Question, set[UUID]]:
+    """What Claude could be asked now, with the accounts each question comes from. One question
+    covers every row with the same description, direction and kind of account."""
+    book = _book(ref)
+    out: dict[Question, set[UUID]] = {}
+    for row in rows:
+        if row.current is None or (row.current.step, row.current.reason) != (
+            Step.NONE.value,
+            categorize.NO_MATCH,
+        ):
+            continue
+        facts = _facts(row, book)
+        signals = categorize.read_signals(facts, book.patterns, book.merchants, book.groups)
+        asked = book.question(row, facts, signals)
+        if asked is not None and asked not in book.suggestions.answers:
+            out.setdefault(asked, set()).add(row.account_id)
+    return out
 
 
 __all__ = [
@@ -507,4 +594,5 @@ __all__ = [
     "ReferenceDataError",
     "classify",
     "coverage",
+    "open_questions",
 ]

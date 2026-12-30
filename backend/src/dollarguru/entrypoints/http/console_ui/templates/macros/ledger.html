@@ -1,0 +1,19 @@
+{# Shared pieces of the ledger pages (docs/specs/M1.8.md §3.8). #}
+{% macro money(m) %}<span class="mono">{{ m.to_json()["amount"] }} {{ m.currency.code }}</span>{% endmacro %}
+
+{% macro guard(csrf, key) %}<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="idempotency_key" value="{{ key }}">{% endmacro %}
+
+{% macro categories(choices, chosen=None, name="category_id", empty="Choose a category", label="Category") %}
+<select name="{{ name }}" aria-label="{{ label }}">
+  <option value="">{{ empty }}</option>
+  {% for group, rows in choices %}
+  <optgroup label="{{ group|capitalize }}">
+    {% for c in rows %}<option value="{{ c.category_id }}" {% if c.category_id|string == chosen|string %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+</select>
+{% endmacro %}
+
+{% macro button(action, text, csrf, key, class="small secondary", back=None) %}
+<form method="post" action="{{ action }}" class="inline">{{ guard(csrf, key) }}{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<button type="submit" class="{{ class }}">{{ text }}</button></form>
+{% endmacro %}

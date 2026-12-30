@@ -34,6 +34,11 @@ Maps to PRD NFR-001…NFR-018 and the risk register. The scope is personal use (
 - **No account numbers stored.** A full account number in a file becomes a keyed hash (household key) plus its last 4 digits before anything is written. Filenames are not kept. Logs carry ids and error codes only.
 - **Claude reading is per file.** A PDF no template knows is sent to Anthropic only after the person consents for that file (recorded as `llm_document_extraction` consent and audited). The Anthropic key lives in `SecretStore` and only the worker holds it. Cost is recorded per call in `llm_usage` and capped per household per month.
 
+## 1c. Category questions to Claude (M1.8, `docs/specs/M1.8.md` §3.5)
+- Off until a person agrees, **each for themselves**: not even an owner can agree for someone else. An account is included only when every owner with a sign-in agreed and nobody excluded it. Withdrawing during a run discards its answers.
+- Sent: the cleaned shop name without long numbers, money in or out, the kind of account, and our category list. Never sent: amounts, dates, balances, account names or numbers, e-Transfers, cheques, pay, linked transfers, or any row whose wording holds a household member's name. `engines/ai_questions.py` is the only place that decides this, and a test pins the exact request.
+- A bank description is untrusted text. The model has no tools and can only answer with one of our category keys or "unsure", so at worst it suggests a wrong category, which waits in Review.
+
 ## 2. Controls checklist by NFR
 
 | NFR | Control | Phase |

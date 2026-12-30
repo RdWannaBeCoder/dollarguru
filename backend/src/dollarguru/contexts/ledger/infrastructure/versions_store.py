@@ -21,7 +21,7 @@ _PLACE = text(
 _CURRENT = text(
     "SELECT t.amount_minor, a.version, a.author, a.step, a.reason, a.needs_review, a.tags, "
     "a.is_excluded, a.business_flag, a.note, a.property_id, a.tax_relevance, a.engine_version, "
-    "a.inputs_hash FROM txn t LEFT JOIN LATERAL (SELECT * FROM txn_annotation x "
+    "a.inputs_hash, a.edit_id FROM txn t LEFT JOIN LATERAL (SELECT * FROM txn_annotation x "
     "WHERE x.txn_id = t.id ORDER BY x.version DESC LIMIT 1) a ON true WHERE t.id = :id"
 )
 _SPLITS = text(
@@ -31,9 +31,9 @@ _SPLITS = text(
 _ADD_VERSION = text(
     "INSERT INTO txn_annotation (txn_id, version, household_id, note, tags, is_excluded, "
     "business_flag, property_id, tax_relevance, author, step, reason, needs_review, "
-    "engine_version, inputs_hash) VALUES (:txn_id, :version, app_household(), :note, :tags, "
-    ":excluded, :business, :property_id, :tax_relevance, :author, :step, :reason, "
-    ":needs_review, :engine_version, :inputs_hash)"
+    "engine_version, inputs_hash, edit_id) VALUES (:txn_id, :version, app_household(), :note, "
+    ":tags, :excluded, :business, :property_id, :tax_relevance, :author, :step, :reason, "
+    ":needs_review, :engine_version, :inputs_hash, :edit_id)"
 ).bindparams(bindparam("tags", type_=ARRAY(Text())))
 _ADD_SPLIT = text(
     "INSERT INTO txn_split (txn_id, version, line, household_id, category_id, amount_minor, "
@@ -76,6 +76,7 @@ class SqlVersionStore:
                 tax_relevance=r.tax_relevance,
                 engine_version=r.engine_version,
                 inputs_hash=r.inputs_hash,
+                edit_id=r.edit_id,
                 splits=tuple(Split(s[0], int(s[1]), s[2], s[3]) for s in splits),
             ),
         )
@@ -101,6 +102,7 @@ class SqlVersionStore:
                     "needs_review": v.needs_review,
                     "engine_version": v.engine_version,
                     "inputs_hash": v.inputs_hash,
+                    "edit_id": v.edit_id,
                 }
                 for txn_id, v in versions
             ],

@@ -28,6 +28,7 @@ from dollarguru.entrypoints.http import (
     errors,
     households,
     imports,
+    ledger,
     linking,
     redaction,
     reference,
@@ -40,7 +41,7 @@ from dollarguru.entrypoints.http.wiring import (
     identity_config_from_env,
 )
 
-API_VERSION = "0.6.1"
+API_VERSION = "0.7.0"
 
 
 class Health(BaseModel):
@@ -110,11 +111,8 @@ def create_app(
         lifespan=lifespan,
     )
     errors.install(app)
-    app.include_router(auth.router)
-    app.include_router(households.router)
-    app.include_router(connectivity.router)
-    app.include_router(linking.router)
-    app.include_router(imports.router)
+    for part in (auth, households, connectivity, linking, imports, ledger):
+        app.include_router(part.router)
     app.include_router(console.api)
     console_ui.install(app)
 

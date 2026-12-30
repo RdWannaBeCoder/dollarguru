@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import money, categories, guard, button %}
+{% block title %}Review{% endblock %}
+{% block main %}
+<h1>Review</h1>
+<p class="muted">{{ queue.transactions }} transactions, grouped by merchant, biggest total first. "Always" makes a rule for what arrives from now on.</p>
+{% for c in queue.cards[:100] %}
+<section class="card">
+  <h3>{{ c.title }}</h3>
+  <p>{{ money(c.total) }} · {{ c.count }} transaction{{ "s" if c.count != 1 }}{% if c.count > c.txn_ids|length %} <small class="muted">(the first {{ c.txn_ids|length }} now)</small>{% endif %}
+    {% if c.kind == "suggestion" %}<span class="pill">suggested by Claude</span>{% elif c.kind == "transfer" %}<span class="pill warn">possible transfer</span>{% elif c.kind == "check" %}<span class="pill warn">check</span>{% endif %}</p>
+  <table><tbody>
+  {% for t in c.samples %}
+    <tr><td>{{ t.day or "pending" }}</td><td><a href="/console/transactions/{{ t.txn_id }}">{{ t.description }}</a></td><td>{{ money(t.amount) }}</td><td>{{ accounts[t.account_id] }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% if can_edit %}
+  {% for x in c.candidates %}
+  <p>To {{ accounts[x.other.account_id] }}, {{ x.other.day or "pending" }}, {{ x.other.description }}
+    {{ button("/console/transfers/" ~ x.link_id ~ "/confirm", "This is the other side", csrf, fresh_key(), class="small", back="/console/review") }}
+    {{ button("/console/transfers/" ~ x.link_id ~ "/unlink", "Not this one", csrf, fresh_key(), back="/console/review") }}</p>
+  {% endfor %}
+  <form method="post" action="/console/review" class="filters">
+    {{ guard(csrf, fresh_key()) }}
+    {% for id in c.txn_ids %}<input type="hidden" name="txn_id" value="{{ id }}">{% endfor %}
+    <label>Category{{ categories(choices, c.category_id) }}</label>
+    {% if c.merchant_key %}<label><span><input type="checkbox" name="always"> Always</span></label>{% endif %}
+    <button type="submit">Save</button>
+  </form>
+  {% endif %}
+</section>
+{% else %}
+<section class="card"><p>Nothing to review.</p></section>
+{% endfor %}
+{% if queue.cards|length > 100 %}<p class="muted">{{ queue.cards|length - 100 }} smaller groups follow once these are done.</p>{% endif %}
+{% endblock %}

@@ -129,5 +129,5 @@ Each detector is a pure function, `detect(snapshot) -> list[InsightCandidate]`, 
 ## 9. Cost controls
 
 - Prompt caching for the system prompt, tool schemas and context card.
-- Haiku for narration and classification; Sonnet only for interactive turns; batch categorization per sync.
+- Haiku for narration and classification; Sonnet only for interactive turns; batch categorization per sync (built in M1.8: up to 50 shops a call, each shop asked once, at most US$1 a month).
 - A per-household monthly token budget, enforced in code with graceful degradation to template insights.

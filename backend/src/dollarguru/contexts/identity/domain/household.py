@@ -31,6 +31,8 @@ class ConsentKind(StrEnum):
     AI_MEMORY = "ai_memory"
     EMAIL_INGEST = "email_ingest"
     ADVISOR_SHARE = "advisor_share"
+    # M1.8: unrecognized merchant descriptions may be sent to Claude for a suggested category.
+    LLM_CATEGORIZATION = "llm_categorization"
 
 
 # advisor_share comes with AccessGrants (Phase 4); the app cannot grant it yet.

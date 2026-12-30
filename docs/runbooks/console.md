@@ -39,6 +39,7 @@ right) ends it at once. Lost a passkey? Sign in with Apple and remove it on the 
 |---|---|
 | Home | See your household and role; links to everything else |
 | Household | Rename the household (owners), add people, grant and revoke consents |
+| Transactions, Review, Rules, Categories, Activity (M1.8) | Search and edit transactions, sort what needs you, manage rules and your own categories, undo a change ([categorization.md](categorization.md)). Viewers can only look |
 | Audit | The household's own audit log (owners only), with **Verify the hash chain** |
 | Devices | See the phones signed in to your account; **Sign out this phone** if one is lost |
 | Passkeys | List, add and remove your passkeys |

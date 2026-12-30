@@ -86,7 +86,7 @@ class PersonIn(BaseModel):
 
 class ConsentIn(BaseModel):
     person_id: UUID | None = None
-    kind: Literal["account_access", "ai_access", "ai_memory", "email_ingest"]
+    kind: Literal["account_access", "ai_access", "ai_memory", "email_ingest", "llm_categorization"]
 
 
 RENAME = FormSpec(
@@ -108,6 +108,7 @@ _CONSENT_KINDS = [
     ("ai_access", "Guru may read this data"),
     ("ai_memory", "Guru may remember facts"),
     ("email_ingest", "Read forwarded bank emails"),
+    ("llm_categorization", "Claude may suggest categories (for yourself only)"),
 ]
 
 

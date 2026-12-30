@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
-from dollarguru.contexts.identity.application.households import Me
+from dollarguru.contexts.identity.application.households import ClaudeConsent, Me
 from dollarguru.contexts.identity.application.ports import (
     ConsentView,
     DeviceView,
@@ -18,6 +18,7 @@ from dollarguru.contexts.identity.application.ports import (
     PasskeyView,
     PersonView,
 )
+from dollarguru.contexts.identity.domain.errors import InvalidInputError
 from dollarguru.contexts.identity.domain.household import ConsentKind, Relationship
 
 
@@ -241,18 +242,56 @@ class ConsentCreate(Model):
 class ConsentOut(Model):
     id: UUID
     person_id: UUID | None
-    kind: ConsentKind
+    # A closed list since 0.2.0, so a client may fail on a value it doesn't know. Consent kinds
+    # added later get their own endpoints instead.
+    kind: Literal["account_access", "ai_access", "ai_memory", "email_ingest", "advisor_share"]
     granted_at: datetime
     revoked_at: datetime | None
 
     @classmethod
     def of(cls, c: ConsentView) -> ConsentOut:
+        if c.kind is ConsentKind.LLM_CATEGORIZATION:
+            raise InvalidInputError("use /v1/consents/claude-categories for this consent")
         return cls(
             id=c.id,
             person_id=c.person_id,
-            kind=c.kind,
+            kind=c.kind.value,
             granted_at=c.granted_at,
             revoked_at=c.revoked_at,
+        )
+
+
+class ClaudeConsentIn(Model):
+    agreed: bool
+
+
+class ClaudeConsentPerson(Model):
+    person_id: UUID
+    display_name: str
+    agreed_at: datetime | None
+
+
+class ClaudeConsentOut(Model):
+    """Who agreed that Claude may be asked about shop names nothing else recognizes."""
+
+    agreed: bool = Field(description="Whether the caller agreed")
+    everyone_agreed: bool = Field(
+        description="Everyone with a sign-in agreed. Until then, only accounts whose owners all "
+        "agreed are included"
+    )
+    people: list[ClaudeConsentPerson] = Field(description="Everyone with a sign-in")
+
+    @classmethod
+    def of(cls, people: list[ClaudeConsent]) -> ClaudeConsentOut:
+        return cls(
+            agreed=any(p.is_caller and p.agreed_at is not None for p in people),
+            everyone_agreed=bool(people) and all(p.agreed_at is not None for p in people),
+            people=[
+                ClaudeConsentPerson(
+                    person_id=p.person_id, display_name=p.display_name, agreed_at=p.agreed_at
+                )
+                for p in people
+            ],
         )
 
 

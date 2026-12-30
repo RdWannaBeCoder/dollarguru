@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import guard, button %}
+{% block title %}Categories{% endblock %}
+{% block main %}
+<h1>Categories</h1>
+<section class="card">
+  <h3>How your {{ total }} transactions got their category</h3>
+  <table><tbody>
+  {% for label, n in counts %}<tr><td>{{ label }}</td><td class="mono">{{ n }}</td></tr>{% endfor %}
+  <tr><td><a href="/console/review">Waiting in Review</a></td><td class="mono">{{ to_review }}</td></tr>
+  </tbody></table>
+</section>
+<section class="card">
+  <h3>Your own categories</h3>
+  <table>
+    <thead><tr><th>Name</th><th>Group</th><th>Under</th><th></th></tr></thead>
+    <tbody>
+    {% for c in own %}
+      <tr>
+        <td>{% if can_edit %}<form method="post" action="/console/categories/{{ c.category_id }}" class="inline">{{ guard(csrf, fresh_key()) }}<input name="name" value="{{ c.name }}" maxlength="60" aria-label="Name"> <button type="submit" class="small secondary">Rename</button></form>{% else %}{{ c.name }}{% endif %}{% if c.archived %} <span class="pill">hidden</span>{% endif %}</td>
+        <td>{{ c.group }}</td><td>{{ names.get(c.parent_id, "") }}</td>
+        <td>{% if can_edit %}<form method="post" action="/console/categories/{{ c.category_id }}" class="inline">{{ guard(csrf, fresh_key()) }}<input type="hidden" name="hidden" value="{{ 'no' if c.archived else 'yes' }}"><button type="submit" class="small secondary">{{ "Show" if c.archived else "Hide" }}</button></form>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4">None yet. DollarGuru's own list is always there.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if can_edit %}
+<form method="post" action="/console/categories" class="card form">
+  <h3>Add a category</h3>
+  {{ guard(csrf, fresh_key()) }}
+  <div class="field"><label for="c-name">Name</label><input id="c-name" name="name" maxlength="60" required></div>
+  <div class="field"><label for="c-parent">Under</label><select id="c-parent" name="parent_id"><option value="">On its own</option>{% for c in parents %}<option value="{{ c.category_id }}">{{ c.name }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="c-group">Group, when on its own</label><select id="c-group" name="group">{% for g in groups %}<option value="{{ g }}">{{ g|capitalize }}</option>{% endfor %}</select></div>
+  <button type="submit">Add</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -183,6 +183,28 @@ class TestForms:
                 is True
             )
 
+    def test_claude_categories_only_for_oneself(self, w: World) -> None:
+        signed_in_owner(w, "000000.console.0013")
+        partner = w.client.post(
+            "/v1/persons",
+            json={"display_name": "Sam", "relationship": "partner"},
+            headers=ORIGIN_HEADER,
+        ).json()["id"]
+        people = {p["id"] for p in w.client.get("/v1/persons").json()}
+        [me] = people - {partner}
+        for person, status in ((partner, 409), ("", 409), (me, 303)):
+            data = {
+                "kind": "llm_categorization",
+                "person_id": person,
+                "idempotency_key": uuid.uuid4().hex,
+            }
+            r = w.client.post(
+                "/console/consents", data=data, headers=csrf(w), follow_redirects=False
+            )
+            assert r.status_code == status, (person, r.text)
+            assert ("agrees to this for themselves" in r.text) is (status == 409)
+        assert w.client.get("/v1/consents/claude-categories").json()["agreed"] is True
+
 
 class TestHouseholdAudit:
     def test_owner_sees_own_chain_and_verifies_it(self, w: World, households: Households) -> None:
@@ -390,7 +412,7 @@ class TestConnectivityPages:
         assert r.status_code == 200, r.text
         assert "connectivity:sync_connection" in r.text
         assert "Statement imports this month" in r.text
-        assert "Claude statement reading this month" in r.text
+        assert "Claude this month" in r.text
         assert "Link sessions, last 7 days" in r.text
         assert "sess-77" in r.text
         assert "SUBMIT_MFA" in r.text

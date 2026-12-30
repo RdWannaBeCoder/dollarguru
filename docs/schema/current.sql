@@ -1856,6 +1856,7 @@ CREATE TABLE rule (
   created_by text,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  applies_since timestamp with time zone,
   CONSTRAINT rule_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT rule_name_check CHECK (((name IS NULL) OR ((length(name) >= 1) AND (length(name) <= 80)))),
   CONSTRAINT rule_origin_check CHECK ((origin = ANY (ARRAY['user'::text, 'learned'::text, 'agent_suggested'::text]))),
@@ -2813,7 +2814,7 @@ GRANT SELECT (id, name) ON institution TO dg_ops;
 
 GRANT SELECT (adapter, completed_at, created_at, error_code, events, exit_status, mode, provider_request_id, provider_session_id, status) ON link_session TO dg_ops;
 
-GRANT SELECT (cost_micros, created_at, input_tokens, model, output_tokens) ON llm_usage TO dg_ops;
+GRANT SELECT (cost_micros, created_at, input_tokens, model, output_tokens, purpose) ON llm_usage TO dg_ops;
 
 GRANT SELECT (finished_at, host, id, kind, started_at, status) ON ops_run TO dg_ops;
 

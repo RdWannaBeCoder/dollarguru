@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -218,6 +219,40 @@ class TestConsents:
         phone = owner(w)
         r = w.client.post("/v1/consents", json={"kind": "advisor_share"}, headers=phone.headers)
         assert r.status_code == 422
+
+
+class TestClaudeCategoriesConsent:
+    """M1.8 §3.5: each person agrees for themselves, on an endpoint of its own."""
+
+    PATH = "/v1/consents/claude-categories"
+
+    def test_agree_and_withdraw(self, w: World) -> None:
+        phone = owner(w)
+
+        def put(agreed: bool) -> dict[str, Any]:
+            r = w.client.put(self.PATH, json={"agreed": agreed}, headers=phone.headers)
+            assert r.status_code == 200, r.text
+            return cast("dict[str, Any]", r.json())
+
+        before = w.client.get(self.PATH, headers=phone.headers).json()
+        assert (before["agreed"], before["everyone_agreed"]) == (False, False)
+        assert put(False)["agreed"] is False
+        on = put(True)
+        assert (on["agreed"], on["everyone_agreed"]) == (True, True)
+        assert put(True) == on  # asking twice records one consent
+        assert w.client.get("/v1/consents", headers=phone.headers).json() == []
+
+        hh = w.client.get("/v1/household", headers=phone.headers).json()["id"]
+        with psycopg.connect(w.urls.admin) as conn:
+            rows = conn.execute("SELECT id FROM consent WHERE household_id = %s", (hh,)).fetchall()
+        assert len(rows) == 1
+        # Older clients can't read this kind, so the general endpoint refuses and changes nothing.
+        r = w.client.post(f"/v1/consents/{rows[0][0]}/revoke", headers=phone.headers)
+        assert r.status_code == 422
+        assert w.client.get(self.PATH, headers=phone.headers).json()["agreed"] is True
+        off = put(False)
+        assert off["agreed"] is False
+        assert off["people"][0]["agreed_at"] is None
 
 
 class TestDatabaseRules:

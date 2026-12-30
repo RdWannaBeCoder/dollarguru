@@ -27,17 +27,20 @@ from dollarguru.contexts.ledger.application.classification import (
     RowUpdate,
     RuleRow,
     Span,
+    Suggestions,
 )
 from dollarguru.contexts.ledger.infrastructure.versions_store import SqlVersionStore
 from dollarguru.core.currency import Currency
 from dollarguru.core.money import Money
+from dollarguru.engines.ai_questions import Question
 from dollarguru.engines.categorize import ENGINE_VERSION as CATEGORIZE_VERSION
 from dollarguru.engines.merchant_names import SystemMerchant
 from dollarguru.engines.transfers import ENGINE_VERSION as TRANSFERS_VERSION
 from dollarguru.engines.transfers import AccountFacts, Pair
 
-_CATEGORIES = text(
-    "SELECT id, CASE WHEN household_id IS NULL THEN key END, grp::text FROM category"
+CATEGORIES = text(
+    "SELECT id, CASE WHEN household_id IS NULL THEN key END, grp::text, name, archived, "
+    "parent_id FROM category"
 )
 _MERCHANTS = text(
     "SELECT m.id, m.key, m.canonical_name, m.aliases, c.key FROM merchant m "
@@ -45,9 +48,36 @@ _MERCHANTS = text(
     "WHERE m.key IS NOT NULL"
 )
 _RULES = text(
-    "SELECT id, conditions, actions FROM rule WHERE status = 'active' ORDER BY priority, id"
+    "SELECT id, conditions, actions, applies_since FROM rule WHERE status = 'active' "
+    "ORDER BY priority, id"
 )
-_ACCOUNTS = text("SELECT id, kind::text, registered_plan::text FROM account")
+ACCOUNTS = text("SELECT id, kind::text, registered_plan::text FROM account")
+# Claude may be asked about an account when nobody opted it out and every owner with a login
+# agreed, each for themselves. An account without such an owner needs everyone with a login.
+_AI_ACCOUNTS = text(
+    "WITH agreed AS (SELECT person_id FROM consent WHERE kind = 'llm_categorization' "
+    "AND revoked_at IS NULL AND person_id IS NOT NULL), "
+    "login AS (SELECT id FROM person WHERE user_id IS NOT NULL) "
+    "SELECT a.id FROM account a WHERE NOT a.ai_excluded AND EXISTS (SELECT 1 FROM login) "
+    "AND NOT EXISTS (SELECT 1 FROM login p "
+    "WHERE NOT EXISTS (SELECT 1 FROM agreed g WHERE g.person_id = p.id) "
+    "AND (EXISTS (SELECT 1 FROM account_ownership o "
+    "WHERE o.account_id = a.id AND o.person_id = p.id) "
+    "OR NOT EXISTS (SELECT 1 FROM account_ownership o JOIN login l ON l.id = o.person_id "
+    "WHERE o.account_id = a.id)))"
+)
+_NAMES = text("SELECT display_name FROM person ORDER BY id")
+_ANSWERS = text(
+    "SELECT DISTINCT ON (descriptor, direction, account_kind) descriptor, direction, "
+    "account_kind::text, category_id FROM category_suggestion "
+    "ORDER BY descriptor, direction, account_kind, created_at DESC, id"
+)
+_ADD_ANSWER = text(
+    "INSERT INTO category_suggestion (id, household_id, descriptor, direction, account_kind, "
+    "model, taxonomy_version, category_id, llm_usage_id) VALUES (:id, app_household(), "
+    ":descriptor, :direction, CAST(:kind AS account_kind), :model, :taxonomy, "
+    "CAST(:category AS uuid), :usage) ON CONFLICT DO NOTHING"
+)
 # A link holds while both sides are current rows of different accounts and, in one currency,
 # exactly opposite (INV-02). Two currencies can only be linked by hand; those keep.
 _BREAK = text(
@@ -69,7 +99,7 @@ _ROWS = text(
     "t.description_raw, t.source::text AS source, t.kind::text AS kind, t.merchant_id, "
     "e.bank_description, e.provider_merchant, e.provider_category, e.provider_confidence, "
     "a.version, a.step, a.reason, a.needs_review, a.tags, a.is_excluded, a.business_flag, "
-    "s.category_ids, s.total "
+    "a.note, t.created_at AS arrived_at, s.category_ids, s.total "
     "FROM txn_current t JOIN currency c ON c.code = t.currency "
     "LEFT JOIN txn_enrichment e ON e.txn_id = t.id "
     "LEFT JOIN LATERAL (SELECT * FROM txn_annotation x WHERE x.txn_id = t.id "
@@ -119,6 +149,20 @@ _REVIEW_COUNT = text(
     "SELECT count(*) FROM txn_current t JOIN LATERAL (SELECT needs_review FROM txn_annotation x "
     "WHERE x.txn_id = t.id ORDER BY x.version DESC LIMIT 1) a ON a.needs_review"
 )
+_UNDECIDED = text(
+    "SELECT COALESCE(a.reason, 'unknown'), count(*) FROM txn_current t JOIN LATERAL "
+    "(SELECT step, reason FROM txn_annotation x WHERE x.txn_id = t.id "
+    "ORDER BY x.version DESC LIMIT 1) a ON a.step = 'none' GROUP BY 1"
+)
+# An upper bound: names of household members are only checked before a request is made.
+_ASKABLE = text(
+    "SELECT count(*), count(DISTINCT e.merchant_key) FROM txn_current t "
+    "JOIN txn_enrichment e ON e.txn_id = t.id AND e.merchant_key IS NOT NULL "
+    "AND COALESCE(e.provider_category, '') NOT LIKE 'TRANSFER\\_%' "
+    "AND COALESCE(e.provider_category, '') NOT LIKE 'INCOME%' "
+    "JOIN LATERAL (SELECT step, reason FROM txn_annotation x WHERE x.txn_id = t.id "
+    "ORDER BY x.version DESC LIMIT 1) a ON a.step = 'none' AND a.reason = 'no_match'"
+)
 _LINK_COUNTS = text("SELECT status, count(*) FROM transfer_link GROUP BY status")
 _PROVIDER_CODES = text(
     "SELECT e.provider_category, e.provider_confidence, count(*) FROM txn_enrichment e "
@@ -143,6 +187,7 @@ def _row(r: Any) -> LedgerRow:
             business=r.business_flag,
             category_ids=tuple(r.category_ids or ()),
             total_minor=int(r.total or 0),
+            note=r.note,
         )
     return LedgerRow(
         txn_id=r.id,
@@ -159,21 +204,59 @@ def _row(r: Any) -> LedgerRow:
         provider_category=r.provider_category,
         provider_confidence=r.provider_confidence,
         current=current,
+        arrived_at=r.arrived_at,
     )
 
 
 class SqlClassifyStore(SqlVersionStore):
     async def reference(self) -> Reference:
-        categories = (await self._s.execute(_CATEGORIES)).all()
+        categories = (await self._s.execute(CATEGORIES)).all()
         merchants = (await self._s.execute(_MERCHANTS)).all()
         rules = (await self._s.execute(_RULES)).all()
-        accounts = (await self._s.execute(_ACCOUNTS)).all()
+        accounts = (await self._s.execute(ACCOUNTS)).all()
         return Reference(
-            categories=[CategoryRow(r[0], r[1], r[2]) for r in categories],
+            categories=[CategoryRow(r[0], r[1], r[2], r[3], r[4], r[5]) for r in categories],
             merchants=[(r[0], SystemMerchant(r[1], r[2], tuple(r[3]), r[4])) for r in merchants],
-            rules=[RuleRow(r[0], _object(r[1]), _object(r[2])) for r in rules],
+            rules=[RuleRow(r[0], _object(r[1]), _object(r[2]), r[3]) for r in rules],
             accounts={r[0]: AccountFacts(r[1], r[2]) for r in accounts},
+            suggestions=await self.suggestions(),
         )
+
+    async def suggestions(self) -> Suggestions:
+        accounts = frozenset((await self._s.execute(_AI_ACCOUNTS)).scalars())
+        if not accounts:
+            return Suggestions()
+        names = (await self._s.execute(_NAMES)).scalars().all()
+        answers = (await self._s.execute(_ANSWERS)).all()
+        return Suggestions(
+            accounts, tuple(names), {Question(r[0], r[1], r[2]): r[3] for r in answers}
+        )
+
+    async def add_answers(
+        self,
+        answers: Sequence[tuple[Question, UUID | None]],
+        *,
+        model: str,
+        taxonomy: str,
+        usage_id: UUID,
+    ) -> None:
+        if answers:
+            await self._s.execute(
+                _ADD_ANSWER,
+                [
+                    {
+                        "id": uuid4(),
+                        "descriptor": q.descriptor,
+                        "direction": q.direction,
+                        "kind": q.account_kind,
+                        "model": model,
+                        "taxonomy": taxonomy,
+                        "category": category,
+                        "usage": usage_id,
+                    }
+                    for q, category in answers
+                ],
+            )
 
     async def break_links(self) -> list[BrokenLink]:
         rows = (await self._s.execute(_BREAK)).all()
@@ -241,6 +324,13 @@ class SqlClassifyStore(SqlVersionStore):
 
     async def review_count(self) -> int:
         return int((await self._s.execute(_REVIEW_COUNT)).scalar_one())
+
+    async def undecided_reasons(self) -> dict[str, int]:
+        return {r[0]: int(r[1]) for r in (await self._s.execute(_UNDECIDED)).all()}
+
+    async def askable(self) -> tuple[int, int]:
+        r = (await self._s.execute(_ASKABLE)).one()
+        return int(r[0]), int(r[1])
 
     async def link_counts(self) -> dict[str, int]:
         return {r[0]: int(r[1]) for r in (await self._s.execute(_LINK_COUNTS)).all()}

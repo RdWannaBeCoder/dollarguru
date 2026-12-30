@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import money, categories, guard, button %}
+{% block title %}Rules{% endblock %}
+{% block main %}
+<h1>Rules</h1>
+<p class="muted">Tried from the top; the first match wins. A rule never changes what you decided by hand or a linked transfer.</p>
+{% if proposals %}
+<section class="card">
+  <h3>Proposed from your corrections</h3>
+  <table><tbody>
+  {% for v in proposals %}
+    <tr><td>{{ v.summary }}</td><td>{% if can_edit %}
+      {{ button("/console/rules/" ~ v.rule.rule_id ~ "/accept", "Use from now on", csrf, fresh_key(), class="small") }}
+      {{ button("/console/rules/" ~ v.rule.rule_id ~ "/accept-past", "Use for the past too", csrf, fresh_key()) }}
+      {{ button("/console/rules/" ~ v.rule.rule_id ~ "/dismiss", "Dismiss", csrf, fresh_key()) }}{% endif %}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+<section class="card">
+  <table>
+    <thead><tr><th>Rule</th><th>Applies to</th><th>Used</th><th></th></tr></thead>
+    <tbody>
+    {% for v in rules %}
+      <tr>
+        <td>{% if v.rule.name %}<strong>{{ v.rule.name }}</strong><br>{% endif %}{{ v.summary }}{% if not v.usable %} <span class="pill fail">skipped</span>{% elif v.rule.status == "disabled" %} <span class="pill">off</span>{% endif %}</td>
+        <td>{% if v.rule.applies_since %}since {{ v.rule.applies_since|dt }}{% else %}everything{% endif %}</td>
+        <td>{{ v.rule.hits }}{% if v.rule.last_hit_at %}<br><small class="muted">{{ v.rule.last_hit_at|dt }}</small>{% endif %}</td>
+        <td>{% if can_edit %}
+          {% if not loop.first %}{{ button("/console/rules/" ~ v.rule.rule_id ~ "/up", "Move up", csrf, fresh_key()) }}{% endif %}
+          {% if v.rule.status == "active" %}{{ button("/console/rules/" ~ v.rule.rule_id ~ "/disable", "Turn off", csrf, fresh_key()) }}{% else %}{{ button("/console/rules/" ~ v.rule.rule_id ~ "/enable", "Turn on", csrf, fresh_key()) }}{% endif %}{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4">No rules yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if can_edit %}
+{% macro field(name, label, help="", type="text") %}<div class="field"><label for="r-{{ name }}">{{ label }}</label><input id="r-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}">{% if help %}<small>{{ help }}</small>{% endif %}</div>{% endmacro %}
+{% macro check(name, label) %}<div class="field"><label><input type="checkbox" name="{{ name }}" {% if values.get(name) %}checked{% endif %}> {{ label }}</label></div>{% endmacro %}
+<form method="post" action="/console/rules" class="card form">
+  <h3>New rule</h3>
+  {{ guard(csrf, fresh_key()) }}
+  <div class="grid">
+    <div>
+      <h4>When all of these match</h4>
+      {% if values.get("merchant") %}<div class="field"><label><input type="checkbox" name="merchant" value="{{ values.get('merchant') }}" checked> Merchant is {{ merchant_name or values.get("merchant") }}</label></div>{% endif %}
+      <div class="field"><label for="r-op">Description</label>
+        <select id="r-op" name="op">{% for v, text in [("contains", "contains"), ("starts_with", "starts with"), ("equals", "is exactly")] %}<option value="{{ v }}" {% if v == values.get("op") %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+        <input name="description" value="{{ values.get('description', '') }}" aria-label="Description text" maxlength="200"></div>
+      <div class="field"><label for="r-direction">Direction</label><select id="r-direction" name="direction">{% for v, text in [("", "Either"), ("out", "Money out"), ("in", "Money in")] %}<option value="{{ v }}" {% if v == values.get("direction") %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+      {{ field("min", "Amount at least", "Without a sign, e.g. 20.00") }}
+      {{ field("max", "Amount at most") }}
+      <div class="field"><label for="r-account">Account</label><select id="r-account" name="account"><option value="">Any</option>{% for id, name in accounts %}<option value="{{ id }}" {% if id|string == values.get("account") %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+    </div>
+    <div>
+      <h4>Then</h4>
+      <div class="field">{{ categories(choices, values.get("category_id"), empty="Keep the category") }}</div>
+      {{ check("transfer", "Mark as a transfer") }}
+      {{ field("tags", "Add tags", "Separated by commas") }}
+      {{ check("exclude", "Leave out of totals") }}
+      {{ check("business", "Business") }}
+      {{ field("name", "Name", "Optional") }}
+      {{ check("past", "Apply to past transactions too") }}
+    </div>
+  </div>
+  <button type="submit" formaction="/console/rules/preview" class="secondary">Preview</button>
+  <button type="submit">Create rule</button>
+</form>
+{% endif %}
+{% if preview %}
+<section class="card">
+  <h3>Preview</h3>
+  <p>Matches {{ preview.matches }} past transactions and would change {{ preview.changes }}. {{ preview.decided_by_you }} you decided by hand would stay as they are.</p>
+  <table><tbody>
+  {% for s in preview.samples %}<tr><td>{{ s.row.day or "pending" }}</td><td>{{ s.row.description }}</td><td>{{ money(s.row.amount) }}</td><td>{{ "changes" if s.changes else "stays" }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+{% endblock %}

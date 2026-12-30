@@ -191,6 +191,9 @@ def test_equal_rows_between_two_accounts_link_by_closest_dates() -> None:
     assert linked(leg(11, CHQ, -500, 6), leg(12, CHQ, -500, 10), leg(21, HISA, 500, 10)) == {
         (12, 21)
     }
+    assert linked(leg(11, CHQ, -500, 6), leg(12, CHQ, -500, 10), leg(21, HISA, 500, 6)) == {
+        (11, 21)
+    }
 
 
 def test_partners_in_different_accounts_are_only_suggested() -> None:

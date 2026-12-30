@@ -57,7 +57,10 @@ _ADD_USAGE = text(
     "cost_micros, document_id) VALUES (:id, app_household(), :purpose, :model, :tin, :tout, "
     ":cost, :document_id)"
 )
-_SPENT = text("SELECT COALESCE(sum(cost_micros), 0) FROM llm_usage WHERE created_at >= :since")
+_SPENT = text(
+    "SELECT COALESCE(sum(cost_micros), 0) FROM llm_usage WHERE created_at >= :since "
+    "AND (CAST(:purpose AS text) IS NULL OR purpose = :purpose)"
+)
 
 
 def _json(value: Any) -> Mapping[str, Any] | None:
@@ -181,5 +184,6 @@ class SqlDocumentStore:
             },
         )
 
-    async def spent_since(self, since: datetime) -> int:
-        return int((await self._s.execute(_SPENT, {"since": since})).scalar_one())
+    async def spent_since(self, since: datetime, purpose: str | None = None) -> int:
+        params = {"since": since, "purpose": purpose}
+        return int((await self._s.execute(_SPENT, params)).scalar_one())
