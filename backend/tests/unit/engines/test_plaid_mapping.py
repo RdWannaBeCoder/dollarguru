@@ -28,7 +28,7 @@ def _enum(name: str) -> set[str]:
 
 
 def test_version() -> None:
-    assert ENGINE_VERSION == "plaid_mapping/1"
+    assert ENGINE_VERSION == "plaid_mapping/2"
 
 
 @pytest.mark.parametrize(
