@@ -25,6 +25,9 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - name: pip-audit (known vulnerabilities in locked dependencies)
-        run: uv run --locked pip-audit --skip-editable --progress-spinner off
+        # CVE-2026-137940 (pillow 13.0.0, no fixed release on 2026-12-30): integer division by -1 in
+        # ImageMath crashes the process. Neither we nor pdfplumber/reportlab use ImageMath.
+        # Remove the exception once pillow ships a fix (docs/07, M1.8 row).
+        run: uv run --locked pip-audit --skip-editable --progress-spinner off --ignore-vuln CVE-2026-137940
       - name: bandit (insecure code patterns)
         run: uv run --locked bandit -q -r backend/src tools
