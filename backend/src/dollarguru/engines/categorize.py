@@ -8,7 +8,7 @@ Pure. The order is
     3  the bank's own wording     refdata/descriptor_patterns.yaml
     4  a known merchant's default refdata/merchants.yaml
     5  the provider's category    only when the provider is confident; shown as an estimate
-    6  Claude's suggestion        M1.8 PR 2
+    6  Claude's suggestion        only when switched on; counted, and in Review until confirmed
     7  nothing                    `uncategorized`, in Review
 
 `read_signals` runs first, because what the wording says also decides which rows can be one side
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -30,9 +30,10 @@ from dollarguru.engines.merchant_names import MerchantIndex, MerchantMatch, iden
 from dollarguru.engines.rules import Rule, RuleTarget, first_match
 from dollarguru.engines.transfers import DEBT_KINDS, INVESTMENT_KINDS, Evidence
 
-ENGINE_VERSION = "categorize/1"
+ENGINE_VERSION = "categorize/2"
 UNCATEGORIZED = "uncategorized"
 TRANSFER = "transfer"
+NO_MATCH = "no_match"  # the reason of a row nothing recognized
 
 # Categories that can be one side of a transfer between two of the household's own accounts.
 # Cash and tax leave the household's accounts, although they sit in the `transfer` group.
@@ -87,6 +88,7 @@ class RowFacts:
     provider_merchant: str | None = None
     provider_category: str | None = None  # the provider's own code
     provider_confidence: str | None = None
+    arrived_at: datetime | None = None  # when the household first had the row
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +144,7 @@ class PatternIndex:
         return None
 
 
-def _fits(category: str, amount: Money, groups: Mapping[str, str]) -> bool:
+def fits(category: str, amount: Money, groups: Mapping[str, str]) -> bool:
     """A default can't call money out income, or money in a debt payment or a contribution."""
     group = groups[category]
     if group == "income":
@@ -190,7 +192,7 @@ def read_signals(
         else None
     )
     provider = plaid_mapping.map_category(facts.provider_category, facts.provider_confidence)
-    if provider is not None and not _fits(provider, facts.amount, groups):
+    if provider is not None and not fits(provider, facts.amount, groups):
         provider = None
     return Signals(merchant, pattern, provider, _evidence(pattern, merchant, provider, facts))
 
@@ -233,7 +235,9 @@ class _Choice:
     needs_review: bool = False
 
 
-def _after_rules(facts: RowFacts, signals: Signals, groups: Mapping[str, str]) -> _Choice:
+def _after_rules(
+    facts: RowFacts, signals: Signals, groups: Mapping[str, str], suggestion: str | None
+) -> _Choice:
     pattern, merchant = signals.pattern, signals.merchant
     if pattern is not None:
         reason = f"wording:{pattern.key}"
@@ -241,13 +245,15 @@ def _after_rules(facts: RowFacts, signals: Signals, groups: Mapping[str, str]) -
             return _Choice(UNCATEGORIZED, Step.NONE, reason, needs_review=True)
         return _Choice(pattern.category, Step.WORDING, reason)
     default = merchant.system.category if merchant and merchant.system else None
-    if merchant is not None and default is not None and _fits(default, facts.amount, groups):
+    if merchant is not None and default is not None and fits(default, facts.amount, groups):
         return _Choice(default, Step.MERCHANT, f"merchant:{merchant.key}")
     if signals.provider_category is not None:
         return _Choice(
             signals.provider_category, Step.PROVIDER, f"provider:{facts.provider_category}"
         )
-    return _Choice(UNCATEGORIZED, Step.NONE, "no_match", needs_review=True)
+    if suggestion is not None and fits(suggestion, facts.amount, groups):
+        return _Choice(suggestion, Step.CLAUDE, "claude", needs_review=True)
+    return _Choice(UNCATEGORIZED, Step.NONE, NO_MATCH, needs_review=True)
 
 
 def decide(
@@ -258,9 +264,11 @@ def decide(
     *,
     link: Link | None = None,
     ambiguous: bool = False,
+    suggestion: str | None = None,
 ) -> EngineResult[Decision]:
     """The category of one row.
 
+    `suggestion`: Claude's cached answer for the row's description, a system category key.
     `ambiguous`: the row could be one side of several transfers, so it also goes to Review.
     A rule that only tags, excludes or marks business leaves the category to the later steps.
     """
@@ -271,7 +279,15 @@ def decide(
         merchant_key = signals.merchant.key if signals.merchant else None
         wordings = tuple(words(w) for w in facts.wordings)
         rule = first_match(
-            rules, RuleTarget(merchant_key, wordings, facts.amount, facts.account_id, facts.day)
+            rules,
+            RuleTarget(
+                merchant_key,
+                wordings,
+                facts.amount,
+                facts.account_id,
+                facts.day,
+                facts.arrived_at,
+            ),
         )
         chosen = None
         if rule is not None:
@@ -279,7 +295,7 @@ def decide(
         if rule is not None and chosen is not None:
             choice = _Choice(chosen, Step.RULE, f"rule:{rule.rule_id}", needs_review=ambiguous)
         else:
-            choice = _after_rules(facts, signals, groups)
+            choice = _after_rules(facts, signals, groups, suggestion)
     actions = rule.actions if rule is not None else None
     decision = Decision(
         category=choice.category,
@@ -301,5 +317,6 @@ def decide(
             "rule": rule,
             "link": link,
             "ambiguous": ambiguous,
+            "suggestion": suggestion,
         },
     )

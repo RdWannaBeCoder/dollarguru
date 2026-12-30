@@ -8,6 +8,7 @@ anything reaches the ledger (CLAUDE.md #4: the LLM never decides a number on its
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -289,8 +290,8 @@ def missing_from_text(amounts: Iterable[Decimal], printed: frozenset[Decimal]) -
 class Price:
     """US$ per million tokens, as micro-dollars per token (US$4/MTok = 4 micros/token)."""
 
-    input_micros: int
-    output_micros: int
+    input_micros: int | Decimal
+    output_micros: int | Decimal
 
 
 def cost_micros(prices: Mapping[str, Price], model: str, tokens_in: int, tokens_out: int) -> int:
@@ -299,4 +300,5 @@ def cost_micros(prices: Mapping[str, Price], model: str, tokens_in: int, tokens_
     price = prices.get(model) or max(
         prices.values(), key=lambda p: (p.output_micros, p.input_micros)
     )
-    return tokens_in * price.input_micros + tokens_out * price.output_micros
+    # Rounded up: many small calls must not add up to nothing.
+    return math.ceil(tokens_in * price.input_micros + tokens_out * price.output_micros)

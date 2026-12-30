@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import button %}
+{% block title %}Activity{% endblock %}
+{% block main %}
+<h1>Activity</h1>
+<p class="muted">What members changed in the ledger. Undo restores what each transaction had before; ones changed again since are left alone.</p>
+<section class="card">
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th>Transactions</th><th></th></tr></thead>
+    <tbody>
+    {% for e, text, can_undo in rows %}
+      <tr><td>{{ e.created_at|dt }}</td><td>{{ e.actor_name or "" }}</td><td>{{ text }}</td><td>{{ e.detail.get("txns", "") }}</td>
+        <td>{% if e.undone %}<span class="pill">undone</span>{% elif can_undo and can_edit %}{{ button("/console/activity/" ~ e.edit_id ~ "/undo", "Undo", csrf, fresh_key()) }}{% endif %}</td></tr>
+    {% else %}
+      <tr><td colspan="5">Nothing yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if older %}<p><a href="?{{ {'before': older.created_at.isoformat(), 'before_id': older.edit_id}|urlencode }}">Older</a></p>{% endif %}
+</section>
+{% endblock %}

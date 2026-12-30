@@ -67,13 +67,14 @@ from dollarguru.core.ids import HouseholdId
 from dollarguru.db.engine import make_engine, make_session_factory
 from dollarguru.db.session import household_scope
 from dollarguru.db.settings import DatabaseSettings
-from dollarguru.entrypoints import ledger_tasks, plaid_cli
+from dollarguru.entrypoints import plaid_cli
 from dollarguru.entrypoints.connectivity import SqlWorkspace, load_kek, rivera_data
 from dollarguru.entrypoints.http.wiring import (
     IdentitySetup,
     build_identity,
     identity_config_from_env,
 )
+from dollarguru.entrypoints.ledger import ALL_DAYS
 
 SEED = Path(__file__).resolve().parents[4] / "seed" / "rivera_household.yaml"
 RECENT = timedelta(days=90)
@@ -234,7 +235,7 @@ async def _ledger(action: str, household: UUID, everything: bool) -> list[str]:
             if action == "coverage":
                 return (await classification.coverage(SqlClassifyStore(session))).lines()
             today = SystemClock().now().date()
-            span = ledger_tasks.ALL_DAYS if everything else (today - RECENT, today)
+            span = ALL_DAYS if everything else (today - RECENT, today)
             job = await SqlLedgerJobs(session, SqlJobQueue(session)).classify(household, span)
             return [f"classification {'queued' if job is not None else 'already queued'}"]
     finally:

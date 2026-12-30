@@ -195,10 +195,10 @@ _IMPORTS = text(
     "AT TIME ZONE 'UTC' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
 )
 _LLM = text(
-    "SELECT model, count(*) AS calls, coalesce(sum(input_tokens), 0) AS tokens_in, "
+    "SELECT purpose, model, count(*) AS calls, coalesce(sum(input_tokens), 0) AS tokens_in, "
     "coalesce(sum(output_tokens), 0) AS tokens_out, coalesce(sum(cost_micros), 0) AS micros "
     "FROM llm_usage WHERE created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') "
-    "AT TIME ZONE 'UTC' GROUP BY 1 ORDER BY 1"
+    "AT TIME ZONE 'UTC' GROUP BY 1, 2 ORDER BY 1, 2"
 )
 
 
@@ -234,7 +234,7 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
             for r in (await session.execute(_IMPORTS)).all()
         ]
         llm = [
-            (r.model, int(r.calls), int(r.tokens_in), int(r.tokens_out), int(r.micros))
+            (r.purpose, r.model, int(r.calls), int(r.tokens_in), int(r.tokens_out), int(r.micros))
             for r in (await session.execute(_LLM)).all()
         ]
         plaid = [
@@ -254,7 +254,7 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
         horizon=horizon,
         import_counts=import_counts,
         llm=llm,
-        llm_total=f"{sum(row[4] for row in llm) / 1_000_000:.2f}",
+        llm_total=f"{sum(row[5] for row in llm) / 1_000_000:.2f}",
         plaid=plaid,
         links=links,
         attempts=attempts,

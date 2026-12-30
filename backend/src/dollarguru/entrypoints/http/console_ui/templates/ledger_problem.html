@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Not changed{% endblock %}
+{% block main %}
+<section class="card narrow">
+  <h1>Nothing was changed</h1>
+  <p class="error" role="alert">{{ message[:1]|upper }}{{ message[1:] }}</p>
+  <p><a href="{{ back }}">Go back</a></p>
+</section>
+{% endblock %}

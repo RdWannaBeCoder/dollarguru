@@ -19,7 +19,7 @@
     <tbody>
     {% for t in txns %}
       <tr>
-        <td>{{ t.posted_on or "pending" }}</td><td>{{ t.description }}</td>
+        <td>{{ t.posted_on or "pending" }}</td><td><a href="/console/transactions/{{ t.txn_id }}">{{ t.description }}</a></td>
         <td class="mono">{{ t.amount.to_json()["amount"] }}</td>
         <td>{{ t.source }}{% if t.duplicate_review == "pending" %} <span class="pill warn">possible duplicate</span>{% endif %}</td>
         <td>{% if can_manage and t.source == "manual" %}

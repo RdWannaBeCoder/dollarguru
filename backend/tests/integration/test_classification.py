@@ -36,13 +36,14 @@ from dollarguru.db.engine import SessionFactory, make_engine, make_session_facto
 from dollarguru.db.session import household_scope, system_scope
 from dollarguru.entrypoints import cli, ledger_tasks, worker
 from dollarguru.entrypoints.connectivity import SqlWorkspace
+from dollarguru.entrypoints.ledger import ALL_DAYS
 from support.db import Households, Urls, alembic_config
 
 REPO = Path(__file__).resolve().parents[3]
 DATA: dict[str, Any] = yaml.safe_load((REPO / "seed" / "rivera_household.yaml").read_text())
 NS = uuid.UUID(DATA["meta"]["id_namespace"])
 NOW = datetime(2026, 12, 12, 14, 41, tzinfo=UTC)
-ALL = ledger_tasks.ALL_DAYS
+ALL = ALL_DAYS
 CAD = Currency("CAD", 2)
 IDS = SystemIdGenerator()
 

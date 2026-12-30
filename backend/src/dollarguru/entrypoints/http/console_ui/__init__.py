@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse, Response
 
-from dollarguru.entrypoints.http.console_ui import connectivity, imports, ops, pages
+from dollarguru.entrypoints.http.console_ui import connectivity, imports, ledger, ops, pages
 from dollarguru.entrypoints.http.console_ui.security import (
     RedirectToSignIn,
     RedirectToStepUp,
@@ -40,3 +40,4 @@ def install(app: FastAPI) -> None:
     app.include_router(ops.router)
     app.include_router(connectivity.router)
     app.include_router(imports.router)
+    app.include_router(ledger.router)

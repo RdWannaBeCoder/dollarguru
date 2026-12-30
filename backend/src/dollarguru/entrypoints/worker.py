@@ -66,6 +66,7 @@ from dollarguru.entrypoints.connectivity import (
     publish_plaid_ready,
     worker_tools,
 )
+from dollarguru.entrypoints.ledger import categorizer
 from dollarguru.secretstore import from_env as secret_store_from_env
 
 # Consumers register here as contexts add them (budgets, recurring, detectors … from M1).
@@ -241,6 +242,7 @@ async def _run(once: bool) -> int:
         make_session_factory(sched_engine),
         plaid,
     )
+    ledger_tasks.configure(categorizer())
     app = build_app(queue_url, BLUEPRINTS)
     catch_up = CatchUpLoop(
         app,
@@ -271,6 +273,7 @@ async def _run(once: bool) -> int:
         configure(None)
         configure_auth(None)
         connectivity_tasks.configure(None)
+        ledger_tasks.configure(None)
         if plaid is not None:
             await plaid.aclose()
         for engine in engines:

@@ -177,6 +177,8 @@ erDiagram
 
 **Kinds and spending (M1.8).** `txn.kind` follows from the category and the link. Spending is the groups `essential` and `discretionary`, without linked, excluded, voided or held rows. Money back in a spending category is a `refund` and lowers that category's spending. Unsorted money in has the category `uncategorized` and the kind `income` until someone says what it was, so it is never spending. A whole mortgage or loan payment is a debt payment until M2.4 splits out the interest.
 
+`LedgerEdit` (append-only): one entry per thing a person did, however many rows it changed, with who, when and what. Every version it wrote carries its `edit_id`. Undo is a new entry that restores the versions before it; rows that changed again since keep their newer state.
+
 ### 5.3 Categories, merchants, rules
 
 - `Category(id, household_id?, parent_id, name, group (`income`,`essential`,`discretionary`,`savings`,`debt`,`transfer`,`business`), tax_hint)`. Rows with null `household_id` are the system taxonomy; households add their own (FR-021).

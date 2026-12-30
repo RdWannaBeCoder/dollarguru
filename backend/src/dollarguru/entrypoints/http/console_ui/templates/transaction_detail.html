@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import money, categories, guard, button %}
+{% block title %}{{ t.merchant_name or t.description }}{% endblock %}
+{% block main %}
+{% set here = "/console/transactions/" ~ t.txn_id %}
+<p><a href="/console/transactions">All transactions</a></p>
+<h1>{{ t.merchant_name or t.description }}</h1>
+<p>{{ money(t.amount) }} · {{ t.posted_on or "pending" }} · {{ t.account_name }}</p>
+<section class="card">
+  <dl>
+    <dt>Bank's wording</dt><dd>{{ t.description }}</dd>
+    <dt>Category</dt>
+    <dd>{% for s in d.splits %}{{ s.category.name }}{% if d.splits|length > 1 %} {{ money(s.amount) }}{% endif %}{% if s.memo %} <small class="muted">{{ s.memo }}</small>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}None yet{% endfor %}</dd>
+    <dt>Why</dt><dd>{{ d.why }}{% if t.needs_review %} <span class="pill warn">review</span>{% endif %}</dd>
+    {% if t.note %}<dt>Note</dt><dd>{{ t.note }}</dd>{% endif %}
+    {% if t.tags %}<dt>Tags</dt><dd>{{ t.tags|join(", ") }}</dd>{% endif %}
+    {% if t.excluded or t.business %}<dt>Marked</dt><dd>{% if t.excluded %}not in totals{% endif %}{% if t.excluded and t.business %}, {% endif %}{% if t.business %}business{% endif %}</dd>{% endif %}
+  </dl>
+  {% if t.merchant_key %}<p><a href="/console/transactions?{{ {'merchant': t.merchant_key}|urlencode }}">All from this merchant</a>{% if can_edit and t.category %} · <a href="/console/rules?{{ {'merchant': t.merchant_key, 'category': t.category.category_id}|urlencode }}">Make a rule</a>{% endif %}</p>{% endif %}
+</section>
+{% for x in d.links %}
+<section class="card">
+  <h3>{{ "Transfer" if x.status == "linked" else "Possible transfer" }}</h3>
+  <p>{{ money(x.other.amount) }} · {{ x.other.posted_on or "pending" }} · <a href="/console/transactions/{{ x.other.txn_id }}">{{ x.other.account_name }}: {{ x.other.description }}</a>{% if x.fx_rate %} · rate {{ x.fx_rate }}{% endif %}</p>
+  {% if can_edit %}
+  {% if x.status == "suggested" %}{{ button("/console/transfers/" ~ x.link_id ~ "/confirm", "Yes, a transfer", csrf, fresh_key(), class="small", back=here) }}{% endif %}
+  {{ button("/console/transfers/" ~ x.link_id ~ "/unlink", "Not a transfer", csrf, fresh_key(), back=here) }}
+  {% endif %}
+</section>
+{% endfor %}
+{% if can_edit %}
+<div class="grid">
+  <form method="post" action="{{ here }}/edit" class="card form">
+    <h3>Change the category</h3>
+    {{ guard(csrf, fresh_key()) }}<input type="hidden" name="what" value="category"><input type="hidden" name="version" value="{{ t.version }}">
+    <div class="field">{{ categories(choices, t.category.category_id if t.category else None) }}</div>
+    {% if d.similar %}<div class="field"><label><input type="checkbox" name="similar"> Also the {{ d.similar }} other{{ "s" if d.similar != 1 }} from this merchant that nobody decided by hand</label></div>{% endif %}
+    <button type="submit">Save</button>
+  </form>
+  <form method="post" action="{{ here }}/edit" class="card form">
+    <h3>Note, tags and flags</h3>
+    {{ guard(csrf, fresh_key()) }}<input type="hidden" name="what" value="notes"><input type="hidden" name="version" value="{{ t.version }}">
+    <div class="field"><label for="note">Note</label><input id="note" name="note" value="{{ t.note or '' }}" maxlength="2000"></div>
+    <div class="field"><label for="tags">Tags</label><input id="tags" name="tags" value="{{ t.tags|join(', ') }}"><small>Separated by commas</small></div>
+    <div class="field"><label><input type="checkbox" name="excluded" {% if t.excluded %}checked{% endif %}> Leave out of totals</label></div>
+    <div class="field"><label><input type="checkbox" name="business" {% if t.business %}checked{% endif %}> Business</label></div>
+    <button type="submit">Save</button>
+  </form>
+  <form method="post" action="{{ here }}/edit" class="card form">
+    <h3>Split</h3>
+    <p class="muted">The parts must add up to {{ t.amount.to_json()["amount"] }}, with the same sign. Leave lines you don't need empty.</p>
+    {{ guard(csrf, fresh_key()) }}<input type="hidden" name="what" value="splits"><input type="hidden" name="version" value="{{ t.version }}">
+    {% for n in range(split_lines) %}
+    {% set s = d.splits[n] if n < d.splits|length else None %}
+    <div class="field">
+      {{ categories(choices, s.category.category_id if s else None, name="split_category", label="Category of part " ~ (n + 1)) }}
+      <input name="split_amount" value="{{ s.amount.to_json()['amount'] if s else '' }}" aria-label="Amount of part {{ n + 1 }}" inputmode="decimal" placeholder="-0.00">
+      <input name="split_memo" value="{{ s.memo or '' if s else '' }}" aria-label="Memo of part {{ n + 1 }}" maxlength="200" placeholder="Memo">
+    </div>
+    {% endfor %}
+    <button type="submit">Save split</button>
+  </form>
+  {% if t.source == "manual" and t.posted_on %}
+  <form method="post" action="{{ here }}/correct" class="card form">
+    <h3>Correct this entry</h3>
+    <p class="muted">You typed this one in. The old entry is kept in the history of the ledger.</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field"><label for="posted_on">Date</label><input id="posted_on" type="date" name="posted_on" value="{{ t.posted_on }}" required></div>
+    <div class="field"><label for="amount">Amount</label><input id="amount" name="amount" value="{{ t.amount.to_json()['amount'] }}" required></div>
+    <div class="field"><label for="description">Description</label><input id="description" name="description" value="{{ t.description }}" maxlength="200" required></div>
+    <button type="submit">Save correction</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+<section class="card">
+  <h3>History</h3>
+  <table>
+    <thead><tr><th>When</th><th>By</th><th>Category</th><th>Why</th><th>Note and tags</th></tr></thead>
+    <tbody>
+    {% for v, why in versions %}
+      <tr><td>{{ v.at|dt }}</td><td>{{ v.author_name or "DollarGuru" }}</td><td>{{ v.categories|map(attribute="name")|join(", ") }}</td><td>{{ why }}</td><td>{{ v.note or "" }}{% if v.tags %} <small class="muted">{{ v.tags|join(", ") }}</small>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
