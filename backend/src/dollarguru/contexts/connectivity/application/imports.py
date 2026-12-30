@@ -12,9 +12,10 @@ pipeline as every provider (raw records, projection, dedupe, quality, outbox, /v
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from itertools import chain, count
 from typing import Any
 from uuid import UUID
 
@@ -294,8 +295,15 @@ def _readiness(b: BatchRow, statement: ParsedStatement | None) -> dict[str, Any]
 
 
 async def commit(
-    ws: ImportWorkspace, household_id: UUID, batch_id: UUID, *, actor: str, force: bool = False
+    ws: ImportWorkspace,
+    household_id: UUID,
+    batch_id: UUID,
+    *,
+    actor: str,
+    force: bool = False,
+    names: Mapping[str, str] | None = None,
 ) -> BatchRow:
+    """`names`: what the person calls the new accounts (file account key → name)."""
     now = ws.clock.now()
     async with ws.tx(household_id) as tx:
         b = await _batch(tx, batch_id)
@@ -306,8 +314,9 @@ async def commit(
         statement = await _statement(tx, b)
         if statement is None:  # pragma: no cover - a ready batch always has one
             raise ImportConflictError("not_ready")
+        chosen = _check_names(b, statement, names or {})
         connection_id = await _file_connection(ws, tx, b)
-        mapped = await _link_accounts(ws, tx, b, statement, connection_id)
+        mapped = await _link_accounts(ws, tx, b, statement, connection_id, chosen)
         seq = await tx.imports.next_seq(connection_id)
         options = dict(b.options)
         options["accounts"] = mapped
@@ -338,27 +347,51 @@ async def _file_connection(ws: ImportWorkspace, tx: ImportTx, b: BatchRow) -> UU
     return conn
 
 
+def _check_names(
+    b: BatchRow, statement: ParsedStatement, names: Mapping[str, str]
+) -> dict[str, str]:
+    targets = b.options.get("targets") or {}
+    keys = {a.key for a in statement.accounts}
+    out: dict[str, str] = {}
+    for key, name in names.items():
+        if key not in keys:
+            raise ImportFlowError("unknown_account_key")
+        if targets[key] != NEW:
+            raise ImportFlowError("name_needs_new_account", "an import never renames an account")
+        try:
+            out[key] = ledger_accounts.clean_name(name)
+        except ledger_accounts.InvalidInputError as exc:
+            raise ImportFlowError("bad_name", str(exc)) from exc
+    return out
+
+
 async def _link_accounts(
     ws: ImportWorkspace,
     tx: ImportTx,
     b: BatchRow,
     statement: ParsedStatement,
     connection_id: UUID,
+    names: Mapping[str, str],
 ) -> dict[str, dict[str, str]]:
     """Create the accounts the person asked for and link every file account to its target."""
     targets = b.options.get("targets") or {}
     links = {link.external_account_id: link for link in await tx.store.links(connection_id)}
     out: dict[str, dict[str, str]] = {}
+    institution = await tx.imports.institution_name(b.institution_id) if b.institution_id else None
+    taken = {n for r in await tx.ledger.accounts() for n in (r.name, r.nickname) if n}
+    taken.update(names.values())
     for a in statement.accounts:
         target = targets[a.key]
         if target == NEW:
             kind, subtype = ledger_kind(a.kind)
             account_id = ws.ids.new()
+            name = names.get(a.key) or _new_account_name(a, institution, taken)
+            taken.add(name)
             await ledger_accounts.create_linked_account(
                 tx.ledger,
                 ledger_accounts.NewAccount(
                     account_id=account_id,
-                    name=ledger_accounts.clean_name(a.name or _default_name(a, kind)),
+                    name=name,
                     kind=kind,
                     subtype=subtype,
                     currency=a.currency,
@@ -392,6 +425,26 @@ async def _link_accounts(
 def _default_name(a: ParsedAccount, kind: str) -> str:
     label = {"depository": "Account", "credit_card": "Credit card"}.get(kind, "Account")
     return f"{label} ••{a.mask}" if a.mask else f"Imported {label.lower()}"
+
+
+def _new_account_name(a: ParsedAccount, institution: str | None, taken: Set[str]) -> str:
+    """A name that tells the new account apart from the ones already there. Most PDFs and CSVs
+    carry no account name, and some no number, so fall back to "<bank> <type>", then count."""
+    if a.name and a.name.strip():
+        base = ledger_accounts.clean_name(a.name)
+    else:
+        kind = a.kind or "other"
+        label = kind.replace("_", " ") if kind in _KINDS and kind != "other" else "account"
+        base = f"{institution or 'Imported'} {label}"
+        if a.mask:
+            base = f"{base} ••{a.mask}"
+    used = {t.casefold() for t in taken}
+    candidates = [base]
+    if a.mask and a.mask not in base:
+        candidates.append(f"{base} ••{a.mask}")
+    last = candidates[-1]
+    numbered = (f"{last} {n}" for n in count(2))
+    return next(c for c in chain(candidates, numbered) if c.casefold() not in used)
 
 
 async def undo(ws: ImportWorkspace, household_id: UUID, batch_id: UUID, *, actor: str) -> BatchRow:

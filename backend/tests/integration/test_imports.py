@@ -273,6 +273,63 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
     assert voided_after == 1
 
 
+async def _ready_as_new(rig: Rig, data: bytes) -> tuple[BatchRow, str]:
+    b = await rig.upload(data)
+    assert await rig.parse(b) == "parsed"
+    b = await rig.batch(b.batch_id)
+    [key] = await rig.account_keys(b)
+    targets = imports.Answers(targets={key: imports.NEW})
+    return await imports.answer(rig.api, rig.hh, b.batch_id, targets, actor="u"), key
+
+
+async def _new_account(rig: Rig, b: BatchRow, names: dict[str, str] | None = None) -> str:
+    """Commit, and return the name of the account the import created."""
+    b = await imports.commit(rig.api, rig.hh, b.batch_id, actor="u", names=names)
+    [mapped] = b.options["accounts"].values()
+    [(name,)] = q(rig.env, "SELECT name FROM account WHERE id = %s", (mapped["account_id"],))
+    return name
+
+
+@pytest.mark.anyio
+async def test_new_accounts_from_pdfs_get_names_that_tell_them_apart(rig: Rig) -> None:
+    """A bank's PDF has no account name or number we read: every one was "Imported account"."""
+    with psycopg.connect(rig.env.urls.admin) as c:
+        c.execute(
+            "INSERT INTO institution (id, key, name, country, kind) "
+            "VALUES (gen_random_uuid(), 'rbc', 'RBC Royal Bank', 'CA', 'bank') "
+            "ON CONFLICT (key) DO NOTHING"
+        )
+    first, _ = await _ready_as_new(rig, st.rbc_chequing_pdf())
+    second, _ = await _ready_as_new(rig, st.rbc_chequing_pdf(opening=Decimal("6000.00")))
+    names = [await _new_account(rig, first), await _new_account(rig, second)]
+    assert names == ["RBC Royal Bank chequing", "RBC Royal Bank chequing 2"]
+
+
+@pytest.mark.anyio
+async def test_a_new_account_can_be_named_when_importing(rig: Rig) -> None:
+    b, key = await _ready_as_new(rig, st.rbc_chequing_pdf(opening=Decimal("7000.00")))
+    with pytest.raises(imports.ImportFlowError) as unknown:
+        await imports.commit(rig.api, rig.hh, b.batch_id, actor="u", names={"9": "Bills"})
+    assert unknown.value.code == "unknown_account_key"
+    with pytest.raises(imports.ImportFlowError) as blank:
+        await imports.commit(rig.api, rig.hh, b.batch_id, actor="u", names={key: "  "})
+    assert blank.value.code == "bad_name"
+    assert await _new_account(rig, b, {key: "  Joint   chequing "}) == "Joint chequing"
+
+
+@pytest.mark.anyio
+async def test_importing_into_an_existing_account_never_renames_it(rig: Rig) -> None:
+    b, _ = await _ready_as_new(rig, st.rbc_chequing_pdf(opening=Decimal("8000.00")))
+    assert await _new_account(rig, b) != "Other"
+    [mapped] = (await rig.batch(b.batch_id)).options["accounts"].values()
+    again, key = await _ready_as_new(rig, st.rbc_chequing_pdf(opening=Decimal("8100.00")))
+    targets = imports.Answers(targets={key: mapped["account_id"]})
+    again = await imports.answer(rig.api, rig.hh, again.batch_id, targets, actor="u")
+    with pytest.raises(imports.ImportFlowError) as refused:
+        await imports.commit(rig.api, rig.hh, again.batch_id, actor="u", names={key: "Other"})
+    assert refused.value.code == "name_needs_new_account"
+
+
 @pytest.mark.anyio
 async def test_ofx_statement_balance_and_undo_voids_it(rig: Rig) -> None:
     data = st.ofx(acctid="99887766")
@@ -543,9 +600,16 @@ def test_api_upload_preview_answer_commit_and_isolation(env: Env, tmp_path: Path
         r = c.patch(f"/v1/imports/{batch_id}", json={"targets": {key: "new"}})
         assert r.status_code == 200, r.text
         assert r.json()["status"] == "ready"
-        r = c.post(f"/v1/imports/{batch_id}/commit", json={})
+        r = c.post(f"/v1/imports/{batch_id}/commit", json={"names": {key: "Trip savings"}})
         assert r.status_code == 200, r.text
         assert r.json()["status"] == "committed"
+        named = [a for a in c.get("/v1/accounts").json()["accounts"] if a["name"] == "Trip savings"]
+        assert len(named) == 1
+        # Rename it, then go back to the original name (FR-002).
+        path = f"/v1/accounts/{named[0]['id']}"
+        assert c.patch(path, json={"nickname": "Lisbon"}).json()["nickname"] == "Lisbon"
+        assert c.patch(path, json={"nickname": "   "}).status_code == 422
+        assert c.patch(path, json={"clear_nickname": True}).json()["nickname"] is None
         assert [i["id"] for i in c.get("/v1/imports").json()["imports"]].count(str(batch_id)) == 1
 
         # Committed imports cannot be discarded or answered again.

@@ -146,6 +146,19 @@ public struct LiveConnectivityAPI: ConnectivityAPI {
         throw Self.reviewError(output)
     }
 
+    public func rename(account: UUID, to nickname: String?, idempotencyKey: String) async throws {
+        let output = try await client.updateAccount(
+            path: .init(accountId: Wire.pathId(account)), headers: .init(idempotencyKey: idempotencyKey),
+            body: .json(.init(nickname: nickname, clearNickname: nickname == nil)))
+        switch output {
+        case .ok: return
+        case .unauthorized: throw ConnectivityError.signedOut
+        case .forbidden: throw ConnectivityError.forbidden
+        case .notFound: throw ConnectivityError.notFound
+        default: throw ConnectivityError.server(status: 0)
+        }
+    }
+
     static func reviewError(_ output: Operations.ConfirmDuplicate.Output) -> ConnectivityError {
         switch output {
         case .unauthorized: .signedOut

@@ -23,7 +23,8 @@ struct ImportSheet: View {
                 if case .preview(let preview) = imports.step {
                     ImportPreviewView(
                         preview: preview, accounts: model.connectivity.accounts, isBusy: imports.isBusy,
-                        message: imports.message,
+                        message: imports.message, names: imports.newNames,
+                        onName: { name, key in imports.newNames[key] = name },
                         onDateFormat: { format in Task { await imports.chooseDateFormat(format) } },
                         onTarget: { target, key in Task { await imports.setTarget(target, for: key) } },
                         onClaude: { Task { await imports.readWithClaude() } },

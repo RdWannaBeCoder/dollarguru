@@ -11,6 +11,7 @@ actor FakeConnectivityAPI: ConnectivityAPI {
     var offline = false
     private(set) var refreshAllCalls = 0
     private(set) var decisions: [(UUID, Bool)] = []
+    private(set) var renames: [String?] = []
 
     func set(failWith error: ConnectivityError?, offline: Bool = false) {
         failWith = error
@@ -63,6 +64,11 @@ actor FakeConnectivityAPI: ConnectivityAPI {
         try check()
         decisions.append((review, confirm))
     }
+
+    func rename(account: UUID, to nickname: String?, idempotencyKey: String) async throws {
+        try check()
+        renames.append(nickname)
+    }
 }
 
 @MainActor
@@ -113,6 +119,18 @@ actor FakeConnectivityAPI: ConnectivityAPI {
         await api.set(failWith: .tooSoon(retryAfterSeconds: 600))
         await model.syncNow(RiveraConnectivity.maplecard)
         #expect(model.notice == "It synced a moment ago. Try again in a few minutes.")
+    }
+
+    @Test func renameTrimsAndAnEmptyNameGoesBackToTheOriginal() async throws {
+        let api = FakeConnectivityAPI()
+        let model = ConnectivityModel(api: api, store: try CacheStore.inMemory())
+        let id = RiveraConnectivity.accounts[0].id
+        #expect(await model.rename(id, to: " Bills ") == nil)
+        #expect(await model.rename(id, to: "  ") == nil)
+        #expect(await api.renames == ["Bills", nil])
+        #expect(model.accounts.count == 12)  // the Money tab shows the new name at once
+        await api.set(failWith: .forbidden)
+        #expect(await model.rename(id, to: "X") == "Only adults in the household can do that.")
     }
 
     @Test func duplicateDecisionGoesToItsReview() async throws {

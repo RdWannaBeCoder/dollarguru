@@ -25,6 +25,9 @@ public final class ImportModel {
     public private(set) var isBusy = false
     /// The last action's problem, in plain words ("A statement check failed...").
     public var message: String?
+    /// Names typed for new accounts, by file account key. Kept here because the preview is
+    /// rebuilt after every answer.
+    public var newNames: [String: String] = [:]
     public private(set) var imports: [ImportBatch] = []
     /// A file shared from another app ("Open in DollarGuru"), waiting for the import sheet.
     public var sharedFile: StatementFile?
@@ -49,6 +52,7 @@ public final class ImportModel {
     public func reset() {
         step = .choosing
         message = nil
+        newNames = [:]
         importId = nil
         uploadKey = UUID().uuidString
     }
@@ -83,6 +87,7 @@ public final class ImportModel {
             return
         }
         message = nil
+        newNames = [:]
         step = .uploading
         do {
             let id = try await api.upload(file, account: account, idempotencyKey: uploadKey)
@@ -155,12 +160,24 @@ public final class ImportModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            let batch = try await api.commit(id, force: force, idempotencyKey: UUID().uuidString)
+            let batch = try await api.commit(
+                id, force: force, names: namesToSend, idempotencyKey: UUID().uuidString)
             message = nil
             step = .done(batch)
         } catch {
             message = text(for: error)
         }
+    }
+
+    /// Only accounts this import creates get a name; blank ones are named by the server.
+    private var namesToSend: [String: String] {
+        guard case .preview(let preview) = step else { return [:] }
+        var out: [String: String] = [:]
+        for account in preview.accounts where account.target == .new {
+            let typed = (newNames[account.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !typed.isEmpty { out[account.key] = String(typed.prefix(ConnectivityModel.nameLimit)) }
+        }
+        return out
     }
 
     public func discard() async {
