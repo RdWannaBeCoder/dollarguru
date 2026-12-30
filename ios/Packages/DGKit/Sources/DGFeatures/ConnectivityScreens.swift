@@ -36,6 +36,10 @@ struct AccountDetailScreen: View {
     @State private var transactions: [BankTransaction] = []
     @State private var nextCursor: String?
     @State private var updatingBalance = false
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var renameFailed = false
+    @State private var renameProblem = ""
 
     private var connectivity: ConnectivityModel { model.connectivity }
 
@@ -48,6 +52,24 @@ struct AccountDetailScreen: View {
                     onLoadMore: { Task { await loadMore() } },
                     onUpdateBalance: detail.takesManualBalance ? { updatingBalance = true } : nil,
                     onImport: detail.takesManualBalance ? { model.showImport(account: accountId) } : nil)
+                    .toolbar {
+                        Button("Rename") {
+                            newName = detail.account.displayName
+                            renaming = true
+                        }
+                    }
+                    .alert("Rename account", isPresented: $renaming) {
+                        TextField("Name", text: $newName)
+                        Button("Save") { Task { await rename() } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Leave it empty to go back to “\(detail.account.name)”.")
+                    }
+                    .alert("Couldn't rename the account", isPresented: $renameFailed) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text(renameProblem)
+                    }
                     .sheet(isPresented: $updatingBalance) {
                         UpdateBalanceScreen(model: model, account: detail.account) {
                             Task {
@@ -85,6 +107,15 @@ struct AccountDetailScreen: View {
         }
         transactions += page.transactions
         nextCursor = page.nextCursor
+    }
+
+    private func rename() async {
+        if let problem = await connectivity.rename(accountId, to: newName) {
+            renameProblem = problem
+            renameFailed = true
+        } else {
+            await load()
+        }
     }
 
     private func decide(_ txn: BankTransaction, confirm: Bool) async {

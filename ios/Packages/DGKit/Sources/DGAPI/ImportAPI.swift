@@ -60,10 +60,15 @@ public struct LiveImportAPI: ImportAPI {
         }
     }
 
-    public func commit(_ id: UUID, force: Bool, idempotencyKey: String) async throws -> ImportBatch {
+    public func commit(
+        _ id: UUID, force: Bool, names: [String: String], idempotencyKey: String
+    ) async throws -> ImportBatch {
+        // Left out when empty: a server older than API 0.6.1 refuses the key.
+        let body = Components.Schemas.CommitIn(
+            force: force, names: names.isEmpty ? nil : .init(additionalProperties: names))
         let output = try await client.commitImport(
             path: .init(importId: Wire.pathId(id)), headers: .init(idempotencyKey: idempotencyKey),
-            body: .json(.init(force: force)))
+            body: .json(body))
         switch output {
         case .ok(let ok): return try Self.batch(ok.body.json)
         case .unauthorized: throw ImportError.signedOut

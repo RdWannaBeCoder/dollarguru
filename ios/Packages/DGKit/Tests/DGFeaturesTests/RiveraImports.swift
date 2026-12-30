@@ -52,6 +52,10 @@ enum RiveraImports {
     static let needsAccount = ImportPreview(
         batch: batch(.needsInput, needs: .accounts), accounts: [account(target: nil)], rows: rows, rowsTotal: 6)
 
+    /// The person chose a new account for it.
+    static let newAccount = ImportPreview(
+        batch: batch(.ready), accounts: [account(target: .new)], rows: rows, rowsTotal: 6)
+
     /// The running balance breaks on one row: shown, flagged, importable only after confirming.
     static let checkFailed: ImportPreview = {
         var flagged = rows
@@ -96,6 +100,7 @@ actor FakeImportAPI: ImportAPI {
     private(set) var uploads: [(StatementFile, UUID?, String)] = []
     private(set) var answers: [(String?, [String: ImportTarget]?)] = []
     private(set) var commits: [Bool] = []
+    private(set) var commitNames: [[String: String]] = []
     private(set) var balances: [(UUID, Money, Date)] = []
     private(set) var claudeRequests = 0
     private var polls = 0
@@ -140,8 +145,11 @@ actor FakeImportAPI: ImportAPI {
         return RiveraImports.ready.batch
     }
 
-    func commit(_ id: UUID, force: Bool, idempotencyKey: String) async throws -> ImportBatch {
+    func commit(
+        _ id: UUID, force: Bool, names: [String: String], idempotencyKey: String
+    ) async throws -> ImportBatch {
         commits.append(force)
+        commitNames.append(names)
         if let failWith { throw failWith }
         if previewAfterRead.checksFailed && !force { throw ImportError.conflict(code: "checks_failed") }
         return RiveraImports.batch(.committed)

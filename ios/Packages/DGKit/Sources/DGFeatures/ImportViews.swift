@@ -13,6 +13,9 @@ struct ImportPreviewView: View {
     let accounts: [AccountSummary]
     var isBusy = false
     var message: String?
+    /// Names typed for new accounts, by file account key.
+    var names: [String: String] = [:]
+    var onName: (String, String) -> Void = { _, _ in }
     var onDateFormat: (String) -> Void = { _ in }
     var onTarget: (ImportTarget, String) -> Void = { _, _ in }
     var onClaude: () -> Void = {}
@@ -50,6 +53,7 @@ struct ImportPreviewView: View {
                     ForEach(preview.accounts) { account in
                         ImportAccountRow(
                             account: account, choices: choices(for: account), isBusy: isBusy,
+                            name: names[account.key] ?? "", onName: { onName($0, account.key) },
                             onTarget: { onTarget($0, account.key) })
                     }
                 }
@@ -181,6 +185,8 @@ struct ImportAccountRow: View {
     let account: ImportAccountPreview
     let choices: [AccountSummary]
     var isBusy = false
+    var name = ""
+    var onName: (String) -> Void = { _ in }
     var onTarget: (ImportTarget) -> Void = { _ in }
 
     var body: some View {
@@ -208,6 +214,12 @@ struct ImportAccountRow: View {
                 }
             }
             .disabled(isBusy)
+            if account.target == .new {
+                TextField("Name, like Joint chequing", text: Binding(get: { name }, set: { onName($0) }))
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(Text("Account name"))
+                    .disabled(isBusy)
+            }
         }
     }
 

@@ -237,7 +237,10 @@ public protocol ImportAPI: Sendable {
     func answer(
         _ id: UUID, dateFormat: String?, targets: [String: ImportTarget]?, idempotencyKey: String
     ) async throws -> ImportBatch
-    func commit(_ id: UUID, force: Bool, idempotencyKey: String) async throws -> ImportBatch
+    /// `names`: what the person calls the new accounts, by file account key.
+    func commit(
+        _ id: UUID, force: Bool, names: [String: String], idempotencyKey: String
+    ) async throws -> ImportBatch
     func undo(_ id: UUID, idempotencyKey: String) async throws -> ImportBatch
     func discard(_ id: UUID, idempotencyKey: String) async throws -> ImportBatch
     /// The person agreed to let Claude read this one file.

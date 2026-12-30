@@ -4,6 +4,11 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed — Account names for imported statements (`docs/specs/M1.2.md` §13)
+- Accounts created from a statement no longer all read "Imported account". A new one is named after its bank and type ("RBC Royal Bank chequing"), with the last four digits when the file has them, and a number when that name is taken. Accounts that already exist keep their name until you rename them.
+- iOS: **Rename** on every account's page (an empty name goes back to the original), and a name field in the import preview when a statement goes into a new account.
+- API 0.6.1: `POST /v1/imports/{id}/commit` takes optional `names`. No response changed and no migration. Deploy the server before the app build.
+
 ### Added — M1.8 Transfers and categorization, PR 1: backend pipeline (`docs/specs/M1.8.md`)
 - **Every transaction gets a category, or goes to Review.** A worker job (`ledger:classify`) runs after every change to transactions and tries, in order: a linked transfer, your rules, the bank's own wording, a known merchant's default, Plaid's category when Plaid is confident. Each result keeps its step and reason. A person's edit is never overwritten, and running it again changes nothing.
 - **Transfers between your own accounts** are linked when the amounts are opposite, at most 5 days apart and at least one side looks like a transfer. When several partners fit, they are only suggested. A link breaks by itself when a side is removed or changes amount.

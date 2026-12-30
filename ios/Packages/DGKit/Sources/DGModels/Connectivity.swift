@@ -278,6 +278,8 @@ public protocol ConnectivityAPI: Sendable {
     func refresh(connection: UUID, idempotencyKey: String) async throws
     func repair(connection: UUID, idempotencyKey: String) async throws -> RepairAction
     func decideDuplicate(review: UUID, confirm: Bool, idempotencyKey: String) async throws
+    /// The household's own name for an account; nil goes back to the name it was created with.
+    func rename(account: UUID, to nickname: String?, idempotencyKey: String) async throws
 }
 
 extension Money {

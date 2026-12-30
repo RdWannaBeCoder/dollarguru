@@ -199,6 +199,12 @@ class ImportAnswers(_In):
 
 class CommitIn(_In):
     force: bool = Field(default=False, description="Commit although a statement check failed")
+    names: dict[str, str] | None = Field(
+        default=None,
+        max_length=100,
+        description='Names for the accounts whose target is "new": file account key → name. '
+        "Left out: the bank and account type.",
+    )
 
 
 class DocumentDeleteOut(_Out):
@@ -569,7 +575,12 @@ async def commit_import(
 
     async def handler() -> ImportOut:
         batch = await imports.commit(
-            bound, bound.household_id, import_id, actor=_actor(principal), force=body.force
+            bound,
+            bound.household_id,
+            import_id,
+            actor=_actor(principal),
+            force=body.force,
+            names=body.names,
         )
         return ImportOut.of(batch)
 

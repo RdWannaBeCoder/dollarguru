@@ -3,7 +3,7 @@
   "info": {
     "title": "DollarGuru API",
     "description": "Personal finance intelligence for Canadian households. Read-only: DollarGuru never moves money. Errors are `{code, message}`; money is a decimal string.",
-    "version": "0.6.0"
+    "version": "0.6.1"
   },
   "paths": {
     "/v1/auth/challenge": {
@@ -7142,6 +7142,18 @@
             "title": "Force",
             "description": "Commit although a statement check failed",
             "default": false
+          },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ],
+            "maxProperties": 100,
+            "title": "Names",
+            "description": "Names for the accounts whose target is \"new\": file account key → name. Left out: the bank and account type."
           }
         },
         "additionalProperties": false,

@@ -151,6 +151,23 @@ public final class ConnectivityModel {
         }
     }
 
+    /// Longest account name the server takes.
+    static let nameLimit = 80
+
+    /// Rename an account; an empty name goes back to the one it was created with. Returns what
+    /// went wrong in plain words, or nil when it was saved.
+    public func rename(_ account: UUID, to name: String) async -> String? {
+        let typed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.nameLimit))
+        do {
+            try await api.rename(
+                account: account, to: typed.isEmpty ? nil : typed, idempotencyKey: UUID().uuidString)
+        } catch {
+            return message(for: error)
+        }
+        await reloadAccounts()
+        return nil
+    }
+
     // MARK: helpers
 
     private func call<T: Sendable>(_ body: (any ConnectivityAPI) async throws -> T) async -> T? {

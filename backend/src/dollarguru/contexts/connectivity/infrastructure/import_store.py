@@ -68,6 +68,7 @@ _SET_NUMBER = text(
     "UPDATE provider_account_link SET account_number_hmac = :h "
     "WHERE connection_id = :conn AND external_account_id = :ext"
 )
+_INSTITUTION_NAME = text("SELECT name FROM institution WHERE id = :id")
 _INSTITUTION = text("SELECT id, name FROM institution WHERE key = :key")
 _MAPPINGS = text("SELECT header_signature, mapping FROM import_profile")
 _SAVE_MAPPING = text(
@@ -278,6 +279,9 @@ class SqlImportStore:
     async def institution_by_key(self, key: str) -> tuple[UUID, str] | None:
         row = (await self._s.execute(_INSTITUTION, {"key": key})).first()
         return None if row is None else (row[0], row[1])
+
+    async def institution_name(self, institution_id: UUID) -> str | None:
+        return (await self._s.execute(_INSTITUTION_NAME, {"id": institution_id})).scalar()
 
     async def saved_mappings(self) -> dict[str, Mapping[str, Any]]:
         rows = (await self._s.execute(_MAPPINGS)).all()

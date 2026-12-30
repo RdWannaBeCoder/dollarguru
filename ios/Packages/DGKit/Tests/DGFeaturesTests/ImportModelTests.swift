@@ -57,6 +57,32 @@ import Testing
         #expect(model.step == .preview(RiveraImports.ready))
     }
 
+    @Test func aNewAccountTakesTheNameThatWasTyped() async {
+        let api = FakeImportAPI()
+        await api.script(RiveraImports.newAccount)
+        let model = makeModel(api)
+        await model.start(Self.csv)
+        model.newNames["0"] = "  Joint chequing "
+        await model.commit()
+        #expect(await api.commitNames == [["0": "Joint chequing"]])
+        model.reset()
+        #expect(model.newNames.isEmpty)
+    }
+
+    @Test func blankNamesAndExistingAccountsSendNoName() async {
+        let api = FakeImportAPI()
+        await api.script(RiveraImports.newAccount)
+        let model = makeModel(api)
+        await model.start(Self.csv)
+        model.newNames["0"] = "  "
+        await model.commit()
+        await api.script(RiveraImports.ready)  // goes to an existing account
+        await model.start(Self.csv)
+        model.newNames["0"] = "Left over"
+        await model.commit()
+        #expect(await api.commitNames == [[:], [:]])
+    }
+
     @Test func claudeReadsOnlyAfterConsent() async {
         let api = FakeImportAPI()
         await api.script(RiveraImports.unknownPdf)
