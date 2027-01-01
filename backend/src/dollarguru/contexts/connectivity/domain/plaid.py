@@ -31,10 +31,10 @@ from dollarguru.contexts.connectivity.domain.adapter import (
 from dollarguru.core.currency import DEFAULT_CURRENCIES
 from dollarguru.core.decimals import Rounding
 from dollarguru.core.money import Money
-from dollarguru.engines import plaid_mapping
+from dollarguru.engines import investment_flows, plaid_mapping
 from dollarguru.engines.connection_health import ErrorCode
 
-PLAID_VERSION = "plaid/2"  # bump when project() output changes (stored on each sync run)
+PLAID_VERSION = "plaid/3"  # bump when project() output changes (stored on each sync run)
 
 type Json = Mapping[str, Any]
 
@@ -166,6 +166,7 @@ def account_seen(account: Json) -> AccountSeen | None:
         mask=_str(account.get("mask")),
         subtype=_str(account.get("subtype")),
         registered_plan=mapped.registered_plan,
+        type_known=mapped.known,
     )
 
 
@@ -266,8 +267,11 @@ class Cursor:
     stage: str | None = None  # None: a new run starts here; else STAGES (mid-run)
     inv_from: date | None = None  # investment transactions fetched up to this day
     inv_off: int = 0  # mid-run: investment transactions already read in this run
-    inv_on: date | None = None  # investments last fetched on this day (once a day)
-    liab_on: date | None = None  # liabilities last fetched on this day (once a day)
+    # Days each optional product was last asked for, whether or not it answered: each is asked
+    # once a day, plus on Sync now (M1.4 §3.3).
+    hold_on: date | None = None
+    inv_on: date | None = None  # investment activity
+    liab_on: date | None = None
     bal: Mapping[str, str] = field(default_factory=dict)  # account -> last balance as_of stored
     skip: tuple[str, ...] = ()  # optional products this Item does not have
 
@@ -278,6 +282,7 @@ class Cursor:
                 "stage": self.stage,
                 "inv_from": self.inv_from.isoformat() if self.inv_from else None,
                 "inv_off": self.inv_off,
+                "hold_on": self.hold_on.isoformat() if self.hold_on else None,
                 "inv_on": self.inv_on.isoformat() if self.inv_on else None,
                 "liab_on": self.liab_on.isoformat() if self.liab_on else None,
                 "bal": dict(sorted(self.bal.items())),
@@ -297,6 +302,7 @@ class Cursor:
             stage=stage if stage in STAGES else None,
             inv_from=_day(data.get("inv_from")),
             inv_off=int(data.get("inv_off") or 0),
+            hold_on=_day(data.get("hold_on")),
             inv_on=_day(data.get("inv_on")),
             liab_on=_day(data.get("liab_on")),
             bal={str(k): str(v) for k, v in (data.get("bal") or {}).items()},
@@ -330,8 +336,39 @@ def project(item: RawItem) -> Sequence[LedgerFact]:
         return _project_txn(p)
     if item.kind == "balance":
         return _project_balance(p)
-    # holding, activity, liability: stored for M1.4 / M2.1 / M2.4, no ledger facts yet.
+    if item.kind == "activity":
+        return _project_activity(p)
+    # holding, liability: stored for M2.1 / M2.4, no ledger facts yet.
     return []
+
+
+def _project_activity(p: Json) -> Sequence[LedgerFact]:
+    """Money into or out of an investment account; anything inside it stays raw (M1.4 §3.2)."""
+    t = p.get("activity") or {}
+    account, ext = _str(t.get("account_id")), _str(t.get("investment_transaction_id"))
+    currency, day = _currency(t), _day(t.get("date"))
+    if account is None or ext is None or currency is None or day is None:
+        return []
+    if t.get("amount") is None:
+        return []
+    name = _str(t.get("name")) or ""
+    kind = investment_flows.plaid_activity(_str(t.get("type")), _str(t.get("subtype")))
+    booked = investment_flows.book(kind, _money(t["amount"], currency), name).value
+    if booked is None:
+        return []
+    return [
+        TxnFact(
+            external_account_id=account,
+            external_id=f"investment:{ext}",  # not one of /transactions/sync's ids
+            amount=booked.amount,
+            description=name or booked.flow.value.capitalize(),
+            posted_on=day,
+            kind="transfer",
+            bank_description=name or None,
+            provider_category=booked.code,
+            provider_confidence="VERY_HIGH",  # Plaid says what it is, not a guess from wording
+        )
+    ]
 
 
 def _project_txn(p: Json) -> Sequence[LedgerFact]:

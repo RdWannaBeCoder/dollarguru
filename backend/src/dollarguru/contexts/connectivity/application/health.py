@@ -24,7 +24,11 @@ from dollarguru.contexts.connectivity.application.ports import (
 )
 from dollarguru.contexts.connectivity.domain.adapter import RepairAction, RepairKind, default_repair
 from dollarguru.contexts.ledger.application import accounts as ledger
-from dollarguru.contexts.ledger.application.events import TRANSACTIONS_CHANGED, changed_rows
+from dollarguru.contexts.ledger.application.events import (
+    TRANSACTIONS_CHANGED,
+    changed_payload,
+    changed_rows,
+)
 from dollarguru.contexts.platform.application.audit import AuditEntry, record
 from dollarguru.contexts.platform.application.fx import currency_registry, rate_on
 from dollarguru.core.currency import Currency
@@ -349,19 +353,43 @@ async def transactions(
 async def patch_account(
     ws: Workspace, household_id: UUID, account_id: UUID, patch: ledger.AccountPatch, *, actor: str
 ) -> AccountView:
-    """FR-002: nickname, type and subtype are editable; `hidden` hides without deleting."""
+    """FR-002: nickname, type, subtype and registered plan are editable; `hidden` hides without
+    deleting. A sync never changes them back."""
+    now = ws.clock.now()
     async with ws.tx(household_id) as tx:
         try:
-            await ledger.update_account(tx.ledger, account_id, patch)
+            before = await ledger.account(tx.ledger, account_id)
+            after = await ledger.update_account(tx.ledger, account_id, patch, now)
         except ledger.NotFoundError as exc:
             raise NotFoundError(str(exc)) from None
         except ledger.InvalidInputError as exc:
             raise InvalidInputError(str(exc)) from None
+        if (before.kind, before.registered_plan) != (after.kind, after.registered_plan):
+            # What the account is decides how its transfers are filed (M1.4 §3.1).
+            days = await tx.ledger.days_with_partners(account_id)
+            if days is not None:
+                payload = changed_payload([account_id], *days)
+                await tx.store.emit(TRANSACTIONS_CHANGED, account_id, payload)
         await _audit(tx, actor, "account.update", "account", account_id)
-    views = [
-        v for v in await accounts_overview(ws, household_id) if v.account.account_id == account_id
-    ]
-    return views[0]
+    return await _one_account(ws, household_id, account_id)
+
+
+async def _one_account(ws: Workspace, household_id: UUID, account_id: UUID) -> AccountView:
+    views = await accounts_overview(ws, household_id)
+    return next(v for v in views if v.account.account_id == account_id)
+
+
+async def confirm_type(
+    ws: Workspace, household_id: UUID, account_id: UUID, *, actor: str
+) -> AccountView:
+    """The guessed type of an account whose provider type we don't know is right (M1.4 §3.1)."""
+    async with ws.tx(household_id) as tx:
+        try:
+            await ledger.confirm_type(tx.ledger, account_id, ws.clock.now())
+        except ledger.NotFoundError as exc:
+            raise NotFoundError(str(exc)) from None
+        await _audit(tx, actor, "account.confirm_type", "account", account_id)
+    return await _one_account(ws, household_id, account_id)
 
 
 # ------------------------------------------------------------------------------------ actions

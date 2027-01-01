@@ -28,7 +28,7 @@ def _enum(name: str) -> set[str]:
 
 
 def test_version() -> None:
-    assert ENGINE_VERSION == "plaid_mapping/2"
+    assert ENGINE_VERSION == "plaid_mapping/3"
 
 
 @pytest.mark.parametrize(
@@ -39,7 +39,7 @@ def test_version() -> None:
         ("brokerage", " fhsa ", Mapped("investment", "FHSA", known=True)),
         ("investment", "resp", Mapped("investment", "RESP", known=True)),
         ("investment", "lira", Mapped("investment", "LIRA", known=True)),
-        ("investment", "gic", Mapped("investment", None, known=True)),
+        ("investment", "gic", Mapped("fixed_income_holder", None, known=True)),
         ("investment", "lrsp", Mapped("investment", None, known=True)),
         ("investment", "something new", Mapped("investment", None, known=False)),
         ("depository", "checking", Mapped("depository", None, known=True)),

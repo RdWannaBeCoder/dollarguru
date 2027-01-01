@@ -73,10 +73,10 @@
     <tbody>
     {% for a in d.accounts %}
       <tr>
-        <td>{{ a.name or (a.kind or "Account")|replace("_", " ")|capitalize }}{% if a.mask %} ····{{ a.mask }}{% endif %} <small class="muted">{{ a.currency }}</small></td>
+        <td>{{ a.name or (a.kind or "Account")|replace("_", " ")|capitalize }}{% if a.mask %} ····{{ a.mask }}{% endif %} <small class="muted">{{ a.currency }}</small>{% if plans.get(a.key) %} <span class="pill">{{ plans[a.key]|replace("_", " ") }}</span>{% endif %}</td>
         <td>{% if a.opening %}{{ a.opening.amount }}{% endif %}</td>
         <td>{% if a.closing %}{{ a.closing.amount }}{% if a.closing_on %} <small>on {{ a.closing_on }}</small>{% endif %}{% endif %}</td>
-        <td>{% if a.checks_ok is none %}<span class="muted">n/a</span>{% elif a.checks_ok %}<span class="pill ok">pass</span>{% else %}<span class="pill fail">fail</span>{% for name, c in a.checks.items() if c.verdict == "fail" %} <small>{{ name|replace("_", " ") }}{% if c.difference %} off by {{ c.difference.amount }}{% endif %}</small>{% endfor %}{% endif %}</td>
+        <td>{% if a.checks_ok is none %}<span class="muted">n/a</span>{% elif a.checks_ok %}<span class="pill ok">pass</span>{% else %}<span class="pill fail">fail</span>{% for name, c in a.checks.items() if c.verdict == "fail" %} <small>{{ check_words.get(name, name|replace("_", " ")) }}{% if c.difference %} off by {{ c.difference.amount }}{% endif %}</small>{% endfor %}{% endif %}</td>
         <td>{% if can_manage and b.status in ("needs_input", "ready") %}
           <select name="target:{{ a.key }}" aria-label="Target account">
             <option value="" {% if not a.target %}selected{% endif %}>Choose</option>
@@ -97,7 +97,8 @@
   <form method="post" action="/console/imports/{{ b.id }}/commit" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     {% if b.checks_ok == false %}<label><input type="checkbox" name="force" required> A check failed: commit anyway</label>{% endif %}
-    <button type="submit">Commit {{ d.rows_total }} rows</button>
+    {% if inv.positions or inv.gics %}<label><input type="checkbox" name="include_positions" checked> Keep the holdings and GIC terms below (they never change a balance; you will see them again in Phase 2)</label>{% endif %}
+    <button type="submit">{% if d.rows_total %}Commit {{ d.rows_total }} rows{% else %}Commit{% endif %}</button>
   </form>
   {% endif %}
   {% if b.status in ("parsing", "needs_input", "ready", "extracting", "failed") %}
@@ -112,21 +113,54 @@
 </section>
 {% endif %}
 
+{% if inv.positions %}
+<section class="card">
+  <h3>Holdings</h3>
+  <table>
+    <thead><tr><th>Name</th><th>Code</th><th>Units</th><th>Price</th><th>Value</th><th>Book cost</th><th>As of</th></tr></thead>
+    <tbody>
+    {% for p in inv.positions %}
+      <tr{% if p.flagged %} class="check fail"{% endif %}><td>{{ p.name }}</td><td>{{ p.symbol or "" }}</td><td class="mono">{{ p.units or "" }}</td><td class="mono">{{ p.price or "" }}</td><td class="mono">{{ p.value.amount if p.value else "" }}</td><td class="mono">{{ p.book_cost.amount if p.book_cost else "" }}</td><td>{{ p.as_of or "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if inv.gics %}
+<section class="card">
+  <h3>GICs</h3>
+  <table>
+    <thead><tr><th>Name</th><th>Principal</th><th>Rate</th><th>Issued</th><th>Matures</th><th>Compounding</th><th>Interest paid</th><th>Redeemable</th><th>At maturity</th></tr></thead>
+    <tbody>
+    {% for g in inv.gics %}
+      <tr{% if g.flagged %} class="check fail"{% endif %}><td>{{ g.name }}</td><td class="mono">{{ g.principal.amount }}</td><td class="mono">{% if g.rate_percent %}{{ g.rate_percent }}%{% endif %}</td><td>{{ g.issued_on or "" }}</td><td>{{ g.matures_on or "" }}</td><td>{{ (g.compounding or "")|replace("_", " ") }}</td><td>{{ (g.payout or "")|replace("_", " ") }}</td><td>{% if g.redeemable is none %}{% elif g.redeemable %}yes{% else %}no{% endif %}</td><td class="mono">{{ g.maturity_value.amount if g.maturity_value else "" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 {% if d.rows %}
 <section class="card">
   <h3>Rows</h3>
+  {% if activity %}<p class="muted">Only money that enters or leaves the account becomes a transaction. Purchases, dividends and fees inside it are kept for the holdings history.</p>{% endif %}
+  {% set editable = can_manage and has_buys and b.status in ("needs_input", "ready") %}
+  {% if editable %}<form method="post" action="/console/imports/{{ b.id }}/answer"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="outside_page" value="{{ page }}">{% endif %}
   <table>
-    <thead><tr><th>#</th><th>Date</th><th>Description</th><th>Amount</th><th>Balance</th>{% if d.review_required %}<th>Confidence</th>{% endif %}</tr></thead>
+    <thead><tr><th>#</th><th>Date</th><th>Description</th><th>Amount</th><th>Balance</th>{% if activity %}<th>Activity</th>{% endif %}{% if d.review_required %}<th>Confidence</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in d.rows %}
       <tr{% if r.flagged or r.in_text_layer == false %} class="check fail"{% endif %}>
         <td>{{ r.index + 1 }}</td><td>{{ r.posted_on }}</td><td>{{ r.description }}</td>
         <td class="mono">{{ r.amount.amount }}</td><td class="mono">{% if r.balance_after %}{{ r.balance_after.amount }}{% endif %}</td>
+        {% if activity %}<td>{% set act = activity.get(r.index) %}{% if act %}{{ act.activity|replace("_", " ") }}{% if not act.enters_ledger %} <small class="muted">inside the account</small>{% endif %}{% if act.activity == "buy" %} <label><input type="checkbox" name="outside" value="{{ r.index }}" {% if act.from_outside %}checked{% endif %} {% if not editable %}disabled{% endif %}> paid from outside this account</label>{% endif %}{% endif %}</td>{% endif %}
         {% if d.review_required %}<td>{{ r.confidence or "" }}{% if r.in_text_layer == false %} <small class="error">not printed in the PDF</small>{% endif %}</td>{% endif %}
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  {% if editable %}<button type="submit" class="secondary">Save which purchases were paid from outside</button></form>{% endif %}
   {% if pages > 1 %}<p>{% if page > 0 %}<a href="?page={{ page - 1 }}">Previous</a>{% endif %} Page {{ page + 1 }} of {{ pages }} {% if page + 1 < pages %}<a href="?page={{ page + 1 }}">Next</a>{% endif %}</p>{% endif %}
 </section>
 {% endif %}

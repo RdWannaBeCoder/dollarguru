@@ -194,7 +194,18 @@ _ACCOUNT_FACTS = text(
     "EXISTS (SELECT 1 FROM txn WHERE account_id = a.id AND voided_at IS NULL) AS has_txns, "
     "(SELECT current_minor FROM balance_observation WHERE account_id = a.id AND voided_at IS NULL "
     " ORDER BY as_of DESC, ingested_at DESC LIMIT 1) AS latest "
-    "FROM account a WHERE a.id = :a"
+    ", a.type_confirmed_at IS NOT NULL AS confirmed FROM account a WHERE a.id = :a"
+)
+_CONFIRM_TYPE = text("UPDATE account SET type_confirmed_at = :at WHERE id = :id")
+_DAYS_WITH_PARTNERS = text(
+    "WITH mine AS (SELECT id FROM txn WHERE account_id = :a AND voided_at IS NULL), "
+    "ids AS (SELECT id FROM mine UNION "
+    "SELECT l.out_txn_id FROM transfer_link l JOIN mine ON mine.id = l.in_txn_id "
+    "WHERE l.status = 'linked' UNION "
+    "SELECT l.in_txn_id FROM transfer_link l JOIN mine ON mine.id = l.out_txn_id "
+    "WHERE l.status = 'linked'), "
+    "days AS (SELECT COALESCE(t.posted_on, (t.authorized_at AT TIME ZONE 'UTC')::date) AS day "
+    "FROM txn t JOIN ids ON ids.id = t.id) SELECT min(day), max(day) FROM days"
 )
 # The first day the latest balance value was seen: after the last observation with another value.
 _UNCHANGED_SINCE = text(
@@ -216,6 +227,12 @@ _SAVE_FINDING = text(
     "detail = EXCLUDED.detail, engine_version = EXCLUDED.engine_version, "
     "inputs_hash = EXCLUDED.inputs_hash, last_seen_at = EXCLUDED.last_seen_at "
     "WHERE data_quality_finding.detail IS DISTINCT FROM EXCLUDED.detail"
+)
+# The newest finding of this kind was dismissed, and nothing about it has changed since.
+_STILL_DISMISSED = text(
+    "SELECT status = 'dismissed' AND detail = CAST(:detail AS jsonb) FROM data_quality_finding "
+    "WHERE account_id = :account_id AND check_kind = :check "
+    "ORDER BY first_seen_at DESC, resolved_at DESC NULLS FIRST LIMIT 1"
 )
 _OPEN_FINDINGS = text(
     "SELECT id, account_id, check_kind, detail, status, first_seen_at FROM data_quality_finding "
@@ -480,10 +497,22 @@ class SqlLedgerStore(SqlVersionStore):
         if patch.hidden is not None:
             sets.append("status = :status")
             params["status"] = "hidden" if patch.hidden else "active"
+        if patch.clear_registered_plan:
+            sets.append("registered_plan = NULL")
+        elif patch.registered_plan is not None:
+            sets.append("registered_plan = CAST(:plan AS registered_plan)")
+            params["plan"] = patch.registered_plan
         if not sets:
             sets.append("name = name")
         sql = f"UPDATE account SET {', '.join(sets)} WHERE id = :id"  # noqa: S608  # nosec B608 - fixed fragments
         return _rowcount(await self._s.execute(text(sql), params)) == 1
+
+    async def confirm_type(self, account_id: UUID, at: datetime) -> None:
+        await self._s.execute(_CONFIRM_TYPE, {"id": account_id, "at": at})
+
+    async def days_with_partners(self, account_id: UUID) -> tuple[date, date] | None:
+        row = (await self._s.execute(_DAYS_WITH_PARTNERS, {"a": account_id})).one()
+        return None if row[0] is None else (row[0], row[1])
 
     async def transactions(
         self,
@@ -535,6 +564,7 @@ class SqlLedgerStore(SqlVersionStore):
         mismatches: Mapping[UUID, int],
         closed: frozenset[UUID],
         balances_capable: frozenset[UUID],
+        guessed: Mapping[UUID, str],
     ) -> list[AccountSummary]:
         out: list[AccountSummary] = []
         for a in account_ids:
@@ -555,6 +585,7 @@ class SqlLedgerStore(SqlVersionStore):
                     provider_reports_closed=a in closed,
                     adapter_reports_balances=a in balances_capable,
                     has_transactions=bool(facts[2]),
+                    guessed_type=None if facts.confirmed else guessed.get(a),
                 )
             )
         return out
@@ -566,19 +597,19 @@ class SqlLedgerStore(SqlVersionStore):
         engine_version: str,
         inputs_hash: str,
         at: datetime,
-    ) -> None:
+    ) -> bool:
+        what = {
+            "account_id": finding.account_id,
+            "check": finding.check.value,
+            "detail": json.dumps(dict(finding.detail), sort_keys=True),
+        }
+        if (await self._s.execute(_STILL_DISMISSED, what)).scalar_one_or_none():
+            return False
         await self._s.execute(
             _SAVE_FINDING,
-            {
-                "id": finding_id,
-                "account_id": finding.account_id,
-                "check": finding.check.value,
-                "detail": json.dumps(dict(finding.detail), sort_keys=True),
-                "engine": engine_version,
-                "hash": inputs_hash,
-                "at": at,
-            },
+            {**what, "id": finding_id, "engine": engine_version, "hash": inputs_hash, "at": at},
         )
+        return True
 
     async def resolve_findings_not_in(
         self, account_ids: Sequence[UUID], keep: set[tuple[UUID, str]], at: datetime

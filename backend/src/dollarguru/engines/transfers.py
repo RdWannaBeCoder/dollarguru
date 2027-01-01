@@ -33,7 +33,7 @@ from uuid import UUID
 from dollarguru.core.engine import EngineResult
 from dollarguru.core.money import Money
 
-ENGINE_VERSION = "transfers/1"
+ENGINE_VERSION = "transfers/2"
 WINDOW_DAYS = 5  # PRD FR-025
 MAX_SUGGESTIONS = 3  # per outgoing row, closest dates first
 
@@ -224,8 +224,14 @@ class AccountFacts:
     registered_plan: str | None = None
 
 
-def out_category(source: AccountFacts, target: AccountFacts) -> str:
+PLAN_CATEGORIES = frozenset(_PLAN_CATEGORY.values())
+
+
+def out_category(source: AccountFacts, target: AccountFacts, worded: str | None = None) -> str:
     """The category of the outgoing side; the incoming side is always `transfer` (FR-032).
+
+    `worded` is the category the bank's wording gives the outgoing row. When nobody has said
+    which plan the target is, a plan the wording names ("TFSA CONTRIBUTION") is kept.
 
     A contribution is money that enters a registered plan or an investment account from outside
     one. Moving money between two plans (a TFSA transfer, RRSP to RRIF) is not a contribution.
@@ -236,5 +242,5 @@ def out_category(source: AccountFacts, target: AccountFacts) -> str:
         if target.registered_plan is not None:
             return _PLAN_CATEGORY.get(target.registered_plan, "transfer")
         if source.kind not in INVESTMENT_KINDS:
-            return "savings_non_registered"
+            return worded if worded in PLAN_CATEGORIES else "savings_non_registered"
     return "transfer"

@@ -76,6 +76,9 @@ class AccountSeen:
     history_from: date | None = None  # earliest transaction the provider can return (FR-004)
     closed: bool = False  # provider reports the account closed or paid off
     registered_plan: str | None = None  # a registered_plan value (TFSA, RRSP, ...), if known
+    # False: `kind` is a guess from a provider type we don't map (M1.4 §3.1). None: the source
+    # reports no type of its own (a statement).
+    type_known: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +97,8 @@ class FetchPage:
     cursor: str | None  # resume after this page; committed with it (NFR-034)
     # Something the run could not read but went on without: codes only, kept on the sync run.
     note: str | None = None
+    # How each optional provider call answered: "OK" or the provider's error code (M1.4 §3.3).
+    results: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
 @dataclass(frozen=True, slots=True)

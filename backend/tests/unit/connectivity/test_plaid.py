@@ -40,7 +40,14 @@ from dollarguru.engines.connection_health import ErrorCode
 from support.plaid import FakePlaid, api_error
 
 AS_OF = datetime(2026, 12, 12, 14, 41, tzinfo=UTC)
+NEXT_DAY = datetime(2026, 12, 13, 14, 41, tzinfo=UTC)
 TOKEN = SecretValue("access-sandbox-fake")
+PRODUCT_OF = {
+    "get_holdings": "holdings",
+    "get_investment_transactions": "activity",
+    "get_liabilities": "liabilities",
+}
+INVESTMENT_CALLS = {"get_holdings", "get_investment_transactions"}
 
 
 @pytest.fixture
@@ -205,6 +212,7 @@ def test_cursor_round_trip() -> None:
         inv_from=date(2026, 12, 1),
         inv_off=500,
         inv_on=date(2026, 12, 12),
+        hold_on=date(2026, 12, 11),
         liab_on=date(2026, 12, 11),
         bal={"a": "2026-12-12T14:00:00+00:00"},
         skip=("liabilities",),
@@ -404,12 +412,12 @@ async def test_optional_product_failure_does_not_block_the_run(failing: str) -> 
     ps = await pages(adapter, ctx("link"), None)
     end = wire.Cursor.load(ps[-1].cursor)
     assert (end.stage, end.txn, end.skip) == (None, "cur-3", ())
-    assert [p.note for p in ps if p.note] == [
-        f"{'liabilities' if failing == 'get_liabilities' else 'investments'}: transport ReadTimeout"
-    ]
-    # Not marked as read today, so the next run asks for it again, after the transactions.
+    assert [p.note for p in ps if p.note] == [f"{PRODUCT_OF[failing]}: transport ReadTimeout"]
+    # The next run asks again, after the transactions: liabilities at once, investments once a
+    # day (M1.4 §3.3).
     fake.calls.clear()
-    await pages(adapter, ctx("followup"), ps[-1].cursor)
+    later = AS_OF if failing == "get_liabilities" else NEXT_DAY
+    await pages(adapter, ctx("followup", later), ps[-1].cursor)
     names = [c[0] for c in fake.calls]
     assert names[:2] == ["get_item", "sync_transactions"]
     assert failing in names
@@ -504,6 +512,169 @@ async def test_missing_products_are_skipped_for_good() -> None:
     fake.calls.clear()
     await pages(adapter, ctx("manual", datetime(2026, 12, 13, 9, tzinfo=UTC)), ps[-1].cursor)
     assert not {"get_holdings", "get_liabilities"} & {c[0] for c in fake.calls}
+
+
+# ------------------------------------------------------------ investments (M1.4 §3.3)
+
+
+def results(ps: list[FetchPage]) -> dict[str, str]:
+    return {k: v for p in ps for k, v in (p.results or {}).items()}
+
+
+def asked(fake: FakePlaid) -> list[str]:
+    return [c[0] for c in fake.calls if c[0] in INVESTMENT_CALLS]
+
+
+@pytest.mark.anyio
+async def test_failing_holdings_do_not_hide_the_activity() -> None:
+    # Scotiabank, December 2026: the holdings call answers 500 on every try.
+    fake = FakePlaid(errors={"get_holdings": api_error("INTERNAL_SERVER_ERROR", status=500)})
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx(), None)
+    assert (kinds(ps).count("holding"), kinds(ps).count("activity")) == (0, 3)
+    got = results(ps)
+    assert (got["holdings"], got["activity"]) == ("INTERNAL_SERVER_ERROR", "OK")
+    # Once a day for the scheduled runs, again when the person taps Sync now.
+    fake.calls.clear()
+    again = await pages(adapter, ctx("scheduled"), ps[-1].cursor)
+    assert asked(fake) == []
+    await pages(adapter, ctx("manual"), again[-1].cursor)
+    assert set(asked(fake)) == INVESTMENT_CALLS
+
+
+@pytest.mark.anyio
+async def test_failing_activity_keeps_the_holdings_and_its_start_date() -> None:
+    fake = FakePlaid(errors={"get_investment_transactions": PlaidTransportError("ReadTimeout")})
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx(), None)
+    assert kinds(ps).count("holding") == 2
+    assert results(ps)["activity"] == "TRANSPORT"
+    assert wire.Cursor.load(ps[-1].cursor).inv_from is None
+    fake.calls.clear()
+    await pages(adapter, ctx("scheduled", NEXT_DAY), ps[-1].cursor)
+    [first, *_] = [c[1] for c in fake.calls if c[0] == "get_investment_transactions"]
+    assert first[0] < date(2025, 1, 1)  # still the whole two years, nothing skipped
+
+
+@pytest.mark.anyio
+async def test_activity_failing_between_two_pages_is_read_again_in_full() -> None:
+    class SecondPageFails(FakePlaid):
+        async def get_investment_transactions(
+            self, access_token: SecretValue, start: date, end: date, offset: int
+        ) -> Any:
+            if offset and "once" not in self.errors:
+                self.errors["once"] = PlaidTransportError("ReadTimeout")
+                raise PlaidTransportError("ReadTimeout")
+            return await super().get_investment_transactions(access_token, start, end, offset)
+
+    fake = SecondPageFails()
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx(), None)
+    assert kinds(ps).count("activity") == 2
+    end = wire.Cursor.load(ps[-1].cursor)
+    assert (end.stage, end.inv_off, end.inv_from) == (None, 0, None)
+    more = await pages(adapter, ctx("scheduled", NEXT_DAY), ps[-1].cursor)
+    assert kinds(more).count("activity") == 3
+
+
+@pytest.mark.anyio
+async def test_both_investment_calls_failing_still_reads_the_rest() -> None:
+    fake = FakePlaid(
+        errors={m: api_error("INTERNAL_SERVER_ERROR", status=500) for m in INVESTMENT_CALLS}
+    )
+    ps = await pages(PlaidAdapter(fake), ctx(), None)
+    assert kinds(ps).count("txn") == 9
+    assert kinds(ps).count("liability") > 0
+    assert len([p.note for p in ps if p.note]) == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("method", sorted(INVESTMENT_CALLS))
+async def test_investments_not_ready_are_asked_again_by_the_next_run(method: str) -> None:
+    fake = FakePlaid(errors={method: api_error("PRODUCT_NOT_READY")})
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx("link"), None)
+    assert [p.note for p in ps if p.note] == [f"{PRODUCT_OF[method]}: NOT_READY"]
+    fake.calls.clear()
+    await pages(adapter, ctx("followup"), ps[-1].cursor)
+    assert set(asked(fake)) == {method}
+
+
+@pytest.mark.anyio
+async def test_a_bank_without_one_investment_call_keeps_the_other() -> None:
+    fake = FakePlaid(errors={"get_holdings": api_error("PRODUCTS_NOT_SUPPORTED")})
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx(), None)
+    assert wire.Cursor.load(ps[-1].cursor).skip == ("holdings",)
+    fake.calls.clear()
+    await pages(adapter, ctx("manual", NEXT_DAY), ps[-1].cursor)
+    assert set(asked(fake)) == {"get_investment_transactions"}
+
+
+@pytest.mark.anyio
+async def test_every_crash_point_resumes_without_asking_holdings_twice() -> None:
+    whole = await pages(PlaidAdapter(FakePlaid()), ctx(), None)
+    want = {(i.kind, i.external_id) for p in whole for i in p.items}
+    for n in range(1, len(whole)):
+        fake = FakePlaid()
+        rest = await pages(PlaidAdapter(fake), ctx(), whole[n - 1].cursor)
+        got = {(i.kind, i.external_id) for p in [*whole[:n], *rest] for i in p.items}
+        assert got == want
+        had_holdings = "holding" in kinds(whole[:n])
+        assert ("get_holdings" in asked(fake)) == (not had_holdings)
+
+
+def _activity(**over: Any) -> RawItem:
+    return _raw(
+        "activity",
+        {"activity": INVESTMENT | over, "security": {}},
+    )
+
+
+INVESTMENT: dict[str, Any] = {
+    "investment_transaction_id": "i1",
+    "account_id": "a",
+    "amount": "250.00",
+    "iso_currency_code": "CAD",
+    "date": "2026-12-01",
+    "name": "CONTRIBUTION",
+    "type": "buy",
+    "subtype": "contribution",
+}
+
+
+def test_a_contribution_that_buys_a_fund_is_money_in() -> None:
+    # Plaid signs this row like a purchase: positive, money out of the account's cash.
+    (fact,) = wire.project(_activity())
+    assert isinstance(fact, TxnFact)
+    assert (fact.amount.amount_minor, fact.kind, fact.external_id) == (
+        25000,
+        "transfer",
+        "investment:i1",
+    )
+    assert (fact.provider_category, fact.provider_confidence) == (
+        "INVESTMENT_CONTRIBUTION",
+        "VERY_HIGH",
+    )
+    (out,) = wire.project(_activity(type="cash", subtype="withdrawal"))
+    assert isinstance(out, TxnFact)
+    assert out.amount.amount_minor == -25000
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"subtype": "buy"},
+        {"type": "cash", "subtype": "dividend"},
+        {"type": "cash", "subtype": "something new"},
+        {"amount": "0"},
+        {"amount": None},
+        {"iso_currency_code": None},
+        {"date": None},
+    ],
+)
+def test_activity_inside_the_account_projects_nothing(over: dict[str, Any]) -> None:
+    assert wire.project(_activity(**over)) == []
 
 
 @pytest.mark.anyio

@@ -99,7 +99,8 @@ _CREATE_CONN = text(
 _CONSENT = text(
     "INSERT INTO consent (id, household_id, person_id, kind, scope, granted_at) VALUES "
     "(:id, app_household(), :person, 'account_access', CAST(:scope AS jsonb), :at) "
-    "ON CONFLICT (household_id, person_id, kind) WHERE revoked_at IS NULL DO NOTHING"
+    "ON CONFLICT (household_id, person_id, kind, (scope ->> 'document_id')) "
+    "WHERE revoked_at IS NULL DO NOTHING"
 )
 _ACTIVE_CONSENT = text(
     "SELECT id FROM consent WHERE person_id IS NOT DISTINCT FROM :person "

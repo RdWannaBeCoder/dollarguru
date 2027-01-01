@@ -142,6 +142,6 @@ async def record(
         except DraftError as exc:
             error = f"llm_{exc.code}"
         else:
-            if draft.unreadable or not draft.rows:
+            if draft.unreadable or draft.empty:
                 error, draft = "unreadable", None
     return LlmOutcome(usage.usage_id, answer.model, cost, draft, error)

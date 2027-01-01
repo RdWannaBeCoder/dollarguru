@@ -68,6 +68,22 @@ them before commit. Each call's cost is recorded; the household cap is US$5 a mo
 (`DG_LLM_MONTHLY_CAP_USD`). Turn the offer off with `DG_LLM_EXTRACTION=off` on the API. The
 worker needs `anthropic_api_key` in the vault (`make secrets-set NAME=anthropic_api_key`).
 
+### Investment statements and GIC confirmations
+
+Upload them like any other PDF and agree to Claude reading that file. For a TFSA, RRSP, RESP, fund
+account or GIC the preview also shows:
+
+- **Activity** of each row. Only money that crosses the account's edge (contribution, withdrawal,
+  government grant) becomes a transaction. Purchases, dividends and fees inside it don't.
+- **"Paid from outside"** on purchases. Tick it when the statement shows your contribution only as a
+  purchase, with no contribution row.
+- **Holdings and GIC terms.** Kept with the import when the box stays ticked. They never change a
+  balance, and no screen shows them until Phase 2. There is no GIC maturity reminder yet.
+
+Checks: holdings plus cash equal the closing value; units times price match the printed value; a
+GIC matures after it is issued; every number is printed in the PDF. A failed check asks you to
+commit anyway. A GIC confirmation alone makes a "GICs and bonds" account worth its principal.
+
 ## 5. Undo, discard and deleting files
 
 - **Undo** (committed imports): voids the transactions and the statement balance that only this

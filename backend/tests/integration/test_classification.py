@@ -7,6 +7,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,8 @@ import yaml
 from alembic import command
 
 from dollarguru.contexts.connectivity.application import entries, health
+from dollarguru.contexts.connectivity.domain import plaid
+from dollarguru.contexts.connectivity.domain.adapter import RawItem, TxnFact
 from dollarguru.contexts.ledger.application import manual, projection
 from dollarguru.contexts.ledger.application.classification import (
     ClassifyReport,
@@ -34,6 +37,7 @@ from dollarguru.core.money import Money
 from dollarguru.core.provenance import Certainty, DataSource
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
 from dollarguru.db.session import household_scope, system_scope
+from dollarguru.engines.transfers import INVESTMENT_KINDS
 from dollarguru.entrypoints import cli, ledger_tasks, worker
 from dollarguru.entrypoints.connectivity import SqlWorkspace
 from dollarguru.entrypoints.ledger import ALL_DAYS
@@ -234,6 +238,75 @@ async def test_rivera_golden(env: Env) -> None:
         (uid("txn", x["out"]), uid("txn", x["in"])): "linked" for x in DATA["transfer_links"]
     }
     assert (report.decided, report.changed, report.linked) == (126, 126, 11)
+
+
+def _as_plaid(t: dict[str, Any]) -> TxnFact:
+    """The seeded investment row as Plaid's activity call reports it, projected by our adapter.
+
+    The amount has the sign Plaid gives a contribution that buys a fund in one step: positive,
+    the same as money leaving. Our direction must come from the type."""
+    came_in = Decimal(t["amt"]) > 0
+    activity = {
+        "investment_transaction_id": t["key"],
+        "account_id": t["acct"],
+        "amount": str(abs(Decimal(t["amt"]))),
+        "iso_currency_code": "CAD",
+        "date": t["date"].isoformat(),
+        "name": t["desc"],
+        "type": "buy" if came_in else "cash",
+        "subtype": "contribution" if came_in else "withdrawal",
+    }
+    [fact] = plaid.project(RawItem("activity", t["key"], {"activity": activity}, NOW))
+    assert isinstance(fact, TxnFact)  # never a balance, so net worth can't move
+    return fact
+
+
+@pytest.mark.anyio
+async def test_rivera_golden_with_contributions_from_plaid(env: Env) -> None:
+    investments = {a["key"] for a in DATA["accounts"] if a["kind"] in INVESTMENT_KINDS}
+    rows = [t for t in DATA["transactions"] if t["acct"] in investments]
+    assert len(rows) == 7
+    await run(env)
+    before = current(env), links(env)
+    with psycopg.connect(env.urls.admin) as c, c.transaction():
+        c.execute("DELETE FROM transfer_link WHERE household_id = %s", (env.hh.a,))
+        c.execute("DELETE FROM txn_annotation WHERE household_id = %s", (env.hh.a,))
+        c.execute("DELETE FROM txn_enrichment WHERE household_id = %s", (env.hh.a,))
+        for t in rows:
+            fact = _as_plaid(t)
+            assert (str(fact.amount.to_decimal()), fact.posted_on) == (t["amt"], t["date"])
+            c.execute(
+                "INSERT INTO txn_enrichment (txn_id, household_id, provider_category, "
+                "provider_confidence) VALUES (%s, %s, %s, %s)",
+                (
+                    uid("txn", t["key"]),
+                    env.hh.a,
+                    fact.provider_category,
+                    fact.provider_confidence,
+                ),
+            )
+    report = await run(env)
+    assert report.linked == 11
+    after = current(env), links(env)
+    assert after[1] == before[1]
+    assert {k: v[0] for k, v in after[0].items()} == {k: v[0] for k, v in before[0].items()}
+
+
+@pytest.mark.anyio
+async def test_a_grant_is_never_paired_with_a_payment(env: Env) -> None:
+    day = date(2026, 5, 6)
+    out = bank_row("nb_chequing", -50_000, day, "SUMMIT INVEST RESP CONTRIB")
+    grant = bank_row(
+        "summit_resp",
+        50_000,
+        day,
+        "CESG",
+        provider_category="INVESTMENT_GRANT",
+        provider_confidence="VERY_HIGH",
+    )
+    await apply(env, out, grant)
+    await run(env)
+    assert not [pair for pair in links(env) if grant.txn_id in pair]
 
 
 @pytest.mark.anyio

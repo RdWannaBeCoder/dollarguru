@@ -37,6 +37,21 @@ patterns:
     any: ["E TRANSFER", "ETRANSFER", "E TFR", "INTERAC TRANSFER", "EMAIL MONEY TRF", "EMAIL MONEY TRANSFER", "VIREMENT INTERAC"]
     category: null
     evidence: etransfer
+  # ── on an investment account itself: buying there is not another contribution (M1.4 §2)
+  - key: inside_purchase
+    first: true
+    any: ["PURCHASE", "MUTUAL FUND", "MUTUAL FUNDS", "INVESTMENT PURCHASE", "FUND PURCHASE", "INVESTMENT", "REINVESTMENT", "REINVESTED"]
+    direction: out
+    accounts: [investment, fixed_income_holder]
+    category: transfer
+    evidence: against
+  - key: plan_payout
+    first: true
+    any: ["TFSA", "RRSP", "RSP", "RESP", "FHSA", "WITHDRAWAL", "REDEMPTION"]
+    direction: out
+    accounts: [investment, fixed_income_holder]
+    category: transfer
+    evidence: strong
   # ── contributions and withdrawals
   - key: tfsa_contribution
     first: true

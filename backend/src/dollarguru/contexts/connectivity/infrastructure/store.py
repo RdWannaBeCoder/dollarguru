@@ -42,11 +42,17 @@ _START_RUN = text(
 )
 _FINISH_RUN = text(
     "UPDATE sync_run SET finished_at = :at, outcome = :outcome, counts = CAST(:counts AS jsonb), "
-    "cursor_after = :cursor, error_code = :code, error_detail = :detail WHERE id = :id"
+    "cursor_after = :cursor, error_code = :code, error_detail = :detail, "
+    "product_results = CAST(:results AS jsonb) WHERE id = :id"
 )
 _RUNS = text(
     "SELECT id, connection_id, trigger, started_at, finished_at, outcome, error_code, counts "
     "FROM sync_run WHERE connection_id = :conn ORDER BY started_at DESC, id DESC LIMIT :limit"
+)
+_PRODUCT_RESULTS = text(
+    "SELECT DISTINCT ON (r.key) r.key AS product, r.value AS code, s.started_at "
+    "FROM sync_run s, jsonb_each_text(s.product_results) r "
+    "WHERE s.connection_id = :conn ORDER BY r.key, s.started_at DESC"
 )
 _RUNNING = text(
     "SELECT DISTINCT connection_id FROM sync_run WHERE finished_at IS NULL "
@@ -222,6 +228,7 @@ class SqlConnectivityStore:
         error_code: str | None,
         error_detail: str | None,
         at: datetime,
+        results: Mapping[str, str] | None = None,
     ) -> None:
         await self._s.execute(
             _FINISH_RUN,
@@ -233,8 +240,13 @@ class SqlConnectivityStore:
                 "cursor": cursor_after,
                 "code": error_code,
                 "detail": error_detail,
+                "results": json.dumps(dict(results), sort_keys=True) if results else None,
             },
         )
+
+    async def product_results(self, connection_id: UUID) -> dict[str, tuple[str, datetime]]:
+        rows = (await self._s.execute(_PRODUCT_RESULTS, {"conn": connection_id})).all()
+        return {r.product: (r.code, r.started_at) for r in rows}
 
     async def runs(self, connection_id: UUID, limit: int) -> list[RunRow]:
         rows = (await self._s.execute(_RUNS, {"conn": connection_id, "limit": limit})).all()

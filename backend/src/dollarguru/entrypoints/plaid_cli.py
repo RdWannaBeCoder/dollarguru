@@ -4,11 +4,14 @@
     plaid set-cap --env production --cap 10   the cap the app warns against (a paid plan later)
     plaid set-count --env production --count N   match the Plaid Dashboard if the count drifts
     plaid institutions "lakeshore"            Plaid's Canadian institutions by name (worker keys)
+    plaid investments --household ID          what Plaid returns for investments: codes, counts
     plaid smoke [--institution ins_43]        Sandbox only: link a test bank, sync, remove it
 
 `set-cap`/`set-count` run as the owner role (DG_DATABASE_URL_OWNER), the only role that may change
 the cap. `institutions` and `smoke` read Plaid's keys from the vault, so run them where the worker
 runs (`infra/scripts/prod.sh exec worker ...` on the server, or a dev shell with Sandbox keys).
+`investments` reads stored records only (it needs the worker's key, not Plaid's) and prints no
+account names, amounts or numbers, so its output is safe to share.
 `smoke` writes nothing to the database and refuses anything but DG_PLAID_ENV=sandbox.
 """
 
@@ -23,11 +26,13 @@ from uuid import UUID
 
 from sqlalchemy import text
 
+from dollarguru.contexts.connectivity.application import plaid_report
 from dollarguru.contexts.connectivity.domain.adapter import FetchContext
 from dollarguru.contexts.connectivity.infrastructure.plaid.adapter import PlaidAdapter
 from dollarguru.contexts.connectivity.infrastructure.plaid.gateway import PlaidEnv, PlaidGateway
-from dollarguru.db.engine import make_engine
-from dollarguru.entrypoints.connectivity import plaid_gateway
+from dollarguru.db.engine import make_engine, make_session_factory
+from dollarguru.db.settings import DatabaseSettings
+from dollarguru.entrypoints.connectivity import SqlWorkspace, load_kek, plaid_gateway
 
 SANDBOX_CANADA = "ins_43"  # Tartan-Dominion Bank of Canada, Plaid's Canadian test bank
 
@@ -57,6 +62,8 @@ def add_parser(sub: Any) -> None:
         s.add_argument(f"--{field}", type=int, required=True, dest="n")
     inst = actions.add_parser("institutions", help="search Plaid's Canadian institutions")
     inst.add_argument("query")
+    report = actions.add_parser("investments", help="result codes and counts, safe to share")
+    report.add_argument("--household", type=UUID, required=True)
     smoke = actions.add_parser("smoke", help="Sandbox only: link a test bank, sync, remove")
     smoke.add_argument("--institution", default=SANDBOX_CANADA)
 
@@ -116,6 +123,15 @@ async def _institutions(query: str) -> list[dict[str, object]]:
     ]
 
 
+async def _investments(household: UUID) -> list[dict[str, object]]:
+    engine = make_engine(DatabaseSettings.load().app_url, pool_size=1)
+    try:
+        ws = SqlWorkspace(make_session_factory(engine), load_kek(), {})
+        return await plaid_report.investments(ws, household)
+    finally:
+        await engine.dispose()
+
+
 async def _smoke(institution: str) -> dict[str, object]:
     """Link a Plaid Sandbox test bank, run the adapter over it, remove the Item. No DB writes."""
     gw = _gateway()
@@ -148,6 +164,8 @@ async def run(args: argparse.Namespace) -> str:
         out: object = await _budget(command, getattr(args, "env", None), getattr(args, "n", None))
     elif command == "institutions":
         out = await _institutions(args.query)
+    elif command == "investments":
+        out = await _investments(args.household)
     else:
         out = await _smoke(args.institution)
     return json.dumps(out, indent=2)

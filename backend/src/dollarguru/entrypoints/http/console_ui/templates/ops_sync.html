@@ -36,6 +36,18 @@
     </tbody>
   </table>
   {% endif %}
+  {% if calls %}
+  <h4>Investments and loans, last 7 days</h4>
+  <p class="muted">How Plaid answered each optional call. Holdings and activity are asked for once a day and on Sync now.</p>
+  <table>
+    <thead><tr><th>Time</th><th>Call</th><th>Answer</th></tr></thead>
+    <tbody>
+    {% for c in calls %}
+      <tr><td>{{ c.started_at|dt }}</td><td>{{ c.product }}</td><td><span class="pill {% if c.code == 'OK' %}ok{% else %}warn{% endif %}">{{ c.code }}</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
   <h4>Link sessions, last 7 days</h4>
   {% if links %}
   <table>

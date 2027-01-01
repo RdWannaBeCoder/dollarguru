@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -13,7 +14,16 @@ from dollarguru.core.currency import CAD, USD
 from dollarguru.core.errors import CurrencyMismatchError
 from dollarguru.core.money import Money
 from dollarguru.engines import date_formats, freshness
-from dollarguru.engines.statement_checks import Check, Row, Statement, Verdict, check
+from dollarguru.engines.statement_checks import (
+    Check,
+    Gic,
+    Investments,
+    Position,
+    Row,
+    Statement,
+    Verdict,
+    check,
+)
 
 AS_OF = date(2026, 12, 20)
 
@@ -146,6 +156,86 @@ def test_text_layer_flags_amounts_claude_could_not_point_to() -> None:
     ok = [Row(date(2026, 12, 1), cad(-100), in_text_layer=True)]
     assert check(Statement(ok), AS_OF).value.verdict(Check.TEXT_LAYER) is Verdict.PASS
     assert check(stmt(1), AS_OF).value.verdict(Check.TEXT_LAYER) is Verdict.NOT_APPLICABLE
+
+
+def _m(text: str) -> Money:
+    return Money.of(text, CAD)
+
+
+def _investment(closing: str | None = "1286.08", **parts: object) -> Statement:
+    return Statement(
+        rows=[Row(date(2026, 12, 3), _m("250.00"))],
+        opening=_m("1000.00"),
+        closing=None if closing is None else _m(closing),
+        investments=Investments(**parts),  # type: ignore[arg-type]
+    )
+
+
+FUND = Position(_m("1236.08"), Decimal("100.123"), Decimal("12.3456"))
+
+
+def test_market_value_may_move_on_an_investment_statement() -> None:
+    # M1.4 §2 item 4: opening + rows never equals closing here.
+    report = check(_investment(positions=[FUND], cash=_m("50.00")), AS_OF).value
+    assert report.ok
+    assert report.verdict(Check.RECONCILIATION) is Verdict.NOT_APPLICABLE
+    assert report.verdict(Check.POSITIONS_TOTAL) is Verdict.PASS
+    assert report.verdict(Check.UNIT_PRICE) is Verdict.PASS
+    assert report.verdict(Check.GIC_DATES) is Verdict.NOT_APPLICABLE
+    assert report.verdict(Check.TEXT_LAYER) is Verdict.NOT_APPLICABLE
+
+
+def test_positions_must_add_up_to_the_cent() -> None:
+    report = check(_investment("1286.09", positions=[FUND], cash=_m("50.00")), AS_OF).value
+    [failed] = [r for r in report.results if r.verdict is Verdict.FAIL]
+    assert (failed.check, failed.difference) == (Check.POSITIONS_TOTAL, _m("0.01"))
+    for unknown in (
+        _investment(None, positions=[FUND]),
+        _investment(positions=[FUND, Position()]),
+        _investment(cash=_m("50.00")),
+    ):
+        got = check(unknown, AS_OF).value
+        assert got.verdict(Check.POSITIONS_TOTAL) is Verdict.NOT_APPLICABLE
+
+
+@pytest.mark.parametrize(
+    ("units", "price", "value", "verdict"),
+    [
+        ("100.123", "12.35", "1236.08", Verdict.PASS),  # 1236.52 with the price rounded to cents
+        ("10", "12.30", "123.00", Verdict.PASS),
+        ("100", "12", "1240.00", Verdict.PASS),  # a price printed in whole dollars
+        ("100.123", "12.3456", "1263.08", Verdict.FAIL),  # digits swapped
+        ("10.000", "12.3000", "1230.00", Verdict.FAIL),
+    ],
+)
+def test_units_times_price(units: str, price: str, value: str, verdict: Verdict) -> None:
+    odd = Position(_m(value), Decimal(units), Decimal(price))
+    report = check(_investment(None, positions=[Position(), odd]), AS_OF).value
+    [result] = [r for r in report.results if r.check is Check.UNIT_PRICE]
+    assert result.verdict is verdict
+    assert result.failing_positions == ((1,) if verdict is Verdict.FAIL else ())
+
+
+def test_gic_dates_and_numbers_missing_from_the_text() -> None:
+    good = Gic(date(2026, 12, 1), date(2028, 12, 1), in_text_layer=True)
+    bad = Gic(date(2026, 12, 1), date(2026, 12, 1), in_text_layer=False)
+    report = check(
+        _investment(
+            gics=[good, bad, Gic()],
+            positions=[Position(in_text_layer=False)],
+            balances_in_text=True,
+        ),
+        AS_OF,
+    ).value
+    by = {r.check: r for r in report.results}
+    assert by[Check.GIC_DATES].failing_gics == (1,)
+    assert by[Check.TEXT_LAYER].failing_gics == (1,)
+    assert by[Check.TEXT_LAYER].failing_positions == (0,)
+    good_only = check(_investment(gics=[good], balances_in_text=True), AS_OF).value
+    assert good_only.verdict(Check.GIC_DATES) is Verdict.PASS
+    assert good_only.verdict(Check.TEXT_LAYER) is Verdict.PASS
+    misread = check(_investment(balances_in_text=False), AS_OF).value
+    assert misread.verdict(Check.TEXT_LAYER) is Verdict.FAIL
 
 
 def test_mixed_currencies_are_an_error() -> None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -30,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from dollarguru.contexts.connectivity.application import entries, health, imports
+from dollarguru.contexts.connectivity.application import import_investments as investing
 from dollarguru.contexts.connectivity.application.import_ports import BatchRow
 from dollarguru.contexts.connectivity.domain.importers.model import MAX_BYTES, StatementError
 from dollarguru.contexts.identity.domain.roles import Permission
@@ -195,6 +197,12 @@ class ImportAnswers(_In):
     )
     institution_id: UUID | None = None
     person_id: UUID | None = None
+    outside_rows: list[Annotated[int, Field(ge=0)]] | None = Field(
+        default=None,
+        max_length=5000,
+        description="Indexes of every purchase on an investment account that was paid from "
+        "outside it, so it counts as a contribution. Replaces the earlier choice.",
+    )
 
 
 class CommitIn(_In):
@@ -205,6 +213,65 @@ class CommitIn(_In):
         description='Names for the accounts whose target is "new": file account key → name. '
         "Left out: the bank and account type.",
     )
+    include_positions: bool = Field(
+        default=False,
+        description="Also keep the positions and GIC terms of `GET /v1/imports/{id}/investments`. "
+        "Send true only after showing them. They never change a balance.",
+    )
+
+
+type ActivityName = Literal[
+    "contribution", "deposit", "withdrawal", "grant", "buy", "sell", "dividend", "interest",
+    "reinvestment", "fee", "tax", "position_transfer", "other",
+]  # fmt: skip
+
+
+class ImportInvestmentAccountOut(_Out):
+    key: str
+    registered_plan: str | None = Field(description="Proposed for a new account")
+    cash: MoneyOut | None
+
+
+class ImportActivityOut(_Out):
+    index: int = Field(description="The row's index in `GET /v1/imports/{id}`")
+    activity: ActivityName
+    enters_ledger: bool = Field(description="False: it happens inside the account")
+    from_outside: bool = Field(description="A purchase you marked as paid from outside")
+
+
+class ImportPositionOut(_Out):
+    account: str
+    name: str
+    symbol: str | None
+    units: str | None
+    price: str | None
+    value: MoneyOut | None
+    as_of: date | None
+    book_cost: MoneyOut | None
+    flagged: bool = Field(description="A statement check fails on it")
+
+
+class ImportGicOut(_Out):
+    account: str
+    name: str
+    principal: MoneyOut
+    rate_percent: str | None = Field(description='As printed: "4.25" is 4.25% a year')
+    issued_on: date | None
+    matures_on: date | None
+    compounding: str | None
+    payout: str | None
+    redeemable: bool | None
+    maturity_value: MoneyOut | None = Field(description="Only when printed, never calculated")
+    flagged: bool
+
+
+class ImportInvestmentsOut(_Out):
+    import_id: UUID
+    accounts: list[ImportInvestmentAccountOut]
+    rows: list[ImportActivityOut]
+    positions: list[ImportPositionOut]
+    gics: list[ImportGicOut]
+    positions_kept: bool | None = Field(description="null until the import is committed")
 
 
 class DocumentDeleteOut(_Out):
@@ -385,6 +452,62 @@ def detail_out(p: imports.Preview, offset: int, limit: int) -> ImportDetailOut:
     )
 
 
+def _plain(value: Decimal | None) -> str | None:
+    return None if value is None else format(value, "f")
+
+
+def investments_out(import_id: UUID, v: investing.InvestmentsView) -> ImportInvestmentsOut:
+    return ImportInvestmentsOut(
+        import_id=import_id,
+        accounts=[
+            ImportInvestmentAccountOut(
+                key=a.key, registered_plan=a.registered_plan, cash=MoneyOut.maybe(a.cash)
+            )
+            for a in v.accounts
+        ],
+        rows=[
+            ImportActivityOut(
+                index=r.index,
+                activity=r.activity,  # type: ignore[arg-type] - Activity values
+                enters_ledger=r.enters_ledger,
+                from_outside=r.outside,
+            )
+            for r in v.rows
+        ],
+        positions=[
+            ImportPositionOut(
+                account=p.account_key,
+                name=p.name,
+                symbol=p.symbol,
+                units=_plain(p.units),
+                price=_plain(p.price),
+                value=MoneyOut.maybe(p.value),
+                as_of=p.as_of,
+                book_cost=MoneyOut.maybe(p.book_cost),
+                flagged=flagged,
+            )
+            for p, flagged in v.positions
+        ],
+        gics=[
+            ImportGicOut(
+                account=g.account_key,
+                name=g.name,
+                principal=MoneyOut.of(g.principal),
+                rate_percent=_plain(g.rate_pct),
+                issued_on=g.issued_on,
+                matures_on=g.matures_on,
+                compounding=g.compounding,
+                payout=g.payout,
+                redeemable=g.redeemable,
+                maturity_value=MoneyOut.maybe(g.maturity_value),
+                flagged=flagged,
+            )
+            for g, flagged in v.gics
+        ],
+        positions_kept=v.kept,
+    )
+
+
 class _UploadFingerprint(BaseModel):
     """What the idempotency fingerprint covers for an upload: never a hash of the file (a plain
     hash could confirm a file from a database dump)."""
@@ -466,6 +589,24 @@ async def get_import(
     return detail_out(p, offset, limit)
 
 
+@router.get(
+    "/imports/{import_id}/investments", operation_id="getImportInvestments", responses=ERRORS
+)
+async def get_import_investments(
+    import_id: UUID, session: Session, principal: Caller, ws: Ws
+) -> ImportInvestmentsOut:
+    """What an investment statement or GIC confirmation adds to the preview. Its own resource,
+    because installed apps decode the preview strictly. Empty lists for any other statement."""
+    _require(principal, Permission.HOUSEHOLD_READ)
+    bound = _bound(ws, session, principal)
+    try:
+        return investments_out(
+            import_id, await imports.investments(bound, bound.household_id, import_id)
+        )
+    except imports.ImportFlowError as exc:
+        raise _http(exc) from None
+
+
 @router.patch(
     "/imports/{import_id}", operation_id="answerImport", response_model=ImportOut, responses=ERRORS
 )
@@ -495,6 +636,7 @@ async def answer_import(
                     targets=body.targets,
                     institution_id=body.institution_id,
                     person_id=body.person_id,
+                    outside_rows=body.outside_rows,
                 ),
                 actor=_actor(principal),
             )
@@ -581,6 +723,7 @@ async def commit_import(
             actor=_actor(principal),
             force=body.force,
             names=body.names,
+            include_positions=body.include_positions,
         )
         return ImportOut.of(batch)
 

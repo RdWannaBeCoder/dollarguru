@@ -108,7 +108,10 @@ _VOID_BALANCES = text(
 )
 _CONSENT = text(
     "INSERT INTO consent (id, household_id, person_id, kind, scope, granted_at) VALUES "
-    "(:id, app_household(), :person, 'llm_document_extraction', CAST(:scope AS jsonb), :at)"
+    "(:id, app_household(), :person, 'llm_document_extraction', CAST(:scope AS jsonb), :at) "
+    # Asking again for the same file (Claude was unreachable) finds the answer already given.
+    "ON CONFLICT (household_id, person_id, kind, (scope ->> 'document_id')) "
+    "WHERE revoked_at IS NULL DO NOTHING"
 )
 
 

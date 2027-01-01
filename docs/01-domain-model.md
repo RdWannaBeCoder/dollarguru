@@ -59,7 +59,7 @@ erDiagram
 | `Person` | id, household_id, display_name, birth_date, user_id?, relationship (`self`,`partner`,`child`,`other`), is_tax_filer | Birth date drives CPP/OAS, RESP and FHSA rules. | 0 |
 | `Membership` | user_id, household_id, role (`owner`,`adult`,`viewer`,`advisor`) | FR-080, FR-088. | 0 (single owner), 1 (invites) |
 | `AccessGrant` | id, household_id, grantee_user_id, scope (`read_all`,`read_tax`,`read_selected_accounts`), account_ids[], expires_at, revoked_at | Read-only accountant/advisor access (Module 23, FR-390–395). | 4 |
-| `Consent` | id, person_id, kind (`account_access`,`ai_access`,`ai_memory`,`email_ingest`,`advisor_share`), granted_at, revoked_at, scope_json | NFR-010, NFR-013, FR-286. Checked at runtime before AI or connector access. | 0 |
+| `Consent` | id, person_id, kind (`account_access`,`ai_access`,`ai_memory`,`email_ingest`,`advisor_share`), granted_at, revoked_at, scope_json | `llm_document_extraction` consents are per file (one active per `scope.document_id`) and not listed as settings. NFR-010, NFR-013, FR-286. Checked at runtime before AI or connector access. | 0 |
 
 **Sign-in records (M0.4, user-scoped: keyed by `user_id`, not `household_id`)**
 
@@ -96,14 +96,14 @@ erDiagram
 |---|---|---|---|
 | `Institution` | id, name, country, kind (`bank`,`credit_union`,`brokerage`,`insurer`,`lender`,`government`), routing (preferred adapters ordered), logo | Seeded list; routing is data, not code (Module 16). | 0 |
 | `Connection` | id, household_id, institution_id, person_id? (whose login, or whose iPhone for adapter `wallet`), adapter (`plaid`,`questrade`,`wealthsimple`,`file`,`email`,`wallet`,`flinks`,`snaptrade`,…), status (`healthy`,`degraded`,`needs_reauth`,`broken`,`disabled`), credential_ref, last_success_at, last_error_code, consent_id, cursor, next_sync_at | Credentials and tokens never live in this table. As built in M1.1 they are sealed in `ConnectionCredential`, which only the `dg_cred` role can read (ADR-012). Each person has one `wallet` connection for Apple Wallet taps (ADR-022), so tap raw records have a connection like any other source. | 1 |
-| `SyncRun` | id, connection_id, started_at, finished_at, outcome, counts_json, cursor_before, cursor_after, error_detail | Gives FR-008/009 and the Connection Health Center its history. | 1 |
+| `SyncRun` | id, connection_id, started_at, finished_at, outcome, counts_json, cursor_before, cursor_after, error_detail, product_results (M1.4: `OK` or the provider's code per optional call) | Gives FR-008/009 and the Connection Health Center its history. | 1 |
 | `RawRecord` | id, household_id, connection_id, sync_run_id?, kind (`txn`,`balance`,`holding`,`activity`,`statement_line`,`email_alert`,`wallet_tap`), external_id, payload_jsonb (encrypted at rest), payload_hash, received_at | Immutable. The ledger is a projection of raw records plus annotations, so re-projection after a parser fix is always possible. | 1 |
 | `LinkSession` | id, household_id, user_id (who opened it), person_id, adapter, mode (`create`,`update`), status (`pending`,`ready`,`exchanging`,`done`,`duplicate`,`exited`,`failed`,`expired`), link_token, sealed public token, institution, accounts (masks only), connection_id, error_code, expires_at | M1.3. Tracks one Plaid Link attempt. The public token is sealed to the worker's intake key, so the API never holds a usable token or the Plaid secret. Item count and cap live in the global `ProviderQuota` row. | 1 |
 | `ProviderAccountLink` | connection_id, external_account_id, account_id, mask, first_seen_at | One ledger account can link to several providers, e.g. Plaid and CSV fallback for the same chequing account. | 1 |
 | `ConnectionCredential` (M1.1) | connection_id, household_id, key_version, secret_enc (ChaCha20-Poly1305, AAD bound to the row), created_at, rotated_at | Provider tokens. Only `dg_cred` (worker) reads or writes it; disconnect deletes the row. | 1 |
 | `DataKey` (M1.1) | household_id, purpose (`payload`, `credential`), version, kek_version, wrapped (by `kek_v<N>`), retired_at | Per-household data keys. Deleting a household's keys is the crypto-shred of M1.16. | 1 |
 | `TxnDuplicateReview` (M1.1) | txn_id, duplicate_of_txn_id, score, status (`pending`,`confirmed`,`dismissed`) | A possible duplicate stays out of totals while `pending` and once confirmed (spec Q4). | 1 |
-| `DataQualityFinding` (M1.1) | account_id, check_kind (`inverted_sign`, `currency_mismatch`, `stale_liability`, `missing_balance`), detail, status (`open`,`fixed`,`dismissed`) | Shown in the Health Center; "fix" on `inverted_sign` flips the link's sign and re-projects. | 1 |
+| `DataQualityFinding` (M1.1) | account_id, check_kind (`inverted_sign`, `currency_mismatch`, `stale_liability`, `missing_balance`, `unmapped_subtype` (M1.4)), detail, status (`open`,`fixed`,`dismissed`) | Shown in the Health Center; "fix" on `inverted_sign` flips the link's sign and re-projects. A dismissed finding stays closed until its detail changes (M1.4). | 1 |
 | `LinkSuggestion` (M1.1) | connection_id, external_account_id, new_account_id, candidate_account_id, status (`pending`,`accepted`,`dismissed`) | Created when a new provider account only loosely matches an existing one (spec Q5). | 1 |
 | `InstitutionNotice` (M1.1) | institution_id, severity, title, body, starts_at, ends_at | System-wide (no household); posted and ended by operators through `ops_post_notice` / `ops_end_notice` (FR-324). | 1 |
 
@@ -139,7 +139,8 @@ erDiagram
 | name, nickname | text | |
 | kind | enum | `depository`, `credit_card`, `line_of_credit`, `loan`, `mortgage`, `investment`, `fixed_income_holder`, `property` (virtual), `cash`, `other_asset`, `other_liability` |
 | subtype | enum | `chequing`, `savings`, `hisa`, `heloc`, `auto_loan`, `student_loan`, `brokerage`, … |
-| registered_plan | enum? | `RRSP`, `SPOUSAL_RRSP`, `TFSA`, `FHSA`, `RESP`, `RDSP`, `LIRA`, `RRIF`, `LIF`, `DPSP`; US later: `401K`, `IRA`, `ROTH_IRA`, `HSA`, `529` (Phase 5) |
+| registered_plan | enum? | `RRSP`, `SPOUSAL_RRSP`, `TFSA`, `FHSA`, `RESP`, `RDSP`, `LIRA`, `RRIF`, `LIF`, `DPSP`; US later: `401K`, `IRA`, `ROTH_IRA`, `HSA`, `529` (Phase 5). Only on `investment` and `fixed_income_holder`; a person's choice is never changed by a sync, and changing it files linked contributions again (M1.4). |
+| type_confirmed_at | timestamptz? | When a person confirmed or changed the type or plan (M1.4). |
 | currency | char(3) | Native currency of the account. |
 | jurisdiction | text | Where the account is held (`CA`, `US`). Drives foreign-asset reporting (T1135 / FBAR in Phase 6). |
 | institution_id | uuid? | Null for manual accounts. |

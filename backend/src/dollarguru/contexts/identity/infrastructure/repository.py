@@ -36,7 +36,12 @@ from dollarguru.db.session import household_scope, user_scope
 _PERSON_SELECT = (
     "SELECT id, display_name, birth_date, relationship, is_tax_filer, user_id FROM person"
 )
-_CONSENT_SELECT = "SELECT id, person_id, kind, granted_at, revoked_at FROM consent"
+# Consents for one file (Claude reading a statement, M1.2 §3.8) belong to that import and are not
+# settings: neither this context nor the installed apps know that kind.
+_CONSENT_SELECT = (
+    "SELECT id, person_id, kind, granted_at, revoked_at FROM consent "
+    "WHERE kind <> 'llm_document_extraction'"
+)
 _PASSKEY_SELECT = "SELECT id, name, created_at, last_used_at, backed_up FROM webauthn_credential"
 
 
@@ -293,7 +298,7 @@ class SqlIdentityRepository:
         return [_consent(r) for r in rows]
 
     async def consent(self, consent_id: UUID) -> ConsentView | None:
-        r = await self._one(_CONSENT_SELECT + " WHERE id = :id", id=consent_id)
+        r = await self._one(_CONSENT_SELECT + " AND id = :id", id=consent_id)
         return None if r is None else _consent(r)
 
     async def add_consent(

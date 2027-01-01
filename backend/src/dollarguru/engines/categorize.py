@@ -25,12 +25,12 @@ from uuid import UUID
 
 from dollarguru.core.engine import EngineResult
 from dollarguru.core.money import Money
-from dollarguru.engines import plaid_mapping
+from dollarguru.engines import investment_flows, plaid_mapping
 from dollarguru.engines.merchant_names import MerchantIndex, MerchantMatch, identify, words
 from dollarguru.engines.rules import Rule, RuleTarget, first_match
 from dollarguru.engines.transfers import DEBT_KINDS, INVESTMENT_KINDS, Evidence
 
-ENGINE_VERSION = "categorize/2"
+ENGINE_VERSION = "categorize/3"
 UNCATEGORIZED = "uncategorized"
 TRANSFER = "transfer"
 NO_MATCH = "no_match"  # the reason of a row nothing recognized
@@ -182,6 +182,12 @@ def read_signals(
     groups: Mapping[str, str],
 ) -> Signals:
     """What the row's own words say. `groups` maps every usable category to its group."""
+    if facts.provider_category in investment_flows.ALL_CODES:
+        # The activity itself says what this is. Its wording would mislead: "TFSA WITHDRAWAL" on
+        # the TFSA is not a contribution, and a grant must never pair (M1.4 §3.2, §3.4).
+        grant = facts.provider_category == investment_flows.GRANT_CODE
+        evidence = Evidence.AGAINST if grant else Evidence.STRONG
+        return Signals(None, None, TRANSFER, evidence)
     direction = "out" if facts.amount.is_negative() else "in"
     pattern = patterns.find(facts.wordings, direction, facts.account_kind)
     # "E-TRANSFER FROM S. RIVERA" or "SERVICE CHARGE" names no merchant, and a person's name
