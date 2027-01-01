@@ -47,6 +47,15 @@
 
 **Goal:** all your day-to-day accounts flow in automatically (or through a fallback), are categorized, budgeted and watched, and you can question your data with Claude through MCP.
 
+**Build order** (Rahul, 2027-01-01). M1.1, M1.2, M1.3 and the M1.8 backend are merged; M1.8's iPhone part finishes as planned. Then:
+
+M1.9 → M1.12 → M1.13 → M1.14 → M1.10 → M1.11 → M1.4 → M1.15 → M1.7 → M1.16
+
+- The IDs stay as they are; only the order changes. It replaces any earlier order mentioned in the rows below.
+- **M1.5 and M1.6 (Sun Life) were not in the list.** Their place is open until Rahul decides.
+- M1.13 comes before M1.11, so its `bill_due` and `price_increase` detectors, which need recurring series, have to wait for M1.11.
+- M1.9 comes before M1.11 and M1.12: `docs/specs/M1.9.md` §4 lists what budgets can't rely on yet.
+
 | ID | Milestone | Key outputs | PRD refs |
 |---|---|---|---|
 | M1.1 | Connectivity framework | **Built (spec `docs/specs/M1.1.md`, as built §13): PR A backend + console (#30), PR B iOS (#31).** `SourceAdapter` protocol, Connection/SyncRun/RawRecord, idempotent ingest, projection pipeline, dedupe, pending→posted, sync scheduling, Connection Health Center (API + console + iOS) From M0.6: `KeyProvider` (wrap/unwrap data keys with the vault's `kek_v1`) and `BlobStore` over the `blobs` volume, both already created and backed up. From M0.7: add `txn`/`balance_observation` to `/v1/sync` (trigger registry) and the `sync_change` compaction job with its narrow role. | FR-001–010, Module 16 (FR-320–326), NFR-033/034 |
