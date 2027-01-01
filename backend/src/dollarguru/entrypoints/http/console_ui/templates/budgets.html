@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import money, guard %}
+{% from "macros/budgets.html" import figures, heading, plan_fields %}
+{% block title %}Budgets{% endblock %}
+{% block main %}
+<h1>Budgets</h1>
+<p class="muted">A budget only looks at your transactions, so one purchase can count in several. Amounts follow every change to a category at once.</p>
+<section class="card">
+  <table>
+    {{ heading() }}
+    <tbody>
+    {% for x in views %}
+      {{ figures(x.view.total, status_names, x.budget.name ~ (" (archived)" if x.budget.archived else ""), "/console/budgets/" ~ x.budget.budget_id) }}
+    {% else %}
+      <tr><td colspan="7">No budgets yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p>{% if archived %}<a href="/console/budgets">Hide archived</a>{% else %}<a href="/console/budgets?archived=true">Show archived</a>{% endif %}</p>
+</section>
+{% if can_edit %}
+{% if usual.months %}
+<section class="card">
+  <h3>Your usual month</h3>
+  <p class="muted">The median of your last {{ usual.months }} full month{{ "s" if usual.months != 1 }}: {{ money(usual.total) }} in all. Use it as a starting point.</p>
+  <p>{% for id, amount in usual.categories %}{{ category_names.get(id) }} {{ money(amount) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+</section>
+{% endif %}
+<form method="post" action="/console/budgets" class="card form">
+  <h3>New budget</h3>
+  {{ guard(csrf, fresh_key()) }}
+  <div class="grid">
+    <div class="field"><label for="b-name">Name</label><input id="b-name" name="name" maxlength="80" required></div>
+    <div class="field"><label for="b-period">Repeats</label><select id="b-period" name="period_type">{% for value, text in period_names.items() %}<option value="{{ value }}">{{ text }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="b-start">First day</label><input id="b-start" type="date" name="start_on" value="{{ today.replace(day=1) }}" required></div>
+    <div class="field"><label for="b-end">Last day</label><input id="b-end" type="date" name="end_on"><small>Needed for an event, optional otherwise</small></div>
+    <div class="field"><label for="b-second">Second day of the month</label><input id="b-second" name="second_day" inputmode="numeric"><small>Only for twice a month; 31 means the last day</small></div>
+    <div class="field"><label><input type="checkbox" name="on_home"> Show on Home</label></div>
+  </div>
+  {{ plan_fields(None, {}, choices, accounts, blank_lines) }}
+  <button type="submit">Create budget</button>
+</form>
+{% endif %}
+{% endblock %}

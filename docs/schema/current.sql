@@ -993,6 +993,124 @@ ALTER TABLE balance_observation ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE balance_observation FORCE ROW LEVEL SECURITY;
 
+CREATE TABLE budget (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  name text NOT NULL,
+  period_type text NOT NULL,
+  start_on date NOT NULL,
+  end_on date,
+  second_day smallint,
+  on_home boolean NOT NULL DEFAULT false,
+  archived_at timestamp with time zone,
+  created_by text NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT budget_check CHECK (((end_on IS NULL) OR (end_on >= start_on))),
+  CONSTRAINT budget_check1 CHECK (((period_type <> 'event'::text) OR (end_on IS NOT NULL))),
+  CONSTRAINT budget_check2 CHECK (((period_type = 'semimonthly'::text) = (second_day IS NOT NULL))),
+  CONSTRAINT budget_check3 CHECK (((NOT on_home) OR (archived_at IS NULL))),
+  CONSTRAINT budget_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT budget_id_household_id_key UNIQUE (id, household_id),
+  CONSTRAINT budget_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+  CONSTRAINT budget_period_type_check CHECK ((period_type = ANY (ARRAY['monthly'::text, 'quarterly'::text, 'annual'::text, 'biweekly'::text, 'semimonthly'::text, 'event'::text]))),
+  CONSTRAINT budget_pkey PRIMARY KEY (id),
+  CONSTRAINT budget_second_day_check CHECK (((second_day >= 1) AND (second_day <= 31)))
+);
+
+ALTER TABLE budget ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE budget FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE budget_line (
+  budget_id uuid NOT NULL,
+  version integer NOT NULL,
+  line_id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  position smallint NOT NULL,
+  name text,
+  planned_minor bigint NOT NULL,
+  rollover text NOT NULL DEFAULT 'none'::text,
+  cap_minor bigint,
+  CONSTRAINT budget_line_budget_id_version_household_id_fkey FOREIGN KEY (budget_id, version, household_id) REFERENCES budget_version(budget_id, version, household_id) ON DELETE CASCADE,
+  CONSTRAINT budget_line_budget_id_version_line_id_household_id_key UNIQUE (budget_id, version, line_id, household_id),
+  CONSTRAINT budget_line_cap_minor_check CHECK ((cap_minor >= 0)),
+  CONSTRAINT budget_line_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT budget_line_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+  CONSTRAINT budget_line_pkey PRIMARY KEY (budget_id, version, line_id),
+  CONSTRAINT budget_line_planned_minor_check CHECK ((planned_minor >= 0)),
+  CONSTRAINT budget_line_rollover_check CHECK ((rollover = ANY (ARRAY['none'::text, 'unused'::text, 'overspent'::text, 'both'::text])))
+);
+
+ALTER TABLE budget_line ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE budget_line FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE budget_line_category (
+  budget_id uuid NOT NULL,
+  version integer NOT NULL,
+  category_id uuid NOT NULL,
+  line_id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  CONSTRAINT budget_line_category_budget_id_version_line_id_household_i_fkey FOREIGN KEY (budget_id, version, line_id, household_id) REFERENCES budget_line(budget_id, version, line_id, household_id) ON DELETE CASCADE,
+  CONSTRAINT budget_line_category_category_id_fkey FOREIGN KEY (category_id) REFERENCES category(id),
+  CONSTRAINT budget_line_category_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT budget_line_category_pkey PRIMARY KEY (budget_id, version, category_id)
+);
+
+ALTER TABLE budget_line_category ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE budget_line_category FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE budget_pick (
+  budget_id uuid NOT NULL,
+  txn_id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  included boolean NOT NULL,
+  count_on date,
+  author text NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT budget_pick_budget_id_household_id_fkey FOREIGN KEY (budget_id, household_id) REFERENCES budget(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT budget_pick_check CHECK ((included OR (count_on IS NULL))),
+  CONSTRAINT budget_pick_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT budget_pick_pkey PRIMARY KEY (budget_id, txn_id),
+  CONSTRAINT budget_pick_txn_id_household_id_fkey FOREIGN KEY (txn_id, household_id) REFERENCES txn(id, household_id) ON DELETE CASCADE
+);
+
+ALTER TABLE budget_pick ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE budget_pick FORCE ROW LEVEL SECURITY;
+
+CREATE TABLE budget_version (
+  budget_id uuid NOT NULL,
+  version integer NOT NULL,
+  household_id uuid NOT NULL,
+  applies_from date NOT NULL,
+  only_period boolean NOT NULL DEFAULT false,
+  total_minor bigint NOT NULL,
+  currency character(3) NOT NULL,
+  filter jsonb NOT NULL DEFAULT '{}'::jsonb,
+  thresholds smallint[] NOT NULL DEFAULT '{80,100}'::smallint[],
+  rest_rollover text NOT NULL DEFAULT 'none'::text,
+  rest_cap_minor bigint,
+  author text NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT budget_version_budget_id_household_id_fkey FOREIGN KEY (budget_id, household_id) REFERENCES budget(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT budget_version_budget_id_version_household_id_key UNIQUE (budget_id, version, household_id),
+  CONSTRAINT budget_version_check CHECK (((version > 1) OR (NOT only_period))),
+  CONSTRAINT budget_version_currency_fkey FOREIGN KEY (currency) REFERENCES currency(code),
+  CONSTRAINT budget_version_filter_check CHECK ((jsonb_typeof(filter) = 'object'::text)),
+  CONSTRAINT budget_version_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT budget_version_pkey PRIMARY KEY (budget_id, version),
+  CONSTRAINT budget_version_rest_cap_minor_check CHECK ((rest_cap_minor >= 0)),
+  CONSTRAINT budget_version_rest_rollover_check CHECK ((rest_rollover = ANY (ARRAY['none'::text, 'unused'::text, 'overspent'::text, 'both'::text]))),
+  CONSTRAINT budget_version_total_minor_check CHECK ((total_minor >= 0)),
+  CONSTRAINT budget_version_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE budget_version ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE budget_version FORCE ROW LEVEL SECURITY;
+
 CREATE TABLE category (
   id uuid NOT NULL,
   household_id uuid,
@@ -2158,6 +2276,12 @@ CREATE INDEX balance_observation_latest ON public.balance_observation USING btre
 
 CREATE UNIQUE INDEX balance_observation_reported ON public.balance_observation USING btree (account_id, as_of, source) WHERE ((source <> 'manual'::data_source) AND (voided_at IS NULL));
 
+CREATE INDEX budget_of_household ON public.budget USING btree (household_id, created_at);
+
+CREATE UNIQUE INDEX budget_one_on_home ON public.budget USING btree (household_id) WHERE on_home;
+
+CREATE INDEX budget_pick_txn ON public.budget_pick USING btree (txn_id);
+
 CREATE UNIQUE INDEX category_system_key ON public.category USING btree (key) WHERE (household_id IS NULL);
 
 CREATE INDEX connection_due ON public.connection USING btree (next_sync_at) WHERE (status <> 'disabled'::conn_status);
@@ -2300,6 +2424,26 @@ CREATE POLICY user_isolation ON auth_session AS PERMISSIVE FOR ALL TO dg_app
   WITH CHECK ((user_id = app_user_id()));
 
 CREATE POLICY hh_isolation ON balance_observation AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON budget AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON budget_line AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON budget_line_category AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON budget_pick AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY hh_isolation ON budget_version AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
@@ -2557,6 +2701,8 @@ CREATE TRIGGER audit_log_guard_truncate BEFORE TRUNCATE ON public.audit_log FOR 
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.balance_observation FOR EACH ROW EXECUTE FUNCTION sync_log('balance_observation', 'household_id', 'id');
 
+CREATE TRIGGER budget_line_category_check BEFORE INSERT OR UPDATE OF category_id ON public.budget_line_category FOR EACH ROW EXECUTE FUNCTION txn_split_category_check();
+
 CREATE TRIGGER category_parent_check BEFORE INSERT OR UPDATE OF parent_id, household_id ON public.category FOR EACH ROW EXECUTE FUNCTION category_parent_check();
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.category FOR EACH ROW EXECUTE FUNCTION sync_log('category', 'household_id', 'id');
@@ -2633,6 +2779,16 @@ GRANT INSERT, SELECT ON auth_device TO dg_app;
 GRANT INSERT, SELECT ON auth_session TO dg_app;
 
 GRANT INSERT, SELECT ON balance_observation TO dg_app;
+
+GRANT INSERT, SELECT ON budget TO dg_app;
+
+GRANT INSERT, SELECT ON budget_line TO dg_app;
+
+GRANT INSERT, SELECT ON budget_line_category TO dg_app;
+
+GRANT DELETE, INSERT, SELECT ON budget_pick TO dg_app;
+
+GRANT INSERT, SELECT ON budget_version TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON category TO dg_app;
 
@@ -2783,6 +2939,10 @@ GRANT UPDATE (last_seen_at, name, revoke_reason, revoked_at, sign_count) ON auth
 GRANT UPDATE (household_id, last_seen_at, passkey_at, revoke_reason, revoked_at, rotated_at, step_up_at) ON auth_session TO dg_app;
 
 GRANT UPDATE (voided_at) ON balance_observation TO dg_app;
+
+GRANT UPDATE (archived_at, name, on_home) ON budget TO dg_app;
+
+GRANT UPDATE (author, count_on, created_at, included) ON budget_pick TO dg_app;
 
 GRANT UPDATE (delivered_at) ON outbox_delivery TO dg_app;
 

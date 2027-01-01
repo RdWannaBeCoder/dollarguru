@@ -1,0 +1,67 @@
+{# Shared pieces of the budget pages (docs/specs/M1.9.md §7). #}
+{% from "macros/ledger.html" import money %}
+
+{% macro figures(f, names, name, href=None) %}
+<tr>
+  <td>{% if href %}<a href="{{ href }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</td>
+  <td>{{ money(f.spent) }}{% if not f.pending.is_zero() %}<br><small class="muted">+ {{ money(f.pending) }} pending</small>{% endif %}</td>
+  <td>{{ money(f.available) }}{% if not f.carried_in.is_zero() %}<br><small class="muted">{{ money(f.planned) }} planned, {{ money(f.carried_in) }} carried in</small>{% endif %}</td>
+  <td>{{ money(f.remaining) }}</td>
+  <td>{% if f.used_pct is not none %}{{ f.used_pct }}%{% endif %}</td>
+  <td>{% if f.projected %}{{ money(f.projected) }}{% endif %}</td>
+  <td><span class="pill {{ names[f.status.value][1] }}">{{ names[f.status.value][0] }}</span></td>
+</tr>
+{% endmacro %}
+
+{% macro heading() %}<thead><tr><th></th><th>Spent</th><th>Available</th><th>Left</th><th>Used</th><th>Projected</th><th>Status</th></tr></thead>{% endmacro %}
+
+{% macro rollover(name, chosen) %}
+<select name="{{ name }}" aria-label="What rolls over">
+  {% for value, text in [("none", "Nothing rolls over"), ("unused", "Unused rolls over"), ("overspent", "Overspending rolls over"), ("both", "Both roll over")] %}
+  <option value="{{ value }}" {% if value == chosen %}selected{% endif %}>{{ text }}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+
+{# The plan's fields. `plan` is the plan to start from, or None for a new budget. #}
+{% macro plan_fields(plan, names, choices, accounts, blank_lines) %}
+{% set flt = plan.filter if plan else None %}
+{% set lines = plan.lines if plan else [] %}
+{% set slots = lines|length + blank_lines %}
+<input type="hidden" name="slots" value="{{ slots }}">
+<div class="field"><label>Total <input name="total" inputmode="decimal" required value="{{ plan.total.to_json()['amount'] if plan else '' }}" placeholder="0.00"></label></div>
+<h4>Lines</h4>
+<p class="muted small">Optional. What no line covers is Everything else. A category and the ones under it count together unless one has its own line. Empty an amount to remove its line.</p>
+<table class="lines">
+  <thead><tr><th>Categories</th><th>Amount</th><th>Name</th><th>Rollover</th><th>At most</th></tr></thead>
+  <tbody>
+  {% for n in range(slots) %}
+  {% set x = lines[n] if n < lines|length else None %}
+  <tr>
+    <td>{% if x %}<input type="hidden" name="line_{{ n }}" value="{{ x.line_id }}">{% endif %}
+      <select name="categories_{{ n }}" multiple size="4" aria-label="Categories of line {{ n + 1 }}">
+      {% for group, rows in choices %}<optgroup label="{{ group|capitalize }}">{% for c in rows %}<option value="{{ c.category_id }}" {% if x and c.category_id in x.category_ids %}selected{% endif %}>{{ "– " if c.parent_id }}{{ c.name }}</option>{% endfor %}</optgroup>{% endfor %}
+      </select></td>
+    <td><input name="planned_{{ n }}" inputmode="decimal" aria-label="Amount of line {{ n + 1 }}" value="{{ x.planned.to_json()['amount'] if x else '' }}"></td>
+    <td><input name="name_{{ n }}" maxlength="80" aria-label="Name of line {{ n + 1 }}" value="{{ names.get(x.line_id) or '' if x else '' }}"></td>
+    <td>{{ rollover("rollover_" ~ n, x.carry.rollover.value if x else "none") }}</td>
+    <td><input name="cap_{{ n }}" inputmode="decimal" aria-label="Most that rolls over on line {{ n + 1 }}" value="{{ x.carry.cap.to_json()['amount'] if x and x.carry.cap else '' }}"></td>
+  </tr>
+  {% endfor %}
+  <tr><td>Everything else</td><td></td><td></td>
+    <td>{{ rollover("rest_rollover", plan.rest.rollover.value if plan else "none") }}</td>
+    <td><input name="rest_cap" inputmode="decimal" aria-label="Most that rolls over in Everything else" value="{{ plan.rest.cap.to_json()['amount'] if plan and plan.rest.cap else '' }}"></td></tr>
+  </tbody>
+</table>
+<h4>Only some transactions</h4>
+<p class="muted small">Leave empty to count all spending.</p>
+<div class="grid">
+  <div class="field"><label for="b-accounts">Accounts</label><select id="b-accounts" name="accounts" multiple size="4">{% for id, name in accounts %}<option value="{{ id }}" {% if flt and id in flt.account_ids %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="b-tags">Tags</label><input id="b-tags" name="tags" value="{{ flt.tags|sort|join(', ') if flt else '' }}"><small>Separated by commas. An event takes its tagged transactions whatever their date.</small>
+    <label for="b-without">Without tags</label><input id="b-without" name="without_tags" value="{{ flt.without_tags|sort|join(', ') if flt else '' }}"></div>
+  <div class="field"><label for="b-merchants">Merchant keys</label><input id="b-merchants" name="merchants" value="{{ flt.merchant_keys|sort|join(', ') if flt else '' }}">
+    <label><input type="checkbox" name="business" {% if flt and flt.business %}checked{% endif %}> Count business and rental too</label>
+    <label><input type="checkbox" name="by_hand" {% if flt and flt.by_hand %}checked{% endif %}> Only what I add by hand</label></div>
+  <div class="field"><label for="b-marks">Warn at (percent)</label><input id="b-marks" name="thresholds" value="{{ plan.thresholds|join(', ') if plan else '80, 100' }}"></div>
+</div>
+{% endmacro %}

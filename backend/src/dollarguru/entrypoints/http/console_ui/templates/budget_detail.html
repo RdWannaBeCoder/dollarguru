@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import money, guard, button %}
+{% from "macros/budgets.html" import figures, heading, plan_fields %}
+{% block title %}{{ b.name }}{% endblock %}
+{% block main %}
+{% set here = "/console/budgets/" ~ b.budget_id %}
+{% macro line_name(x) %}{{ b.names_of(v.plan).get(x.line_id) or category_list(x.category_ids) }}{% endmacro %}
+<p><a href="/console/budgets">All budgets</a></p>
+<h1>{{ b.name }}</h1>
+<p class="muted">{{ period_names[b.schedule.type.value] }} · {{ v.period.start }} to {{ v.period.end }} · day {{ v.days_elapsed }} of {{ v.period.days }}{% if b.archived %} · archived{% endif %}</p>
+<section class="card">
+  <table>
+    {{ heading() }}
+    <tbody>
+    {{ figures(v.total, status_names, "Total", here ~ "?on=" ~ v.period.start) }}
+    {% for x in v.plan.lines %}{{ figures(v.lines[loop.index0][1], status_names, line_name(x), here ~ "?on=" ~ v.period.start ~ "&line=" ~ x.line_id) }}{% endfor %}
+    {% if v.plan.lines %}{{ figures(v.rest, status_names, "Everything else", here ~ "?on=" ~ v.period.start ~ "&line=rest") }}{% endif %}
+    </tbody>
+  </table>
+  {% if v.history_periods %}<p class="muted small">{% if v.early_estimate %}Early estimate: {% endif %}projected from what you spent in the rest of {{ v.history_periods }} earlier period{{ "s" if v.history_periods != 1 }}.</p>{% endif %}
+  {% if v.unsorted_count %}<p><span class="pill warn">not sorted</span> {{ v.unsorted_count }} transaction{{ "s" if v.unsorted_count != 1 }} ({{ money(v.unsorted) }}) without a category, so lines may read low. <a href="/console/review">Review</a></p>{% endif %}
+  {% if unconverted %}<p class="error">{{ unconverted }} transaction{{ "s" if unconverted != 1 }} in another currency had no exchange rate and count nowhere.</p>{% endif %}
+</section>
+<section class="card">
+  <h3>Transactions{% if line %} on this line{% endif %}</h3>
+  <table>
+    <thead><tr><th>Date</th><th>Description</th><th>Account</th><th>Counts</th><th></th></tr></thead>
+    <tbody>
+    {% for c, t in counted %}
+      <tr><td>{{ t.posted_on or "pending" }}</td><td><a href="/console/transactions/{{ t.txn_id }}">{{ t.merchant_name or t.description }}</a></td><td>{{ t.account_name }}</td><td>{{ money(c.spent) }}</td><td>{% if c.by_hand %}<span class="pill">chosen by hand</span>{% endif %}</td></tr>
+    {% else %}
+      <tr><td colspan="5">Nothing here yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if counted_total > counted|length %}<p class="muted">The newest {{ counted|length }} of {{ counted_total }}.</p>{% endif %}
+</section>
+<section class="card">
+  <h3>Past periods</h3>
+  <table>
+    {{ heading() }}
+    <tbody>{% for p in past %}{{ figures(p.total, status_names, p.period.start ~ " to " ~ p.period.end, here ~ "?on=" ~ p.period.start) }}{% endfor %}</tbody>
+  </table>
+</section>
+{% if can_edit %}
+{% if not b.archived %}
+<form method="post" action="{{ here }}/plan" class="card form">
+  <h3>Change the plan</h3>
+  {{ guard(csrf, fresh_key()) }}<input type="hidden" name="version" value="{{ b.version }}">
+  <div class="field"><label for="b-applies">Applies</label><select id="b-applies" name="applies"><option value="from_this_period">From this period on</option><option value="this_period_only">This period only</option><option value="from_next_period">From the next period</option></select><small>Periods before it keep the plan they had.</small></div>
+  {{ plan_fields(v.plan, b.names_of(v.plan), choices, accounts, blank_lines) }}
+  <button type="submit">Save plan</button>
+</form>
+{% endif %}
+<form method="post" action="{{ here }}/settings" class="card form">
+  <h3>Name and place</h3>
+  {{ guard(csrf, fresh_key()) }}
+  <div class="field"><label for="s-name">Name</label><input id="s-name" name="name" maxlength="80" value="{{ b.name }}" required></div>
+  <div class="field"><label><input type="checkbox" name="on_home" {% if b.on_home %}checked{% endif %}> Show on Home</label></div>
+  <div class="field"><label><input type="checkbox" name="archived" {% if b.archived %}checked{% endif %}> Archived</label></div>
+  <button type="submit">Save</button>
+</form>
+{% endif %}
+{% endblock %}

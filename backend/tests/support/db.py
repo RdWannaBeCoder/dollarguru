@@ -235,6 +235,35 @@ def populate_extras(admin: str, household: uuid.UUID) -> None:
             "'depository', 'test-model', 'test', %s)",
             (uuid.uuid4(), household, usage),
         )
+        # M1.9 tables.
+        budget, line = uuid.uuid4(), uuid.uuid4()
+        conn.execute(
+            "INSERT INTO budget (id, household_id, name, period_type, start_on, archived_at, "
+            "created_by) VALUES (%s, %s, 'Test', 'monthly', '2020-01-01', now(), 'system:test')",
+            (budget, household),
+        )
+        conn.execute(
+            "INSERT INTO budget_version (budget_id, version, household_id, applies_from, "
+            "total_minor, currency, author) "
+            "VALUES (%s, 1, %s, '2020-01-01', 100, 'CAD', 'system:test')",
+            (budget, household),
+        )
+        conn.execute(
+            "INSERT INTO budget_line (budget_id, version, line_id, household_id, position, "
+            "planned_minor) VALUES (%s, 1, %s, %s, 0, 100)",
+            (budget, line, household),
+        )
+        conn.execute(
+            "INSERT INTO budget_line_category (budget_id, version, category_id, line_id, "
+            "household_id) SELECT %s, 1, id, %s, %s FROM category "
+            "WHERE key = 'groceries' AND household_id IS NULL",
+            (budget, line, household),
+        )
+        conn.execute(
+            "INSERT INTO budget_pick (budget_id, txn_id, household_id, included, author) "
+            "VALUES (%s, %s, %s, true, 'system:test')",
+            (budget, txns[0], household),
+        )
         event = conn.execute(
             "INSERT INTO outbox_event (household_id, aggregate, type, payload, processed_at) "
             "VALUES (%s, 'test', 'test.seeded', '{}', now()) RETURNING id",

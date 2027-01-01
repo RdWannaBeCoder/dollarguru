@@ -37,6 +37,7 @@ from dollarguru.contexts.ledger.application.classification import CategoryRow
 from dollarguru.contexts.ledger.application.desk import Categories, Desk
 from dollarguru.contexts.ledger.application.versions import Split
 from dollarguru.contexts.ledger.infrastructure.search_store import SqlSearchStore
+from dollarguru.contexts.planning.application import budgets
 from dollarguru.core.errors import MoneyError
 from dollarguru.core.money import Money
 from dollarguru.db.idempotency import (
@@ -46,6 +47,7 @@ from dollarguru.db.idempotency import (
     run_once,
 )
 from dollarguru.db.session import household_scope
+from dollarguru.entrypoints import planning
 from dollarguru.entrypoints.connectivity import SqlWorkspace
 from dollarguru.entrypoints.http.console_ui.security import ConsoleUser, User, render
 from dollarguru.entrypoints.ledger import desk as make_desk
@@ -249,8 +251,11 @@ async def transaction_page(request: Request, user: User, txn_id: UUID) -> HTMLRe
             return _refused(user, str(exc), "/console/transactions", exc.status)
         versions = await search.history(store, txn_id)
         categories = await Categories.load(store)
+        counts_in = await budgets.counting(planning.reader(session, user.deps.clock.now()), txn_id)
     return render(
         "transaction_detail.html",
+        counts_in=counts_in,
+        can_budget=allows(Role(user.principal.role or "viewer"), Permission.BUDGETS_EDIT),
         d=found,
         t=found.txn,
         versions=versions,

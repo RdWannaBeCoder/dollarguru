@@ -209,7 +209,7 @@ erDiagram
 |---|---|---|---|
 | `Budget` | id, household_id, name, scope (`household`,`person`,`event`,`custom`), person_id?, cadence (`monthly`,`quarterly`,`annual`,`one_time`,`pay_cycle`), method (`category_limit`,`zero_based`,`envelope`), start_on, end_on?, rollover_policy, filter_jsonb | Budgets are **views** over transactions, so one transaction can count in several budgets without duplicating cash (FR-044, FR-045). | 1 |
 | `BudgetLine` | budget_id, category_ids[] or tag/filter, planned Money, rollover | | 1 |
-| `BudgetPeriod` | budget_id, period_start, period_end, planned, actual (derived), projected (derived), carried_in | Materialized for speed. Recomputed when the outbox emits `TransactionAnnotated` events. | 1 |
+| `BudgetPeriod` | budget_id, period_start, period_end, planned, actual, projected, carried_in (all derived) | **Not stored** (M1.9): calculated when read by `engines/budgets.py`, so a late or recategorized transaction is right at once. Stored instead: `BudgetVersion` (each change to the plan) and `BudgetPick` (a transaction added, removed or moved by hand). | 1 |
 | `RecurringSeries` | id, household_id, merchant_id?, account_id, cadence (`weekly`,`biweekly`,`semimonthly`,`monthly`,`quarterly`,`annual`,`irregular`), expected_amount (+tolerance), next_expected_on, kind (`bill`,`subscription`,`income`,`transfer`,`loan_payment`), status (`active`,`paused`,`ended`,`suspected`), detected_by (`algo`,`user`), price_history[] | Modules 4 and 18. A `suspected` series needs a user confirmation or three clean matches before it becomes active. | 1 |
 | `Goal` | id, household_id, kind (`emergency`,`vacation`,`education`,`home`,`renovation`,`retirement`,`debt_free`,`custom`), target Money, target_on, priority, owner_person_ids[], status | Module 9. | 2 |
 | `GoalLink` | goal_id, account_id or asset_id, share_bps | FR-172. | 2 |
@@ -394,7 +394,7 @@ erDiagram
 | INV-06 | A tax estimate is reproducible from `(inputs_hash, rule_set_version, engine_version)`. | Golden tests. |
 | INV-07 | Rows are invisible across households (RLS), including to the agent and MCP paths. | RLS tests with two seeded households. |
 | INV-08 | Contribution room can go negative (over-contribution) but is never silently clamped. Negative room raises `urgent`. | Room engine. |
-| INV-09 | Budget actuals for a period equal the sum of matching non-excluded, non-transfer splits. | Recompute vs incremental test. |
+| INV-09 | Budget actuals for a period equal the sum of matching non-excluded, non-transfer splits. | Nothing is stored, so the engine's sum is checked against a separate SQL sum. Lines plus Everything else equal the total. Exceptions, by design: savings and debt payments count when a line covers them, and a person can add or remove a transaction. |
 | INV-10 | No code path can move money or place trades. There is no such capability or credential scope (PRD §10). | Architecture test (import linter) + adapter scopes are read-only. |
 
 ---
