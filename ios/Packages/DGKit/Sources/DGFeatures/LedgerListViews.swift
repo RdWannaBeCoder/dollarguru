@@ -19,9 +19,56 @@ struct MoneySectionPicker: View {
             Text("Transactions").tag(MoneySection.transactions)
         }
         .pickerStyle(.segmented)
-        .padding(.horizontal, DGSpace.l)
-        .padding(.vertical, DGSpace.s)
-        .background(DGColor.bg)
+    }
+}
+
+extension View {
+    /// The two segments in the navigation bar, in place of the title.
+    func moneySections(_ section: Binding<MoneySection>) -> some View {
+        toolbar { ToolbarItem(placement: .principal) { MoneySectionPicker(section: section) } }
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Text with an amount at the end of the line. At accessibility text sizes the amount goes below,
+/// so a number is never broken in the middle.
+struct TrailingRow<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: DGSpace.xs) {
+                leading
+                trailing
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                leading
+                Spacer()
+                trailing
+            }
+        }
+    }
+}
+
+/// Who did something and when, on one line while it fits.
+struct ByLine: View {
+    let by: String?
+    let at: Date
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DGSpace.xs) { parts }
+            VStack(alignment: .leading, spacing: 0) { parts }
+        }
+        .font(.caption).foregroundStyle(DGColor.muted)
+    }
+
+    @ViewBuilder private var parts: some View {
+        Text(by ?? String(localized: "DollarGuru"))
+        Text(at, format: .dateTime.month(.abbreviated).day().hour().minute())
     }
 }
 
@@ -161,7 +208,7 @@ struct LedgerRow: View {
     var account: String?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        TrailingRow {
             VStack(alignment: .leading, spacing: DGSpace.xs) {
                 Text(transaction.title).foregroundStyle(DGColor.ink).lineLimit(2)
                 Text(subtitle).font(.caption).foregroundStyle(DGColor.muted)
@@ -174,7 +221,7 @@ struct LedgerRow: View {
                         .font(.caption.weight(.medium)).foregroundStyle(DGColor.muted)
                 }
             }
-            Spacer()
+        } trailing: {
             AmountText(amount: transaction.amount, isTransfer: transaction.transferId != nil)
         }
         .accessibilityElement(children: .combine)

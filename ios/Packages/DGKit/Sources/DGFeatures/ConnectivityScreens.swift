@@ -26,7 +26,7 @@ struct MoneyScreen: View {
                     LedgerScreen(model: model)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { MoneySectionPicker(section: $section) }
+            .moneySections($section)
             .toolbar {
                 Menu {
                     Button("Connect a bank", systemImage: "building.columns") { model.showConnect() }
