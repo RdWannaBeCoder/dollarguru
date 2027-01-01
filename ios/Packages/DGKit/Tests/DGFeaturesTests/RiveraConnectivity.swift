@@ -99,6 +99,16 @@ enum RiveraConnectivity {
         routes: [AccountRoute(connectionId: maplecard, adapter: "plaid", historyFrom: day("2025-12-12"))],
         findings: [])
 
+    /// A TFSA the bank describes in a way the server doesn't know (spec M1.4 §3.1).
+    static let guessedDetail: AccountDetail = {
+        var tfsa = accounts[6]
+        tfsa.registeredPlan = "TFSA"
+        return AccountDetail(
+            account: tfsa,
+            routes: [AccountRoute(connectionId: summit, adapter: "plaid", historyFrom: day("2025-12-12"))],
+            findings: [Finding(id: id(502), check: "unmapped_subtype", fixable: true)])
+    }()
+
     static let visaTransactions: [BankTransaction] = [
         BankTransaction(id: id(401), postedOn: nil, authorizedAt: at("2026-12-12T13:02:00Z"), pending: true,
                     amount: cad("-6.45"), description: "BLUE DOOR COFFEE"),

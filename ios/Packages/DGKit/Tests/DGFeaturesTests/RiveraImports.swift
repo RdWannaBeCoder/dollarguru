@@ -79,6 +79,46 @@ enum RiveraImports {
             createdAt: Riv.at("2026-12-20T15:02:00Z")),
         accounts: [], rows: [], rowsTotal: 0, dateFormatChoices: ["DD/MM/YYYY", "MM/DD/YYYY"])
 
+    // MARK: investment statement (spec M1.4): Alex's TFSA at Summit Invest and a GIC
+
+    /// Only the purchase could be a contribution: this statement shows no separate deposit row.
+    static let investmentStatement = ImportPreview(
+        batch: ImportBatch(
+            id: batchId, status: .ready, format: "pdf", periodFrom: Riv.day("2026-12-01"),
+            periodTo: Riv.day("2026-12-31"), counts: ["rows": 2, "accounts": 1, "positions": 2, "gics": 1],
+            checksOk: true, createdAt: Riv.at("2026-12-20T15:02:00Z")),
+        accounts: [
+            ImportAccountPreview(
+                key: "0", name: "Alex TFSA", kind: "investment", currency: "CAD", mask: "4410", target: .new,
+                opening: Riv.cad("63350.00"), closing: Riv.cad("64100.00"), closingOn: Riv.day("2026-12-31"),
+                checksOk: true, failedChecks: [])
+        ],
+        rows: [
+            ImportRow(index: 0, account: "0", postedOn: Riv.day("2026-12-04"), amount: Riv.cad("-500.00"),
+                      description: "PURCHASE MAPLE BALANCED FUND", balanceAfter: nil),
+            ImportRow(index: 1, account: "0", postedOn: Riv.day("2026-12-15"), amount: Riv.cad("38.20"),
+                      description: "DISTRIBUTION MAPLE BALANCED FUND", balanceAfter: nil),
+        ],
+        rowsTotal: 2)
+
+    static let investments = ImportInvestments(
+        plans: ["0": "TFSA"],
+        rows: [
+            ImportActivity(index: 0, kind: "buy", entersLedger: false),
+            ImportActivity(index: 1, kind: "dividend", entersLedger: false),
+        ],
+        positions: [
+            ImportPosition(
+                account: "0", name: "Maple Balanced Fund", symbol: "MBF100", units: "1200.5", price: "40.00",
+                value: Riv.cad("48020.00"), asOf: Riv.day("2026-12-31")),
+            ImportPosition(account: "0", name: "Maple Cash Fund", value: Riv.cad("6080.00"), flagged: true),
+        ],
+        gics: [
+            ImportGic(
+                account: "0", name: "1-year GIC", principal: Riv.cad("10000.00"), ratePercent: "4.25",
+                issuedOn: Riv.day("2026-06-15"), maturesOn: Riv.day("2027-06-15"), redeemable: false)
+        ])
+
     static let history: [ImportBatch] = [
         batch(.committed),
         ImportBatch(
@@ -103,6 +143,13 @@ actor FakeImportAPI: ImportAPI {
     private(set) var commitNames: [[String: String]] = []
     private(set) var balances: [(UUID, Money, Date)] = []
     private(set) var claudeRequests = 0
+    private(set) var investmentReads = 0
+    private(set) var outsideRows: [[Int]] = []
+    private(set) var kept: [Bool] = []
+    private var investmentAnswer: ImportInvestments? = RiveraImports.investments
+
+    /// nil: a server that doesn't have the endpoint yet.
+    func answerInvestments(_ investments: ImportInvestments?) { investmentAnswer = investments }
     private var polls = 0
 
     func script(_ preview: ImportPreview, pollsUntilRead: Int = 1, failWith: ImportError? = nil) {
@@ -145,9 +192,25 @@ actor FakeImportAPI: ImportAPI {
         return RiveraImports.ready.batch
     }
 
+    func investments(_ id: UUID) async throws -> ImportInvestments? {
+        investmentReads += 1
+        return investmentAnswer
+    }
+
+    func setOutsideRows(_ id: UUID, rows: [Int], idempotencyKey: String) async throws -> ImportBatch {
+        if let failWith { throw failWith }
+        outsideRows.append(rows)
+        if var answer = investmentAnswer {
+            for n in answer.rows.indices { answer.rows[n].fromOutside = rows.contains(answer.rows[n].index) }
+            investmentAnswer = answer
+        }
+        return previewAfterRead.batch
+    }
+
     func commit(
-        _ id: UUID, force: Bool, names: [String: String], idempotencyKey: String
+        _ id: UUID, force: Bool, names: [String: String], keepHoldings: Bool, idempotencyKey: String
     ) async throws -> ImportBatch {
+        kept.append(keepHoldings)
         commits.append(force)
         commitNames.append(names)
         if let failWith { throw failWith }

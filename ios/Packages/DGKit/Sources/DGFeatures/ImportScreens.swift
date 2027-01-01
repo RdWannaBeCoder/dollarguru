@@ -24,6 +24,9 @@ struct ImportSheet: View {
                     ImportPreviewView(
                         preview: preview, accounts: model.connectivity.accounts, isBusy: imports.isBusy,
                         message: imports.message, names: imports.newNames,
+                        investments: imports.investments, keepHoldings: imports.keepHoldings,
+                        onKeepHoldings: { imports.keepHoldings = $0 },
+                        onOutside: { row, on in Task { await imports.setPaidFromOutside(row, on) } },
                         onName: { name, key in imports.newNames[key] = name },
                         onDateFormat: { format in Task { await imports.chooseDateFormat(format) } },
                         onTarget: { target, key in Task { await imports.setTarget(target, for: key) } },

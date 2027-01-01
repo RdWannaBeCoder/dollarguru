@@ -168,6 +168,29 @@ public final class ConnectivityModel {
         return nil
     }
 
+    /// What the account is and which plan it belongs to. Linked contributions are then filed again
+    /// by the server. Returns what went wrong in plain words, or nil when it was saved.
+    public func setType(_ account: UUID, kind: String, plan: String?) async -> String? {
+        let plan = AccountWords.canHavePlan(kind) ? plan : nil
+        do {
+            try await api.setType(account: account, kind: kind, plan: plan, idempotencyKey: UUID().uuidString)
+        } catch {
+            return message(for: error)
+        }
+        await reloadAccounts()
+        return nil
+    }
+
+    /// The guessed type is right: the question goes away for good.
+    public func confirmType(_ account: UUID) async -> String? {
+        do {
+            try await api.confirmType(account: account, idempotencyKey: UUID().uuidString)
+            return nil
+        } catch {
+            return message(for: error)
+        }
+    }
+
     // MARK: helpers
 
     private func call<T: Sendable>(_ body: (any ConnectivityAPI) async throws -> T) async -> T? {

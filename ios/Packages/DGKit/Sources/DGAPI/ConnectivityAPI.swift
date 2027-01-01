@@ -159,6 +159,31 @@ public struct LiveConnectivityAPI: ConnectivityAPI {
         }
     }
 
+    public func setType(account: UUID, kind: String, plan: String?, idempotencyKey: String) async throws {
+        let output = try await client.updateAccount(
+            path: .init(accountId: Wire.pathId(account)), headers: .init(idempotencyKey: idempotencyKey),
+            body: .json(.init(kind: kind, registeredPlan: plan, clearRegisteredPlan: plan == nil)))
+        switch output {
+        case .ok: return
+        case .unauthorized: throw ConnectivityError.signedOut
+        case .forbidden: throw ConnectivityError.forbidden
+        case .notFound: throw ConnectivityError.notFound
+        default: throw ConnectivityError.server(status: 0)
+        }
+    }
+
+    public func confirmType(account: UUID, idempotencyKey: String) async throws {
+        let output = try await client.confirmAccountType(
+            path: .init(accountId: Wire.pathId(account)), headers: .init(idempotencyKey: idempotencyKey))
+        switch output {
+        case .ok: return
+        case .unauthorized: throw ConnectivityError.signedOut
+        case .forbidden: throw ConnectivityError.forbidden
+        case .notFound: throw ConnectivityError.notFound
+        default: throw ConnectivityError.server(status: 0)
+        }
+    }
+
     static func reviewError(_ output: Operations.ConfirmDuplicate.Output) -> ConnectivityError {
         switch output {
         case .unauthorized: .signedOut
@@ -188,7 +213,8 @@ public struct LiveConnectivityAPI: ConnectivityAPI {
         return AccountSummary(
             id: id, name: a.name, nickname: a.nickname, kind: a.kind, isLiability: a.side.rawValue == "liability",
             currency: a.currency, balance: money(a.balance), balanceAsOf: a.balanceAsOf, stale: a.stale,
-            status: status, hidden: a.hidden, connectionIds: Wire.uuids(a.connectionIds))
+            status: status, hidden: a.hidden, connectionIds: Wire.uuids(a.connectionIds),
+            registeredPlan: a.registeredPlan)
     }
 
     static func map(_ t: Components.Schemas.TxnOut) -> BankTransaction? {

@@ -237,9 +237,14 @@ public protocol ImportAPI: Sendable {
     func answer(
         _ id: UUID, dateFormat: String?, targets: [String: ImportTarget]?, idempotencyKey: String
     ) async throws -> ImportBatch
+    /// Activity, holdings and GIC terms; nil from a server that doesn't have them yet.
+    func investments(_ id: UUID) async throws -> ImportInvestments?
+    /// Every purchase that was paid from outside the account; replaces the earlier choice.
+    func setOutsideRows(_ id: UUID, rows: [Int], idempotencyKey: String) async throws -> ImportBatch
     /// `names`: what the person calls the new accounts, by file account key.
+    /// `keepHoldings`: also store the holdings and GIC terms the person was shown.
     func commit(
-        _ id: UUID, force: Bool, names: [String: String], idempotencyKey: String
+        _ id: UUID, force: Bool, names: [String: String], keepHoldings: Bool, idempotencyKey: String
     ) async throws -> ImportBatch
     func undo(_ id: UUID, idempotencyKey: String) async throws -> ImportBatch
     func discard(_ id: UUID, idempotencyKey: String) async throws -> ImportBatch
@@ -267,6 +272,7 @@ public enum ImportMessages {
         "too_large": String(localized: "Statements can be at most 20 MB."),
         "empty_file": String(localized: "The file is empty."),
         "unsafe_file": String(localized: "This file was refused: it contains a declaration statements never need."),
+        "not_a_purchase": String(localized: "Only a purchase can be paid from outside the account."),
         "duplicate_file": String(localized: "You already imported this exact file."),
         "unreadable": unreadable, "bad_pdf": unreadable, "no_rows": unreadable, "no_period": unreadable,
         "bad_date_format": String(localized: "That date format doesn't fit every row."),
@@ -288,6 +294,9 @@ public enum ImportMessages {
         case "running_balance": String(localized: "A running balance doesn't follow from the row before it")
         case "period": String(localized: "Some rows fall outside the statement period")
         case "totals": String(localized: "The rows don't add up to the statement's totals")
+        case "positions_total": String(localized: "The holdings and cash don't add up to the closing value")
+        case "unit_price": String(localized: "A holding's units times its price isn't its value")
+        case "gic_dates": String(localized: "A GIC matures before it was issued")
         case "text_layer": String(localized: "Some amounts don't appear in the PDF's text")
         default: name
         }
