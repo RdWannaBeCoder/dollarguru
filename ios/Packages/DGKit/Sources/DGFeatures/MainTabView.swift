@@ -12,8 +12,11 @@ struct MainTabView: View {
                 NavigationStack {
                     HomeView(
                         snapshot: model.home, isOffline: model.isOffline, health: model.connectivity.health,
-                        hasAccounts: !model.connectivity.accounts.isEmpty)
+                        hasAccounts: !model.connectivity.accounts.isEmpty, budget: model.budgets.home,
+                        budgetDestination: { AnyView(BudgetDetailScreen(model: model, id: $0.id)) })
                         .refreshable { await model.refresh() }
+                        // A category changed in Money shows here when Home comes back.
+                        .task { await model.budgets.reload() }
                         .toolbar {
                             NavigationLink {
                                 SettingsView(model: model)

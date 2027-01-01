@@ -6,7 +6,7 @@ import SwiftUI
 // render them directly. The screens bound to the live model are in LedgerScreens.swift.
 
 enum MoneySection: String, CaseIterable, Identifiable {
-    case accounts, transactions
+    case accounts, transactions, budgets
     var id: String { rawValue }
 }
 
@@ -17,13 +17,14 @@ struct MoneySectionPicker: View {
         Picker("Show", selection: $section) {
             Text("Accounts").tag(MoneySection.accounts)
             Text("Transactions").tag(MoneySection.transactions)
+            Text("Budgets").tag(MoneySection.budgets)
         }
         .pickerStyle(.segmented)
     }
 }
 
 extension View {
-    /// The two segments in the navigation bar, in place of the title.
+    /// The three segments in the navigation bar, in place of the title.
     func moneySections(_ section: Binding<MoneySection>) -> some View {
         toolbar { ToolbarItem(placement: .principal) { MoneySectionPicker(section: section) } }
             .navigationBarTitleDisplayMode(.inline)
@@ -174,28 +175,40 @@ struct LedgerListView: View {
     }
 }
 
-/// The four filters. They scroll sideways, so large text never cuts a name off.
+/// The four filters.
 struct FilterChips: View {
     let selected: LedgerQuery.View
     var onSelect: (LedgerQuery.View) -> Void = { _ in }
 
     var body: some View {
+        ChipRow(items: LedgerQuery.View.allCases, selected: selected, title: LedgerWords.view, onSelect: onSelect)
+    }
+}
+
+/// One choice out of a few. The chips scroll sideways, so large text never cuts a name off.
+struct ChipRow<Item: Hashable>: View {
+    let items: [Item]
+    let selected: Item
+    let title: (Item) -> String
+    var onSelect: (Item) -> Void = { _ in }
+
+    var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DGSpace.s) {
-                ForEach(LedgerQuery.View.allCases, id: \.self) { view in
+                ForEach(items, id: \.self) { item in
                     Button {
-                        onSelect(view)
+                        onSelect(item)
                     } label: {
-                        Text(LedgerWords.view(view))
+                        Text(title(item))
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, DGSpace.m)
                             .padding(.vertical, DGSpace.s)
-                            .foregroundStyle(view == selected ? DGColor.onAccent : DGColor.ink2)
-                            .background(view == selected ? DGColor.accent : DGColor.paper, in: Capsule())
-                            .overlay(Capsule().strokeBorder(DGColor.line, lineWidth: view == selected ? 0 : 1))
+                            .foregroundStyle(item == selected ? DGColor.onAccent : DGColor.ink2)
+                            .background(item == selected ? DGColor.accent : DGColor.paper, in: Capsule())
+                            .overlay(Capsule().strokeBorder(DGColor.line, lineWidth: item == selected ? 0 : 1))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(view == selected ? .isSelected : [])
+                    .accessibilityAddTraits(item == selected ? .isSelected : [])
                 }
             }
             .padding(.vertical, DGSpace.xs)

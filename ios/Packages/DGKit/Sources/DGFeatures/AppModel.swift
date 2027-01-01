@@ -37,6 +37,8 @@ public final class AppModel {
     public var showsConnect = false
     /// Transactions, review, rules and activity (M1.8).
     public let ledger: LedgerModel
+    /// Budgets (M1.9).
+    public let budgets: BudgetsModel
 
     private let session: SessionManager
     private let store: CacheStore
@@ -54,7 +56,7 @@ public final class AppModel {
     public init(
         session: SessionManager, store: CacheStore, sync: any SyncAPI, households: any HouseholdAPI,
         connectivity: any ConnectivityAPI, imports: any ImportAPI, linking: any LinkingAPI,
-        ledger: any LedgerAPI, launcher: any LinkLauncher, gate: BiometricGate = .init()
+        ledger: any LedgerAPI, budgets: any BudgetsAPI, launcher: any LinkLauncher, gate: BiometricGate = .init()
     ) {
         self.session = session
         self.store = store
@@ -64,7 +66,9 @@ public final class AppModel {
         self.gate = gate
         self.imports = ImportModel(api: imports)
         self.linking = LinkingModel(api: linking, launcher: launcher)
-        self.ledger = LedgerModel(api: ledger, store: store)
+        let transactions = LedgerModel(api: ledger, store: store)
+        self.ledger = transactions
+        self.budgets = BudgetsModel(api: budgets, desk: transactions.desk)
         self.connectivity.onSignedOut = { [weak self] in self?.phase = .signedOut }
         self.imports.onSignedOut = { [weak self] in self?.phase = .signedOut }
         self.linking.onSignedOut = { [weak self] in self?.phase = .signedOut }
@@ -75,6 +79,7 @@ public final class AppModel {
         home = (try? store.homeSnapshot()) ?? home
         connectivity.loadSaved()
         ledger.loadSaved()
+        budgets.loadSaved()
         phase = await session.state == .signedOut ? .signedOut : .locked
     }
 
@@ -155,6 +160,7 @@ public final class AppModel {
         connectivity.clear()
         imports.clear()
         ledger.clear()
+        budgets.clear()
         showsImport = false
         showsConnect = false
         home = .init(household: nil, usdCad: nil, accountCount: 0, lastSynced: nil)
@@ -253,6 +259,7 @@ public final class AppModel {
             if phase == .ready {
                 await connectivity.refreshAll()
                 await ledger.refreshLists()  // saved too, so Transactions and Review open offline
+                await budgets.reload()
             }
         } catch SyncError.signedOut {
             phase = .signedOut
