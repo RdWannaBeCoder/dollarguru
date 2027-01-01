@@ -48,6 +48,7 @@ type Tag = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TAG)]
 type Key = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 PAGE_MAX = 200
+LINE = r"^(rest|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$"
 
 
 class _Out(BaseModel):
@@ -536,14 +537,16 @@ async def list_transactions(
     read: Reader,
     session: Session,
     on: Annotated[date | None, Query(description="A day of the period; default today")] = None,
+    # One string, not a union: the iOS client generator drops a parameter with several types.
     line: Annotated[
-        UUID | Literal["rest"] | None, Query(description='A line\'s id, or "rest"')
+        str | None, Query(pattern=LINE, description='A line\'s id, or "rest" for Everything else')
     ] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=PAGE_MAX)] = 50,
 ) -> BudgetTxnPage:
     """What is behind the numbers, newest first."""
-    found = await _try(budgets.transactions(read, budget_id, on=on, line=line))
+    part = line if line in {None, budgets.EVERYTHING_ELSE} else UUID(line)
+    found = await _try(budgets.transactions(read, budget_id, on=on, line=part))
     page = found[offset : offset + limit]
     rows = {t.txn_id: t for t in await SqlSearchStore(session).found([c.txn_id for c in page])}
     after = offset + limit

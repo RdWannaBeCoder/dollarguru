@@ -9160,23 +9160,15 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                {
-                  "const": "rest",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
+              "type": [
+                "string",
+                "null"
               ],
-              "description": "A line's id, or \"rest\"",
+              "pattern": "^(rest|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$",
+              "description": "A line's id, or \"rest\" for Everything else",
               "title": "Line"
             },
-            "description": "A line's id, or \"rest\""
+            "description": "A line's id, or \"rest\" for Everything else"
           },
           {
             "name": "offset",

@@ -135,6 +135,10 @@ def test_ledger_changes_show_at_once(led: Ledger) -> None:
     groceries = b["period"]["lines"][0]["id"]
     before = led.get(path, line=groceries)
     assert GROCERY_RUN in {x["transaction"]["id"] for x in before["transactions"]}
+    rest = led.get(path, line="rest")
+    assert rest["total"] > 0
+    assert {x["line_id"] for x in rest["transactions"]} == {None}
+    led.get(path, 422, line="everything")
     edit = led.edit(GROCERY_RUN, category_id=led.category("dining"))
     shown = reload(led, b)
     assert [x["figures"]["spent"]["amount"] for x in shown["period"]["lines"]] == [
