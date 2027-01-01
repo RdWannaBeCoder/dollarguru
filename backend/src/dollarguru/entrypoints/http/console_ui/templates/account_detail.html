@@ -5,9 +5,17 @@
 {% set a = view.account %}
 <p><a href="/console/accounts">All accounts</a></p>
 <h1>{{ a.nickname or a.name }}</h1>
-<p class="muted">{{ a.kind|replace("_", " ") }} · {{ a.currency }}{% if a.balance %} · balance {{ a.balance.to_json()["amount"] }} as of {{ a.balance_as_of|dt }}{% endif %}{% for r in routes %} · {{ r[1] }}{% endfor %}</p>
+<p class="muted">{{ a.kind|replace("_", " ") }}{% if a.registered_plan %} · {{ a.registered_plan|replace("_", " ") }}{% endif %} · {{ a.currency }}{% if a.balance %} · balance {{ a.balance.to_json()["amount"] }} as of {{ a.balance_as_of|dt }}{% endif %}{% for r in routes %} · {{ r[1] }}{% endfor %}</p>
+{% if guessed %}
+<section class="card check warn">
+  <h3>We don't recognise this account type</h3>
+  <p>The bank calls it "{{ a.subtype or "nothing" }}". We treat it as {{ a.kind|replace("_", " ") }}. Is that right?</p>
+  {% if can_manage %}<form method="post" action="/console/accounts/{{ a.account_id }}/confirm-type" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Yes, confirm</button></form> <span class="muted">or change the type below.</span>{% endif %}
+</section>
+{% endif %}
 {% if can_manage %}
 <div class="grid">
+  {{ form(type, csrf) }}
   {{ form(balance, csrf) }}
   {{ form(txn, csrf) }}
 </div>

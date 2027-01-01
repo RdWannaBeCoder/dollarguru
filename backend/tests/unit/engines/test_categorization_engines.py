@@ -207,7 +207,7 @@ def test_partners_in_different_accounts_are_only_suggested() -> None:
 def test_scores_and_envelope() -> None:
     result = pair([leg(11, CHQ, -500), leg(12, HISA, 500, 12, Evidence.NONE)])
     assert result.value.linked[0][1] == Decimal("0.930")
-    assert result.engine_version == "transfers/1"
+    assert result.engine_version == "transfers/2"
     with pytest.raises(ValueError, match="twice"):
         pair([leg(11, CHQ, -500), leg(11, HISA, 500)])
 
@@ -448,7 +448,12 @@ def test_a_persons_name_never_becomes_a_merchant() -> None:
         (row("LOBLAWS"), Evidence.AGAINST),
         (row("ACME", 100, "credit_card"), Evidence.ACCOUNT),
         (row("ACME", -100, "credit_card"), Evidence.NONE),
-        (row("WITHDRAWAL", -100, "investment"), Evidence.ACCOUNT),
+        (row("ACME", -100, "investment"), Evidence.ACCOUNT),
+        (row("TFSA WITHDRAWAL", -100, "investment"), Evidence.STRONG),
+        # Buying a fund inside the account is not another contribution (M1.4 §2, item 3).
+        (row("MUTUAL FUND PURCHASE", -100, "investment"), Evidence.AGAINST),
+        (row("TFSA MUTUAL FUND PURCHASE", -100, "investment"), Evidence.AGAINST),
+        (row("MUTUAL FUND PURCHASE", -100), Evidence.STRONG),
         (row("ACME"), Evidence.NONE),
         (
             row("X1", provider_category="TRANSFER_OUT_SAVINGS", provider_confidence="HIGH"),

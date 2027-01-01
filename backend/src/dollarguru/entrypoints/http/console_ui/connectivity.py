@@ -131,6 +131,13 @@ async def refresh(request: Request, user: User, connection_id: UUID) -> Response
     )
 
 
+@router.post("/accounts/{account_id}/confirm-type")
+async def confirm_type(request: Request, user: User, account_id: UUID) -> Response:
+    return await _act(
+        request, user, lambda ws, hh, actor: health.confirm_type(ws, hh, account_id, actor=actor)
+    )
+
+
 @router.post("/connections/{connection_id}/disconnect")
 async def disconnect(request: Request, user: User, connection_id: UUID) -> Response:
     return await _act(
@@ -219,6 +226,12 @@ _LINK_ATTEMPTS = text(
     "FROM link_session WHERE created_at >= now() - interval '7 days' "
     "ORDER BY created_at DESC LIMIT 10"
 )
+# How Plaid's optional calls (holdings, activity, liabilities) answered: codes, no household.
+_PRODUCT_CALLS = text(
+    "SELECT s.started_at, r.key AS product, r.value AS code FROM sync_run s, "
+    "jsonb_each_text(s.product_results) r WHERE s.product_results IS NOT NULL "
+    "AND s.started_at >= now() - interval '7 days' ORDER BY s.started_at DESC, r.key LIMIT 30"
+)
 
 
 @router.get("/ops/sync")
@@ -246,6 +259,7 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
             for r in (await session.execute(_LINK_OUTCOMES)).all()
         ]
         attempts = (await session.execute(_LINK_ATTEMPTS)).all()
+        calls = (await session.execute(_PRODUCT_CALLS)).all()
     await audit_view(request, user, "sync")
     return render(
         "ops_sync.html",
@@ -258,6 +272,7 @@ async def sync_panel(request: Request, user: Operator) -> HTMLResponse:
         plaid=plaid,
         links=links,
         attempts=attempts,
+        calls=calls,
         **{"csrf": user.csrf, "is_operator": True, "active": "ops-sync"},
     )
 

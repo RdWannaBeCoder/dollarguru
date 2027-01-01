@@ -816,6 +816,7 @@ CREATE TABLE account (
   status text NOT NULL DEFAULT 'active'::text,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   ai_excluded boolean NOT NULL DEFAULT false,
+  type_confirmed_at timestamp with time zone,
   CONSTRAINT account_currency_fkey FOREIGN KEY (currency) REFERENCES currency(code),
   CONSTRAINT account_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT account_id_household_id_key UNIQUE (id, household_id),
@@ -1151,7 +1152,7 @@ CREATE TABLE data_quality_finding (
   resolved_at timestamp with time zone,
   CONSTRAINT data_quality_finding_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
   CONSTRAINT data_quality_finding_check CHECK (((status = 'open'::text) = (resolved_at IS NULL))),
-  CONSTRAINT data_quality_finding_check_kind_check CHECK ((check_kind = ANY (ARRAY['inverted_sign'::text, 'currency_mismatch'::text, 'stale_liability'::text, 'missing_balance'::text]))),
+  CONSTRAINT data_quality_finding_check_kind_check CHECK ((check_kind = ANY (ARRAY['inverted_sign'::text, 'currency_mismatch'::text, 'stale_liability'::text, 'missing_balance'::text, 'unmapped_subtype'::text]))),
   CONSTRAINT data_quality_finding_detail_check CHECK ((jsonb_typeof(detail) = 'object'::text)),
   CONSTRAINT data_quality_finding_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT data_quality_finding_pkey PRIMARY KEY (id),
@@ -1920,6 +1921,7 @@ CREATE TABLE sync_run (
   trigger text NOT NULL DEFAULT 'scheduled'::text,
   error_code text,
   adapter_version text,
+  product_results jsonb,
   CONSTRAINT sync_run_connection_id_household_id_fkey FOREIGN KEY (connection_id, household_id) REFERENCES connection(id, household_id) ON DELETE CASCADE,
   CONSTRAINT sync_run_counts_object CHECK (((counts IS NULL) OR (jsonb_typeof(counts) = 'object'::text))),
   CONSTRAINT sync_run_error_code_check CHECK (((error_code IS NULL) OR (error_code = ANY (ARRAY['auth_required'::text, 'mfa_required'::text, 'institution_down'::text, 'rate_limited'::text, 'provider_error'::text, 'bad_data'::text, 'consent_revoked'::text, 'internal'::text])))),
@@ -1927,6 +1929,7 @@ CREATE TABLE sync_run (
   CONSTRAINT sync_run_id_household_id_key UNIQUE (id, household_id),
   CONSTRAINT sync_run_outcome_known CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['success'::text, 'partial'::text, 'failed'::text, 'skipped'::text])))),
   CONSTRAINT sync_run_pkey PRIMARY KEY (id),
+  CONSTRAINT sync_run_product_results_object CHECK (((product_results IS NULL) OR (jsonb_typeof(product_results) = 'object'::text))),
   CONSTRAINT sync_run_trigger_check CHECK ((trigger = ANY (ARRAY['scheduled'::text, 'manual'::text, 'app_open'::text, 'repair'::text, 'webhook'::text, 'import'::text, 'link'::text, 'followup'::text])))
 );
 
@@ -2163,7 +2166,7 @@ CREATE UNIQUE INDEX connection_file_route ON public.connection USING btree (hous
 
 CREATE UNIQUE INDEX connection_plaid_item ON public.connection USING btree (household_id, person_id, ((provider_meta ->> 'institution_ext_id'::text))) NULLS NOT DISTINCT WHERE ((adapter = 'plaid'::text) AND (status <> 'disabled'::conn_status) AND (provider_meta ? 'institution_ext_id'::text));
 
-CREATE UNIQUE INDEX consent_one_active ON public.consent USING btree (household_id, person_id, kind) NULLS NOT DISTINCT WHERE (revoked_at IS NULL);
+CREATE UNIQUE INDEX consent_one_active ON public.consent USING btree (household_id, person_id, kind, ((scope ->> 'document_id'::text))) NULLS NOT DISTINCT WHERE (revoked_at IS NULL);
 
 CREATE UNIQUE INDEX data_quality_finding_open ON public.data_quality_finding USING btree (account_id, check_kind) WHERE (status = 'open'::text);
 
@@ -2506,6 +2509,9 @@ CREATE POLICY hh_isolation ON sync_run AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY ops_read ON sync_run AS PERMISSIVE FOR SELECT TO dg_ops
+  USING ((product_results IS NOT NULL));
+
 CREATE POLICY hh_isolation ON transfer_link AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2823,5 +2829,7 @@ GRANT SELECT (created_at, id, processed_at, type) ON outbox_event TO dg_ops;
 GRANT SELECT (attempts, id, priority, queue_name, scheduled_at, status, task_name, worker_id) ON procrastinate_jobs TO dg_ops;
 
 GRANT SELECT (compacted_below) ON sync_epoch TO dg_ops;
+
+GRANT SELECT (adapter_version, product_results, started_at) ON sync_run TO dg_ops;
 
 GRANT SELECT (adapter, household_id, id, next_sync_at, status) ON connection TO dg_sched;

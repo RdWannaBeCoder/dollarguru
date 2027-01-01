@@ -44,6 +44,9 @@ class ParsedAccount:
     period_to: date | None = None
     total_debits: Money | None = None
     total_credits: Money | None = None
+    registered_plan: str | None = None  # TFSA, RESP, ... when the statement names one
+    cash: Money | None = None  # uninvested cash inside an investment account
+    balances_in_text: bool | None = None  # Claude extraction of an investment account only
     last4: str | None = None  # kept once `number` has been replaced by its keyed hash
 
     @property
@@ -65,6 +68,41 @@ class ParsedRow:
     kind: str | None = None  # provider type hint (OFX TRNTYPE), informational
     confidence: Decimal | None = None  # Claude extraction only
     in_text_layer: bool | None = None  # Claude extraction only
+    # On investment accounts: an engines/investment_flows.Activity value. It decides whether the
+    # row enters the ledger at all (M1.4 §3.2).
+    activity: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedPosition:
+    """One holding as printed (M1.4 §3.5). Numbers are copied, never calculated."""
+
+    account_key: str
+    name: str
+    symbol: str | None = None  # fund code or ticker
+    units: Decimal | None = None
+    price: Decimal | None = None
+    value: Money | None = None
+    as_of: date | None = None
+    book_cost: Money | None = None
+    in_text_layer: bool | None = None  # every number above is printed in the PDF's text
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedGic:
+    """A GIC's terms as printed."""
+
+    account_key: str
+    name: str
+    principal: Money
+    rate_pct: Decimal | None = None  # annual, as printed: 4.25 means 4.25%
+    issued_on: date | None = None
+    matures_on: date | None = None
+    compounding: str | None = None
+    payout: str | None = None
+    redeemable: bool | None = None
+    maturity_value: Money | None = None
+    in_text_layer: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +114,8 @@ class ParsedStatement:
     rows: tuple[ParsedRow, ...]
     date_format: str | None = None
     warnings: tuple[str, ...] = ()
+    positions: tuple[ParsedPosition, ...] = ()
+    gics: tuple[ParsedGic, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

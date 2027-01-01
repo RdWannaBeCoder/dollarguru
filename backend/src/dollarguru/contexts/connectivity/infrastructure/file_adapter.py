@@ -2,14 +2,16 @@
 
 `fetch` reads the connection's committed import batches after the cursor (the last batch `seq`
 read), one page per batch, through a `BatchSource` the worker wiring provides (it decrypts with
-the household's key). `project` is pure: a `statement_line` becomes a transaction, a `balance`
-the statement's closing balance. There is no schedule and nothing to repair but importing a
-newer statement.
+the household's key). `project` is pure: a `statement_line` becomes a transaction (on an
+investment account only when money crosses the account's edge, M1.4 §3.2), a `balance` the
+statement's closing balance, and a `holding` nothing until M2.1. There is no schedule and nothing
+to repair but importing a newer statement.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
@@ -28,7 +30,9 @@ from dollarguru.contexts.connectivity.domain.adapter import (
 )
 from dollarguru.core.money import Money
 from dollarguru.core.provenance import Certainty
+from dollarguru.engines import investment_flows
 from dollarguru.engines.connection_health import ErrorCode
+from dollarguru.engines.investment_flows import Activity
 
 
 class BatchSource(Protocol):
@@ -39,7 +43,7 @@ class BatchSource(Protocol):
 
 class FileAdapter:
     kind = "file"
-    version = "file@1"
+    version = "file@2"
     capabilities = frozenset({Capability.TXNS, Capability.BALANCES, Capability.STATEMENTS})
     min_refresh = timedelta(0)
 
@@ -63,17 +67,7 @@ class FileAdapter:
     def project(self, item: RawItem) -> Sequence[LedgerFact]:
         p: Any = item.payload
         if item.kind == "statement_line":
-            return [
-                TxnFact(
-                    external_account_id=str(p["account"]),
-                    external_id=str(p["id"]),
-                    amount=Money.from_json(p["amount"]),
-                    description=str(p["description"]),
-                    posted_on=date.fromisoformat(p["posted_on"]),
-                    # Rows Claude read are the person's reviewed reading, not the bank's own data.
-                    certainty=Certainty.ESTIMATED if p.get("estimated") else Certainty.REPORTED,
-                )
-            ]
+            return _project_line(p)
         if item.kind == "balance":
             available = p.get("available")
             return [
@@ -87,3 +81,34 @@ class FileAdapter:
                 )
             ]
         return []
+
+
+def _project_line(p: Any) -> Sequence[LedgerFact]:
+    row = TxnFact(
+        external_account_id=str(p["account"]),
+        external_id=str(p["id"]),
+        amount=Money.from_json(p["amount"]),
+        description=str(p["description"]),
+        posted_on=date.fromisoformat(p["posted_on"]),
+        # Rows Claude read are the person's reviewed reading, not the bank's own data.
+        certainty=Certainty.ESTIMATED if p.get("estimated") else Certainty.REPORTED,
+    )
+    if p.get("activity") is None:
+        return [row]
+    booked = investment_flows.book(
+        Activity(p["activity"]),
+        row.amount,
+        row.description,
+        from_outside=bool(p.get("from_outside")),
+    ).value
+    if booked is None:
+        return []
+    return [
+        replace(
+            row,
+            amount=booked.amount,
+            kind="transfer",
+            provider_category=booked.code,
+            provider_confidence="VERY_HIGH",  # a person reviewed what this row is
+        )
+    ]

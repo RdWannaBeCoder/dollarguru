@@ -144,6 +144,13 @@ class AccountUpdate(BaseModel):
     kind: str | None = None
     subtype: str | None = Field(default=None, max_length=40)
     hidden: bool | None = None
+    registered_plan: str | None = Field(
+        default=None,
+        max_length=20,
+        description="TFSA, RRSP, SPOUSAL_RRSP, FHSA, RESP, RRIF, LIRA, LIF, RDSP or DPSP, for an "
+        "investment or GIC account. A sync never changes it back.",
+    )
+    clear_registered_plan: bool = Field(default=False, description="The account is no plan")
 
 
 class DuplicateOut(_Out):
@@ -468,7 +475,8 @@ async def update_account(
     ws: Ws,
     idempotency_key: IdempotencyKey = None,
 ) -> JSONResponse:
-    """Edit nickname, type or subtype (FR-002), or hide the account (history is kept)."""
+    """Edit nickname, type, subtype or registered plan (FR-002), or hide the account (history is
+    kept). Changing the type or plan files its linked transfers again."""
     bound = _bound(ws, session, principal)
 
     async def handler() -> AccountOut:
@@ -476,12 +484,47 @@ async def update_account(
             bound,
             bound.household_id,
             account_id,
-            AccountPatch(body.nickname, body.clear_nickname, body.kind, body.subtype, body.hidden),
+            AccountPatch(
+                nickname=body.nickname,
+                clear_nickname=body.clear_nickname,
+                kind=body.kind,
+                subtype=body.subtype,
+                hidden=body.hidden,
+                registered_plan=body.registered_plan,
+                clear_registered_plan=body.clear_registered_plan,
+            ),
             actor=_actor(principal),
         )
         return AccountOut.of(view)
 
     return await _write(session, request, principal, idempotency_key, body, handler, ws)
+
+
+@router.post(
+    "/accounts/{account_id}/confirm-type",
+    operation_id="confirmAccountType",
+    response_model=AccountOut,
+    responses=ERRORS,
+)
+async def confirm_account_type(
+    account_id: UUID,
+    request: Request,
+    session: Session,
+    principal: Caller,
+    ws: Ws,
+    idempotency_key: IdempotencyKey = None,
+) -> JSONResponse:
+    """The type we guessed for an account the bank describes in a way we don't know is right."""
+    bound = _bound(ws, session, principal)
+
+    async def handler() -> AccountOut:
+        return AccountOut.of(
+            await health.confirm_type(
+                bound, bound.household_id, account_id, actor=_actor(principal)
+            )
+        )
+
+    return await _write(session, request, principal, idempotency_key, None, handler, ws)
 
 
 def _cursor(value: str | None) -> tuple[date | None, UUID] | None:

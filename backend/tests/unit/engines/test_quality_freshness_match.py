@@ -42,10 +42,19 @@ def checks(s: AccountSummary) -> list[Check]:
     return [f.check for f in run_checks([s], TODAY).value]
 
 
+def test_a_guessed_type_asks_to_be_confirmed() -> None:
+    [found] = run_checks([summary(guessed_type="qshr")], TODAY).value
+    assert (found.check, found.detail, found.fixable) == (
+        Check.UNMAPPED_SUBTYPE,
+        {"subtype": "qshr"},
+        False,
+    )
+
+
 def test_clean_account_has_no_findings() -> None:
     result = run_checks([summary()], TODAY)
     assert result.value == []
-    assert result.engine_version == "data_quality/1"
+    assert result.engine_version == "data_quality/2"
     assert result.inputs_hash.startswith("sha256:")
 
 

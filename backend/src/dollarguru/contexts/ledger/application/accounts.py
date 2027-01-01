@@ -8,7 +8,7 @@ argument. Connectivity creates accounts for newly seen provider accounts through
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
@@ -17,7 +17,8 @@ from dollarguru.contexts.ledger.application.events import Places
 from dollarguru.contexts.ledger.application.versions import VersionStore, carry_edits
 from dollarguru.core.money import Money
 from dollarguru.engines import data_quality
-from dollarguru.engines.data_quality import AccountSummary, Finding
+from dollarguru.engines.data_quality import AccountSummary, Check, Finding
+from dollarguru.engines.transfers import INVESTMENT_KINDS
 
 ACCOUNT_KINDS = frozenset(
     {
@@ -34,6 +35,13 @@ ACCOUNT_KINDS = frozenset(
         "other_liability",
     }
 )
+# The `registered_plan` enum (a test compares them).
+REGISTERED_PLANS = frozenset(
+    {
+        "RRSP", "SPOUSAL_RRSP", "TFSA", "FHSA", "RESP", "RRIF", "LIRA", "LIF", "RDSP", "DPSP",
+        "401K", "IRA", "ROTH_IRA", "HSA", "529",
+    }
+)  # fmt: skip
 LIABILITY_KINDS = frozenset(
     {"credit_card", "line_of_credit", "loan", "mortgage", "other_liability"}
 )
@@ -139,6 +147,15 @@ class AccountPatch:
     kind: str | None = None
     subtype: str | None = None
     hidden: bool | None = None
+    registered_plan: str | None = None
+    clear_registered_plan: bool = False
+
+    @property
+    def says_what_it_is(self) -> bool:
+        """A person chose the type or plan, so a guess no longer needs confirming."""
+        return (
+            self.kind is not None or self.registered_plan is not None or self.clear_registered_plan
+        )
 
 
 class LedgerStore(VersionStore, Places, Protocol):
@@ -149,6 +166,11 @@ class LedgerStore(VersionStore, Places, Protocol):
 
     async def accounts(self, account_id: UUID | None = None) -> list[AccountRow]: ...
     async def update_account(self, account_id: UUID, patch: AccountPatch) -> bool: ...
+    async def confirm_type(self, account_id: UUID, at: datetime) -> None: ...
+    async def days_with_partners(self, account_id: UUID) -> tuple[date, date] | None:
+        """First and last day of the account's rows and of the rows linked to them."""
+        ...
+
     async def transactions(
         self,
         account_id: UUID,
@@ -162,7 +184,11 @@ class LedgerStore(VersionStore, Places, Protocol):
         mismatches: Mapping[UUID, int],
         closed: frozenset[UUID],
         balances_capable: frozenset[UUID],
-    ) -> list[AccountSummary]: ...
+        guessed: Mapping[UUID, str],
+    ) -> list[AccountSummary]:
+        """`guessed`: accounts whose type was guessed; one a person confirmed is left out."""
+        ...
+
     async def open_findings(
         self, account_ids: Sequence[UUID] | None = None
     ) -> list[FindingRow]: ...
@@ -173,7 +199,10 @@ class LedgerStore(VersionStore, Places, Protocol):
         engine_version: str,
         inputs_hash: str,
         at: datetime,
-    ) -> None: ...
+    ) -> bool:
+        """False when a person dismissed this finding and its details have not changed."""
+        ...
+
     async def resolve_findings_not_in(
         self, account_ids: Sequence[UUID], keep: set[tuple[UUID, str]], at: datetime
     ) -> int: ...
@@ -204,21 +233,38 @@ async def create_linked_account(store: LedgerStore, new: NewAccount) -> None:
     await store.create_account(new)
 
 
-async def update_account(store: LedgerStore, account_id: UUID, patch: AccountPatch) -> AccountRow:
+async def update_account(
+    store: LedgerStore, account_id: UUID, patch: AccountPatch, at: datetime
+) -> AccountRow:
     if patch.kind is not None and patch.kind not in ACCOUNT_KINDS:
         raise InvalidInputError(f"unknown account kind {patch.kind!r}")
+    if patch.registered_plan is not None:
+        if patch.registered_plan not in REGISTERED_PLANS:
+            raise InvalidInputError(f"unknown registered plan {patch.registered_plan!r}")
+        if patch.clear_registered_plan:
+            raise InvalidInputError("set a registered plan or clear it, not both")
     if patch.nickname is not None:
-        patch = AccountPatch(
-            clean_name(patch.nickname),
-            patch.clear_nickname,
-            patch.kind,
-            patch.subtype,
-            patch.hidden,
-        )
-    if not await store.update_account(account_id, patch):
-        raise NotFoundError("no such account")
-    found = await store.accounts(account_id)
-    return found[0]
+        patch = replace(patch, nickname=clean_name(patch.nickname))
+    before = await account(store, account_id)
+    if (patch.kind or before.kind) not in INVESTMENT_KINDS:
+        if patch.registered_plan is not None:
+            raise InvalidInputError("only an investment or GIC account can be a registered plan")
+        if before.registered_plan is not None:
+            patch = replace(patch, clear_registered_plan=True)
+    await store.update_account(account_id, patch)
+    if patch.says_what_it_is:
+        await confirm_type(store, account_id, at)
+    return await account(store, account_id)
+
+
+async def confirm_type(store: LedgerStore, account_id: UUID, at: datetime) -> AccountRow:
+    """The account's type is right as it is: close the "we don't recognise this type" finding."""
+    found = await account(store, account_id)
+    await store.confirm_type(account_id, at)
+    for f in await store.open_findings([account_id]):
+        if f.check == Check.UNMAPPED_SUBTYPE:
+            await store.set_finding_status(f.finding_id, "fixed", at)
+    return found
 
 
 async def account(store: LedgerStore, account_id: UUID) -> AccountRow:
@@ -245,19 +291,29 @@ async def check_quality(
     mismatches: Mapping[UUID, int],
     closed: frozenset[UUID],
     balances_capable: frozenset[UUID],
+    types: Mapping[UUID, str | None] | None = None,
 ) -> QualityReport:
     """Run the FR-325 checks on `account_ids`; keep one open finding per (account, check) and
-    resolve the ones that no longer apply."""
+    resolve the ones that no longer apply. A finding someone dismissed stays closed until its
+    details change.
+
+    `types`: the accounts whose type the provider reported in this run, with its type code when
+    our mapping had to guess. Only for those can the run say that a type is recognised now.
+    """
     if not account_ids:
         return QualityReport()
-    summaries = await store.summaries(account_ids, mismatches, closed, balances_capable)
+    types = types or {}
+    guessed = {a: code for a, code in types.items() if code is not None}
+    summaries = await store.summaries(account_ids, mismatches, closed, balances_capable, guessed)
     result = data_quality.run_checks(summaries, as_of.date())
-    keep: set[tuple[UUID, str]] = set()
+    keep = {(a, Check.UNMAPPED_SUBTYPE.value) for a in account_ids if a not in types}
+    found: list[Finding] = []
     for f in result.value:
-        await store.save_finding(f, ids.new(), result.engine_version, result.inputs_hash, as_of)
-        keep.add((f.account_id, f.check.value))
+        if await store.save_finding(f, ids.new(), result.engine_version, result.inputs_hash, as_of):
+            found.append(f)
+            keep.add((f.account_id, f.check.value))
     resolved = await store.resolve_findings_not_in(account_ids, keep, as_of)
-    return QualityReport(len(result.value), resolved, result.engine_version, result.value)
+    return QualityReport(len(found), resolved, result.engine_version, found)
 
 
 async def decide_duplicate(

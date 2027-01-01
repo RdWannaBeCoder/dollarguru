@@ -59,8 +59,11 @@ async def _linked[S: DeskStore](
     categories = await Categories.load(desk.store)
     accounts = await desk.store.account_facts()
     edit_id = desk.ids.new()
+    # The plan the wording (or a person) already gave the outgoing side, if it is not split.
+    splits = out.current.splits if out.current else ()
+    worded = categories.rows[splits[0].category_id].ref if len(splits) == 1 else None
     meaning = {
-        out.txn_id: out_category(accounts[out.account_id], accounts[inn.account_id]),
+        out.txn_id: out_category(accounts[out.account_id], accounts[inn.account_id], worded),
         inn.txn_id: TRANSFER,
     }
     # Undoing ends the link and remembers nothing: a pair the engine had suggested comes back as

@@ -28,6 +28,7 @@ from dollarguru.contexts.connectivity.application.ports import (
     ConnectionRow,
     CredentialReader,
     LinkRow,
+    RawRow,
     Tx,
     Workspace,
 )
@@ -123,6 +124,13 @@ class _Progress:
     report: ApplyReport = field(default_factory=ApplyReport)
     mismatches: Counter[UUID] = field(default_factory=Counter[UUID])
     closed: set[UUID] = field(default_factory=set[UUID])
+    results: dict[str, str] = field(default_factory=dict[str, str])  # optional calls (codes)
+    # Accounts whose type the provider reported: its code when it is not in our table, else None.
+    types: dict[UUID, str | None] = field(default_factory=dict[UUID, str | None])
+
+    @property
+    def guessed(self) -> set[UUID]:
+        return {a for a, code in self.types.items() if code is not None}
 
     def totals(self) -> dict[str, int]:
         out = dict(self.counts)
@@ -177,6 +185,7 @@ async def run_sync(
                 await tx.store.set_cursor(connection_id, page.cursor)
             cursor = page.cursor
             pages += 1
+            progress.results.update(page.results)
             if page.note:
                 notes.append(page.note)
     except AdapterError as exc:
@@ -275,6 +284,22 @@ async def _candidates(
 
 
 async def _link_accounts(
+    tx: Tx,
+    ws: Workspace,
+    conn: ConnectionRow,
+    seen: Sequence[AccountSeen],
+    progress: _Progress,
+) -> dict[str, LinkRow]:
+    links = await _linked(tx, ws, conn, seen, progress)
+    for s in seen:
+        if s.type_known is None:
+            continue
+        account = links[s.external_account_id].account_id
+        progress.types[account] = None if s.type_known else s.subtype or ""
+    return links
+
+
+async def _linked(
     tx: Tx,
     ws: Workspace,
     conn: ConnectionRow,
@@ -548,7 +573,7 @@ async def _finish(
             return SyncOutcome(run_id, outcome.value, "not_found")
         if outcome is Outcome.SUCCESS:
             await _promote_secondaries(tx, conn, finished, progress)
-        touched = sorted(progress.report.accounts)
+        touched = sorted(progress.report.accounts | progress.guessed)
         quality = await _quality(tx, ws, adapter, touched, progress, finished)
         progress.counts["findings_open"] = quality
         run = RunResult(outcome, error, finished)
@@ -562,6 +587,7 @@ async def _finish(
             error_code=error.value if error else None,
             error_detail=detail,
             at=finished,
+            results=progress.results,
         )
         await tx.store.save_health(
             conn.connection_id,
@@ -660,6 +686,7 @@ async def _quality(
         mismatches=dict(progress.mismatches),
         closed=frozenset(progress.closed),
         balances_capable=capable,
+        types=dict(progress.types),
     )
     return report.open
 
@@ -725,13 +752,7 @@ async def reproject(
             links = {link.external_account_id: link for link in await tx.store.links(connection_id)}
             items: list[tuple[UUID, RawItem]] = []
             for r in rows:
-                plain = await tx.keys.open(
-                    KeyPurpose.PAYLOAD,
-                    r.key_version,
-                    r.payload_enc,
-                    raw_aad(household_id, connection_id, r.kind, r.external_id),
-                )
-                items.append((r.raw_id, _decode(r.kind, r.external_id, plain)))
+                items.append((r.raw_id, await open_raw(tx, household_id, connection_id, r)))
             await _project(tx, ws, conn, adapter, links, items, progress)
             out.raw_records += len(rows)
             after = (rows[-1].received_at, rows[-1].raw_id)
@@ -743,6 +764,16 @@ async def reproject(
             await _changed_event(tx, progress.report)
     out.counts = progress.totals()
     return out
+
+
+async def open_raw(tx: Tx, household_id: UUID, connection_id: UUID, r: RawRow) -> RawItem:
+    plain = await tx.keys.open(
+        KeyPurpose.PAYLOAD,
+        r.key_version,
+        r.payload_enc,
+        raw_aad(household_id, connection_id, r.kind, r.external_id),
+    )
+    return _decode(r.kind, r.external_id, plain)
 
 
 def _decode(kind: str, external_id: str, plain: bytes) -> RawItem:
@@ -761,6 +792,7 @@ __all__ = [
     "ReprojectOutcome",
     "SyncOutcome",
     "account_id_for",
+    "open_raw",
     "reproject",
     "run_sync",
     "txn_id",

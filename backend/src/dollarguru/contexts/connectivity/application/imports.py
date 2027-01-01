@@ -15,10 +15,12 @@ import re
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from itertools import chain, count
 from typing import Any
 from uuid import UUID
 
+from dollarguru.contexts.connectivity.application import import_investments as investing
 from dollarguru.contexts.connectivity.application.import_ports import (
     OPEN_STATUSES,
     BatchRow,
@@ -47,6 +49,7 @@ from dollarguru.contexts.connectivity.domain.importers.serialize import (
 )
 from dollarguru.contexts.documents.application.extraction import (
     BudgetExhausted,
+    DraftRow,
     StatementDraft,
     check_budget,
     record,
@@ -62,8 +65,10 @@ from dollarguru.contexts.platform.application.keys import (
     intake_seal,
     row_aad,
 )
+from dollarguru.core.errors import MoneyError
 from dollarguru.core.money import Money
-from dollarguru.engines import account_match, date_formats, statement_checks
+from dollarguru.engines import account_match, date_formats, investment_flows, statement_checks
+from dollarguru.engines.investment_flows import Activity
 
 MAX_PREVIEW_ROWS = 5000
 NEW = "new"  # target: create a new ledger account for this file account
@@ -201,6 +206,8 @@ class Answers:
     save_mapping: bool = False
     currency: str | None = None
     targets: Mapping[str, str] | None = None  # account key → ledger account id or "new"
+    # Every purchase that was paid from outside the account (replaces the earlier choice).
+    outside_rows: Sequence[int] | None = None
     institution_id: UUID | None = None
     person_id: UUID | None = None
 
@@ -235,6 +242,8 @@ async def answer(
                 await tx.imports.save_mapping(ws.ids.new(), signature, mapping, actor)
         if answers.targets is not None:
             options["targets"] = await _check_targets(tx, b, answers.targets)
+        if answers.outside_rows is not None:
+            options["outside_rows"] = await _check_outside(tx, b, answers.outside_rows)
         b = replace(
             b,
             options=options,
@@ -276,6 +285,16 @@ async def _check_targets(tx: ImportTx, b: BatchRow, targets: Mapping[str, str]) 
     return merged
 
 
+async def _check_outside(tx: ImportTx, b: BatchRow, rows: Sequence[int]) -> list[int]:
+    statement = await _statement(tx, b)
+    if statement is None:
+        raise ImportConflictError("not_ready", "the file has not been read yet")
+    buys = {i for i, r in enumerate(statement.rows) if r.activity == Activity.BUY.value}
+    if not buys.issuperset(rows):
+        raise ImportFlowError("not_a_purchase", "only a purchase can be paid from outside")
+    return sorted(set(rows))
+
+
 async def _statement(tx: ImportTx, b: BatchRow) -> ParsedStatement | None:
     if b.extraction_id is None:
         return None
@@ -302,8 +321,10 @@ async def commit(
     actor: str,
     force: bool = False,
     names: Mapping[str, str] | None = None,
+    include_positions: bool = False,
 ) -> BatchRow:
-    """`names`: what the person calls the new accounts (file account key → name)."""
+    """`names`: what the person calls the new accounts (file account key → name).
+    `include_positions`: keep the positions and GIC terms, which the person has seen."""
     now = ws.clock.now()
     async with ws.tx(household_id) as tx:
         b = await _batch(tx, batch_id)
@@ -320,6 +341,9 @@ async def commit(
         seq = await tx.imports.next_seq(connection_id)
         options = dict(b.options)
         options["accounts"] = mapped
+        options["include_positions"] = include_positions and bool(
+            statement.positions or statement.gics
+        )
         b = replace(
             b,
             status="committed",
@@ -398,6 +422,7 @@ async def _link_accounts(
                     jurisdiction="CA",
                     institution_id=b.institution_id,
                     owner_person_id=b.person_id,
+                    registered_plan=a.registered_plan,
                 ),
             )
         else:
@@ -578,6 +603,14 @@ async def preview(ws: ImportWorkspace, household_id: UUID, batch_id: UUID) -> Pr
     )
 
 
+async def investments(
+    ws: ImportWorkspace, household_id: UUID, batch_id: UUID
+) -> investing.InvestmentsView:
+    """What an investment statement adds to the preview: each row's activity, positions, GICs."""
+    p = await preview(ws, household_id, batch_id)
+    return investing.view(p.batch, p.statement, p.checks)
+
+
 async def recent(ws: ImportWorkspace, household_id: UUID, limit: int = 50) -> list[BatchRow]:
     async with ws.tx(household_id) as tx:
         return await tx.imports.batches(limit)
@@ -735,6 +768,7 @@ async def _write_preview(
         targets.update(await _propose(tx, b, statement, institution, targets))
         options = dict(b.options)
         options["targets"] = targets
+        options.pop("outside_rows", None)  # row numbers of an earlier reading
         debits = sum(1 for r in statement.rows if r.amount.is_negative())
         days = [r.posted_on for r in statement.rows]
         fields = {
@@ -747,6 +781,11 @@ async def _write_preview(
                 "debits": debits,
                 "credits": len(statement.rows) - debits,
                 "warnings": len(statement.warnings),
+                **(
+                    {"positions": len(statement.positions), "gics": len(statement.gics)}
+                    if statement.positions or statement.gics
+                    else {}
+                ),
             },
             "checks_ok": all(c["ok"] for c in checks.values()),
             "period_from": min(days) if days else None,
@@ -809,9 +848,12 @@ def _checks(statement: ParsedStatement, as_of: date) -> dict[str, Any]:
                 period_to=a.period_to,
                 total_debits=a.total_debits,
                 total_credits=a.total_credits,
+                investments=investing.check_input(statement, a),
             ),
             as_of,
         ).value
+        positions = [i for i, p in enumerate(statement.positions) if p.account_key == a.key]
+        gics = [i for i, g in enumerate(statement.gics) if g.account_key == a.key]
         index = {id(r): i for i, r in enumerate(statement.rows)}
         out[a.key] = {
             "ok": report.ok,
@@ -821,6 +863,8 @@ def _checks(statement: ParsedStatement, as_of: date) -> dict[str, Any]:
                     # File-wide row numbers, for highlighting in the preview.
                     "rows": [index[id(rows[i])] for i in res.failing_rows],
                     "difference": None if res.difference is None else res.difference.to_json(),
+                    "positions": [positions[i] for i in res.failing_positions],
+                    "gics": [gics[i] for i in res.failing_gics],
                 }
                 for res in report.results
             },
@@ -931,11 +975,13 @@ async def extract_batch(  # noqa: PLR0911 - one return per outcome code
             return outcome.error_code or "unreadable"
         try:
             statement = draft_statement(outcome.draft, printed)
-        except StatementError as exc:
+        except (StatementError, MoneyError) as exc:
+            # An amount with too many decimals, or a currency we don't know.
+            code = exc.code if isinstance(exc, StatementError) else "bad_amount"
             await tx.imports.save_batch(
-                replace(b, status="needs_input", needs="unknown_pdf", error_code=f"llm_{exc.code}")
+                replace(b, status="needs_input", needs="unknown_pdf", error_code=f"llm_{code}")
             )
-            return exc.code
+            return code
         await _write_preview(
             ws,
             tx,
@@ -972,41 +1018,26 @@ async def _back_to_unknown(
 def draft_statement(draft: StatementDraft, printed: Sequence[str]) -> ParsedStatement:
     """Claude's proposal as a statement. Amounts become Money only here, through `Money.of`;
     each row records whether its amount is printed in the PDF's text layer (None: no layer)."""
-    from decimal import Decimal  # noqa: PLC0415 - local: only this path parses decimals
-
     printed_set = frozenset(Decimal(p) for p in printed)
     accounts: list[ParsedAccount] = []
     for a in draft.accounts:
         cur = currency(a.currency)
-        accounts.append(
-            ParsedAccount(
-                key=a.key,
-                currency=cur.code,
-                name=a.name,
-                kind=a.kind,
-                last4=a.last4,
-                opening=None if a.opening is None else Money.of(a.opening, cur),
-                closing=None if a.closing is None else Money.of(a.closing, cur),
-                closing_on=a.period_to,
-                period_from=a.period_from,
-                period_to=a.period_to,
-            )
+        parsed = ParsedAccount(
+            key=a.key,
+            currency=cur.code,
+            name=a.name,
+            kind=investing.file_kind(a.kind),
+            last4=a.last4,
+            opening=None if a.opening is None else Money.of(a.opening, cur),
+            closing=None if a.closing is None else Money.of(a.closing, cur),
+            closing_on=a.period_to,
+            period_from=a.period_from,
+            period_to=a.period_to,
         )
-    by_key = {a.key: currency(a.currency) for a in accounts}
-    rows = [
-        ParsedRow(
-            account_key=r.account,
-            posted_on=r.posted_on,
-            amount=Money.of(r.amount, by_key[r.account]),
-            description=r.description,
-            balance_after=None
-            if r.balance_after is None
-            else Money.of(r.balance_after, by_key[r.account]),
-            confidence=r.confidence,
-            in_text_layer=(abs(r.amount) in printed_set) if printed_set else None,
-        )
-        for r in draft.rows
-    ]
+        accounts.append(investing.account_facts(draft, a, parsed, printed_set))
+    by_key = {a.key: a for a in accounts}
+    rows = [_draft_row(r, by_key[r.account], printed_set) for r in draft.rows]
+    positions, gics = investing.positions_of(draft, by_key, printed_set)
     return ParsedStatement(
         format="pdf",
         parser="claude_vision",
@@ -1014,6 +1045,29 @@ def draft_statement(draft: StatementDraft, printed: Sequence[str]) -> ParsedStat
         accounts=tuple(accounts),
         rows=tuple(rows[:MAX_PREVIEW_ROWS]),
         warnings=("claude_extraction",),
+        positions=positions,
+        gics=gics,
+    )
+
+
+def _draft_row(r: DraftRow, account: ParsedAccount, printed: Set[Decimal]) -> ParsedRow:
+    cur = currency(account.currency)
+    amount = Money.of(r.amount, cur)
+    activity = investing.activity_of(r, account)
+    if activity is not None:
+        # The direction of money in or out comes from what the row is, not from a sign Claude
+        # chose: investment statements rarely print one (M1.4 §3.2).
+        booked = investment_flows.book(activity, amount, r.description).value
+        amount = booked.amount if booked is not None else amount
+    return ParsedRow(
+        account_key=r.account,
+        posted_on=r.posted_on,
+        amount=amount,
+        description=r.description,
+        balance_after=None if r.balance_after is None else Money.of(r.balance_after, cur),
+        confidence=r.confidence,
+        in_text_layer=(abs(r.amount) in printed) if printed else None,
+        activity=None if activity is None else activity.value,
     )
 
 
@@ -1060,8 +1114,13 @@ def _page(
     estimated = statement.parser.startswith("claude_vision")
     ids = _external_ids(cipher, statement, mapped)
     items: list[RawItem] = []
-    for row, ext in zip(statement.rows, ids, strict=True):
-        account = str(mapped[row.account_key]["external_account_id"])
+    external = {k: str(v["external_account_id"]) for k, v in mapped.items()}
+    outside = investing.outside_rows(b.options)
+    for n, (row, ext) in enumerate(zip(statement.rows, ids, strict=True)):
+        account = external[row.account_key]
+        typed: dict[str, object] = {}
+        if row.activity is not None:
+            typed = {"activity": row.activity, "from_outside": n in outside}
         items.append(
             RawItem(
                 kind="statement_line",
@@ -1076,6 +1135,7 @@ def _page(
                     "amount": row.amount.to_json(),
                     "description": row.description,
                     "estimated": estimated,
+                    **typed,
                 },
                 observed_at=b.committed_at,
                 batch_id=b.batch_id,
@@ -1116,6 +1176,7 @@ def _page(
                 batch_id=b.batch_id,
             )
         )
+    items.extend(investing.holding_items(b, statement, external, b.committed_at))
     return FetchPage(items=items, accounts=seen, cursor=str(b.seq))
 
 

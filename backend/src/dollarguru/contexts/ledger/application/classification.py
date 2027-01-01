@@ -375,11 +375,20 @@ def _same(current: CurrentVersion | None, new: Version) -> bool:
     )
 
 
-def _link_for(row: LedgerRow, links: _Links, accounts: Mapping[UUID, UUID], book: _Book) -> Link:
+def _link_for(
+    row: LedgerRow,
+    signals: Signals,
+    links: _Links,
+    accounts: Mapping[UUID, UUID],
+    book: _Book,
+) -> Link:
     if row.txn_id not in links.outgoing:
         return Link(TRANSFER)
     target = accounts[links.partner[row.txn_id]]
-    return Link(transfers.out_category(book.accounts[row.account_id], book.accounts[target]))
+    worded = signals.pattern.category if signals.pattern else None
+    return Link(
+        transfers.out_category(book.accounts[row.account_id], book.accounts[target], worded)
+    )
 
 
 def _kind(row: LedgerRow, decision: Decision) -> str:
@@ -392,6 +401,7 @@ def _kind(row: LedgerRow, decision: Decision) -> str:
 async def _linked_as(
     store: ClassifyStore,
     row: LedgerRow,
+    signals: Signals,
     links: _Links,
     accounts: dict[UUID, UUID],
     book: _Book,
@@ -403,7 +413,7 @@ async def _linked_as(
     if partner not in accounts:
         place = await store.txn_place(partner)
         accounts[partner] = place[0] if place else row.account_id
-    return _link_for(row, links, accounts, book)
+    return _link_for(row, signals, links, accounts, book)
 
 
 def _version(row: LedgerRow, result: EngineResult[categorize.Decision], book: _Book) -> Version:
@@ -465,7 +475,7 @@ async def classify(store: ClassifyStore, span: Span | None, *, now: datetime) ->
         row = rows[t]
         if row.edited:
             continue
-        link = await _linked_as(store, row, links, accounts, book)
+        link = await _linked_as(store, row, signals[t], links, accounts, book)
         facts = _facts(row, book)
         asked = book.question(row, facts, signals[t])
         answer = book.suggestions.answers.get(asked) if asked is not None else None

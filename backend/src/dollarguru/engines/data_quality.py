@@ -1,8 +1,8 @@
 """Data quality checks on a linked account after each sync (FR-325, docs/specs/M1.1.md §3.9).
 
 Pure. Each check looks at a small summary of the account and returns findings whose `detail`
-holds only counts and dates, never descriptions or account numbers. Thresholds are product
-heuristics, explained next to each check.
+holds only counts, dates and the provider's type code, never descriptions or account numbers.
+Thresholds are product heuristics, explained next to each check.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from uuid import UUID
 
 from dollarguru.core.engine import EngineResult
 
-ENGINE_VERSION = "data_quality/1"
+ENGINE_VERSION = "data_quality/2"
 
 # Account kinds where ordinary activity is money going out (purchases, interest). A feed that
 # reports most of it as inflows has its sign convention backwards.
@@ -34,6 +34,7 @@ class Check(StrEnum):
     CURRENCY_MISMATCH = "currency_mismatch"
     STALE_LIABILITY = "stale_liability"
     MISSING_BALANCE = "missing_balance"
+    UNMAPPED_SUBTYPE = "unmapped_subtype"
 
 
 FIXABLE = frozenset({Check.INVERTED_SIGN})
@@ -51,6 +52,9 @@ class AccountSummary:
     provider_reports_closed: bool
     adapter_reports_balances: bool
     has_transactions: bool
+    # The provider's type code that our mapping had to guess for, until a person confirms or
+    # changes the type (M1.4 §3.1). "" when the provider sent none.
+    guessed_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,10 +108,22 @@ def _missing_balance(a: AccountSummary) -> Finding | None:
     return None
 
 
+def _unmapped(a: AccountSummary) -> Finding | None:
+    if a.guessed_type is None:
+        return None
+    return Finding(a.account_id, Check.UNMAPPED_SUBTYPE, {"subtype": a.guessed_type})
+
+
 def run_checks(accounts: Sequence[AccountSummary], as_of: date) -> EngineResult[list[Finding]]:
     findings: list[Finding] = []
     for a in accounts:
-        for found in (_inverted(a), _currency(a), _stale_liability(a, as_of), _missing_balance(a)):
+        for found in (
+            _inverted(a),
+            _currency(a),
+            _stale_liability(a, as_of),
+            _missing_balance(a),
+            _unmapped(a),
+        ):
             if found is not None:
                 findings.append(found)
     inputs = {"as_of": as_of, "accounts": [_summary_inputs(a) for a in accounts]}
@@ -126,4 +142,5 @@ def _summary_inputs(a: AccountSummary) -> dict[str, object]:
         "closed": a.provider_reports_closed,
         "balances": a.adapter_reports_balances,
         "has_txns": a.has_transactions,
+        "guessed_type": a.guessed_type,
     }
