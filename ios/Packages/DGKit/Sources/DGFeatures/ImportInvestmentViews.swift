@@ -98,7 +98,7 @@ struct ImportHoldingsSections: View {
     }
 
     private func line(_ name: String, detail: String?, amount: Money?, flagged: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        TrailingRow {
             VStack(alignment: .leading, spacing: DGSpace.xs) {
                 Text(name).foregroundStyle(DGColor.ink).lineLimit(2)
                 if let detail, !detail.isEmpty {
@@ -109,7 +109,7 @@ struct ImportHoldingsSections: View {
                         .font(.caption.weight(.medium)).foregroundStyle(DGColor.negative)
                 }
             }
-            Spacer()
+        } trailing: {
             if let amount {
                 Text(amount.formatted()).font(.dgFigureSmall).foregroundStyle(DGColor.ink)
             }

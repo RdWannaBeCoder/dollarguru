@@ -103,14 +103,14 @@ struct LedgerDetailView: View {
     private var splitSection: some View {
         Section("Split") {
             ForEach(Array(detail.splits.enumerated()), id: \.offset) { _, split in
-                HStack(alignment: .firstTextBaseline) {
+                TrailingRow {
                     VStack(alignment: .leading, spacing: DGSpace.xs) {
                         Text(split.category.name).foregroundStyle(DGColor.ink)
                         if let memo = split.memo {
                             Text(memo).font(.caption).foregroundStyle(DGColor.muted)
                         }
                     }
-                    Spacer()
+                } trailing: {
                     AmountText(amount: split.amount)
                 }
                 .accessibilityElement(children: .combine)
@@ -153,7 +153,7 @@ struct TransferSideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DGSpace.s) {
-            HStack(alignment: .firstTextBaseline) {
+            TrailingRow {
                 VStack(alignment: .leading, spacing: DGSpace.xs) {
                     Text(heading).foregroundStyle(DGColor.ink)
                     Text(line).font(.caption).foregroundStyle(DGColor.muted)
@@ -161,7 +161,7 @@ struct TransferSideView: View {
                         Text("Exchange rate \(rate)").font(.caption).foregroundStyle(DGColor.muted)
                     }
                 }
-                Spacer()
+            } trailing: {
                 AmountText(amount: side.other.amount, isTransfer: true)
             }
             .accessibilityElement(children: .combine)
@@ -214,11 +214,7 @@ struct LedgerHistoryView: View {
                     if version.excluded {
                         Text("Left out of totals").font(.footnote).foregroundStyle(DGColor.ink2)
                     }
-                    HStack(spacing: DGSpace.xs) {
-                        Text(version.by ?? String(localized: "DollarGuru"))
-                        Text(version.at, format: .dateTime.month(.abbreviated).day().hour().minute())
-                    }
-                    .font(.caption).foregroundStyle(DGColor.muted)
+                    ByLine(by: version.by, at: version.at)
                 }
                 .padding(.vertical, DGSpace.xs)
                 .accessibilityElement(children: .combine)

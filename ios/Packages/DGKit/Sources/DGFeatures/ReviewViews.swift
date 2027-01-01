@@ -98,17 +98,22 @@ struct ReviewCardView: View {
         VStack(alignment: .leading, spacing: DGSpace.xs) {
             Text(Self.heading(card)).font(.caption.weight(.medium)).foregroundStyle(DGColor.ink2)
             Text(card.title).font(.title3.weight(.semibold)).foregroundStyle(DGColor.ink)
-            HStack(alignment: .firstTextBaseline) {
-                Text(card.total.formatted()).font(.dgFigure).foregroundStyle(DGColor.ink)
-                if card.count > 1 {
-                    Text(LedgerWords.count(card.count)).font(.footnote).foregroundStyle(DGColor.muted)
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) { total }
+                VStack(alignment: .leading, spacing: DGSpace.xs) { total }
             }
             if let category {
                 Label(category, systemImage: "tag").font(.headline).foregroundStyle(DGColor.accent)
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var total: some View {
+        Text(card.total.formatted()).font(.dgFigure).foregroundStyle(DGColor.ink)
+        if card.count > 1 {
+            Text(LedgerWords.count(card.count)).font(.footnote).foregroundStyle(DGColor.muted)
+        }
     }
 
     private var samples: some View {
@@ -224,12 +229,12 @@ struct ReviewSampleRow: View {
     var account: String?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        TrailingRow {
             VStack(alignment: .leading, spacing: DGSpace.xs) {
                 Text(transaction.description).font(.subheadline).foregroundStyle(DGColor.ink).lineLimit(2)
                 Text(line).font(.caption).foregroundStyle(DGColor.muted)
             }
-            Spacer()
+        } trailing: {
             Text(transaction.amount.formatted()).font(.footnote.monospacedDigit()).foregroundStyle(DGColor.ink)
         }
         .accessibilityElement(children: .combine)

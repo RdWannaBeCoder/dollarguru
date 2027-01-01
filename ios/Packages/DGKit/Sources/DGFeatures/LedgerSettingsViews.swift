@@ -120,11 +120,7 @@ struct ActivityView: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: DGSpace.xs) {
                         Text(Self.title(entry)).foregroundStyle(DGColor.ink)
-                        HStack(spacing: DGSpace.xs) {
-                            Text(entry.by ?? String(localized: "DollarGuru"))
-                            Text(entry.at, format: .dateTime.month(.abbreviated).day().hour().minute())
-                        }
-                        .font(.caption).foregroundStyle(DGColor.muted)
+                        ByLine(by: entry.by, at: entry.at)
                         if entry.undone {
                             Text("Undone").font(.caption.weight(.medium)).foregroundStyle(DGColor.muted)
                         }

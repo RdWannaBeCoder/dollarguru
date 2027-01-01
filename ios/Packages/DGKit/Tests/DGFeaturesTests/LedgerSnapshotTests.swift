@@ -12,7 +12,7 @@ extension ScreenSnapshotTests {
             reviewCount: 5)
         assertScreens(
             NavigationStack {
-                list.safeAreaInset(edge: .top, spacing: 0) { MoneySectionPicker(section: .constant(.transactions)) }
+                list.moneySections(.constant(.transactions))
             },
             named: "transactions")
         assertScreens(
