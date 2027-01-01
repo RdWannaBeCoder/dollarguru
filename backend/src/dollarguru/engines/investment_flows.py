@@ -5,7 +5,7 @@ move money into or out of the account: they are ledger rows, always `transfer`, 
 spending. Everything else (buying a fund, a dividend, a fee) happens inside the account and is
 already in its value, so booking it would count money twice. It stays a raw record for M2.1.
 
-The direction comes from what the activity *is*, never from its sign. Plaid reports a
+The booked direction comes from what the activity *is*, never from its sign. Plaid reports a
 contribution that buys a fund in one step with a positive amount, like a purchase (`amount` of
 InvestmentTransaction, plaid-python 49.0.0), and statements print amounts either way.
 
@@ -23,7 +23,7 @@ from dollarguru.core.engine import EngineResult
 from dollarguru.core.money import Money
 from dollarguru.engines.merchant_names import words
 
-ENGINE_VERSION = "investment_flows/1"
+ENGINE_VERSION = "investment_flows/2"
 
 
 class Activity(StrEnum):
@@ -165,10 +165,30 @@ _PLAID: Mapping[str, Mapping[str, Activity]] = {
 _GRANT_WORDS = ("GRANT", "CESG", "CLB", "CANADA LEARNING BOND", "QESI", "BCTESG", "SUBVENTION")
 
 
-def plaid_activity(type_: str | None, subtype: str | None) -> Activity | None:
-    """What a Plaid investment transaction is; None when the pair is missing or unknown."""
-    pairs = _PLAID.get((type_ or "").strip().lower(), {})
-    return pairs.get((subtype or "").strip().lower())
+def plaid_activity(
+    type_: str | None,
+    subtype: str | None,
+    *,
+    security_type: str | None = None,
+    wording: str = "",
+    money_in: bool = False,
+) -> Activity | None:
+    """What a Plaid investment transaction is; None when the pair is missing or unknown.
+
+    Some fund accounts (seen at Tangerine, 2027-01-01) send no contribution. They send three
+    rows: a "transfer" of cash worded as a deposit, a second transfer that spends that cash, and
+    the purchase. Only the first crosses the edge of the account, so all three signs of it must
+    agree: the security is cash, the wording says deposit and Plaid's amount is money in.
+    """
+    kind, sub = (type_ or "").strip().lower(), (subtype or "").strip().lower()
+    if (
+        (kind, sub) == ("transfer", "transfer")
+        and (security_type or "").strip().lower() == "cash"
+        and money_in
+        and " DEPOSIT " in f" {words(wording)} "
+    ):
+        return Activity.DEPOSIT
+    return _PLAID.get(kind, {}).get(sub)
 
 
 @dataclass(frozen=True, slots=True)

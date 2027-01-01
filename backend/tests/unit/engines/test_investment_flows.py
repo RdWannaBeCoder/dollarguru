@@ -62,6 +62,32 @@ def test_an_unknown_pair_is_not_booked(type_: str | None, subtype: str | None) -
     assert book(None, TEN).value is None
 
 
+@pytest.mark.parametrize(
+    ("security", "wording", "money_in", "expected"),
+    [
+        ("cash", "CASH DEPOSIT", True, Activity.DEPOSIT),
+        ("Cash", "Deposit - cash", True, Activity.DEPOSIT),
+        ("cash", "CASH", False, Activity.POSITION_TRANSFER),  # spends the deposit on the fund
+        ("cash", "CASH DEPOSIT", False, Activity.POSITION_TRANSFER),
+        ("cash", "CASH", True, Activity.POSITION_TRANSFER),
+        ("cash", "DEPOSITARY CASH", True, Activity.POSITION_TRANSFER),
+        ("etf", "DEPOSIT OF UNITS", True, Activity.POSITION_TRANSFER),
+        (None, "CASH DEPOSIT", True, Activity.POSITION_TRANSFER),
+    ],
+)
+def test_only_a_cash_deposit_makes_a_transfer_a_contribution(
+    security: str | None, wording: str, money_in: bool, expected: Activity
+) -> None:
+    got = plaid_activity(
+        "transfer", "transfer", security_type=security, wording=wording, money_in=money_in
+    )
+    assert got is expected
+    other = plaid_activity(
+        "transfer", "split", security_type="cash", wording=wording, money_in=True
+    )
+    assert other is Activity.POSITION_TRANSFER
+
+
 @given(s.sampled_from(Activity), s.integers(-(10**12), 10**12), s.booleans())
 def test_direction_never_depends_on_the_sign(a: Activity, minor: int, outside: bool) -> None:
     one = book(a, Money(minor, CAD), from_outside=outside).value
@@ -93,7 +119,7 @@ def test_a_contribution_worded_like_a_grant_is_one(wording: str) -> None:
 
 def test_envelope() -> None:
     a, b = book(Activity.BUY, TEN), book(Activity.BUY, TEN, from_outside=True)
-    assert a.engine_version == "investment_flows/1"
+    assert a.engine_version == "investment_flows/2"
     assert a.inputs_hash != b.inputs_hash
 
 

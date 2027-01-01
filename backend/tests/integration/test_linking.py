@@ -652,7 +652,7 @@ def test_investments_arrive_while_holdings_fail(  # noqa: PLR0915 - one story
     monkeypatch.setattr(DatabaseSettings, "load", lambda: DatabaseSettings(app_url=env.urls.app))
     report: Any = asyncio.run(plaid_cli._investments(hh))
     [mine] = [r for r in report if "investment / qshr" in r["accounts"]]
-    assert mine["bank"] == "unknown"  # not one of our reference banks
+    assert mine["bank"] == "Harbour Trust Test Bank"  # Plaid's name: not a reference bank
     assert mine["calls"]["holdings"]["result"] == "OK"
     assert mine["accounts"]["investment / qshr"] == 1
     assert mine["activity"] == [

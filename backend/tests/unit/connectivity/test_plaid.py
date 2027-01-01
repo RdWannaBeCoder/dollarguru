@@ -661,6 +661,38 @@ def test_a_contribution_that_buys_a_fund_is_money_in() -> None:
     assert out.amount.amount_minor == -25000
 
 
+def test_a_purchase_sent_as_three_rows_books_only_the_cash_that_arrived() -> None:
+    """What Tangerine's funds send: deposit, cash spent, purchase (M1.4 §16)."""
+    cash, fund = {"type": "cash"}, {"type": "etf"}
+    rows = [
+        ({"type": "transfer", "subtype": "transfer", "name": "Cash deposit"}, "-250.00", cash),
+        ({"type": "transfer", "subtype": "transfer", "name": "Cash"}, "250.00", cash),
+        ({"type": "buy", "subtype": "buy", "name": "Purchase"}, "250.00", fund),
+    ]
+    facts = [
+        fact
+        for n, (over, amount, security) in enumerate(rows)
+        for fact in wire.project(
+            _raw(
+                "activity",
+                {
+                    "activity": INVESTMENT
+                    | over
+                    | {"amount": amount, "investment_transaction_id": f"t{n}"},
+                    "security": security,
+                },
+            )
+        )
+    ]
+    [fact] = facts
+    assert isinstance(fact, TxnFact)
+    assert (fact.external_id, fact.amount.amount_minor, fact.provider_category) == (
+        "investment:t0",
+        25000,
+        "INVESTMENT_CONTRIBUTION",
+    )
+
+
 @pytest.mark.parametrize(
     "over",
     [

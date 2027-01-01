@@ -4,6 +4,10 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed — Contributions to Tangerine funds (`docs/specs/M1.4.md` §16)
+- A contribution that Plaid sends as a "transfer" of cash now enters the ledger and links to the bank side. Run `reproject` once after deploying to bring in the stored ones.
+- `plaid investments` names every bank, also one missing from our reference data.
+
 ### Added — M1.9 Budgets, PR 1: backend and console (`docs/specs/M1.9.md` §12)
 - **Budgets** with a total, optional lines and "Everything else": monthly, quarterly, yearly, every two weeks, twice a month, or one event. Narrow one to accounts, tags or merchants. One purchase can count in several budgets without changing your spending.
 - **Always current**: nothing about a period is stored, so a late transaction, a new category or an undo is right at once, in past periods too.
