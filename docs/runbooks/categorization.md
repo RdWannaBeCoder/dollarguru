@@ -102,10 +102,11 @@ worth it. What is sent, and what never is: `docs/06-security-and-privacy.md` §1
 
 1. The worker needs the Anthropic key, the same one that reads statements ([imports.md](imports.md)).
 2. Each person signs in to the console, opens **Household > Grant a consent**, chooses their own name
-   and "Claude may suggest categories". You can't do this for someone else.
+   and "Claude may suggest categories". The app has the same switch under **Settings > Claude
+   suggestions**. You can't do this for someone else.
 3. `ledger:suggest_categories` runs by itself. The suggestions appear in **Review**.
 
-To stop, revoke the consent on the same page: suggestions you haven't confirmed go away. To keep one
-account out, use `PUT /v1/accounts/{id}/ai-exclusion` (the app gets a switch in PR 3). The monthly
+To stop, revoke the consent in the same place: suggestions you haven't confirmed go away. To keep one
+account out, switch it off in the app under **Settings > Claude suggestions**. The monthly
 limit is US$1 (`DG_LLM_CATEGORIES_MONTHLY_CAP_USD` on the worker), inside the US$5 limit for all
 Claude use. **Ops > Sync** shows what was spent.

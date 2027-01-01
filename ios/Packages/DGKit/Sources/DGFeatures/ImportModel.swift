@@ -257,7 +257,7 @@ public final class ImportModel {
     }
 
     /// Exact parsing of a typed amount: "$1,234.50", "1234.5" or "-20". Never through Double.
-    static func parseAmount(_ text: String, currency: String) -> Money? {
+    nonisolated static func parseAmount(_ text: String, currency: String) -> Money? {
         let cleaned = text.filter { !$0.isWhitespace && $0 != "," && $0 != "$" }
         guard !cleaned.isEmpty else { return nil }
         return try? Money(decimalString: cleaned, currency: currency, scale: Money.minorUnits(for: currency))

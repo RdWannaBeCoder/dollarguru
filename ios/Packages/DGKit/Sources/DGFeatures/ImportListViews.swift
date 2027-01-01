@@ -141,7 +141,7 @@ struct UpdateBalanceView: View {
     }
 
     /// The day the person picked, in their time zone, as the API's calendar day (midnight UTC).
-    static func calendarDay(_ date: Date, in zone: TimeZone = .current) -> Date {
+    nonisolated static func calendarDay(_ date: Date, in zone: TimeZone = .current) -> Date {
         var local = Calendar(identifier: .gregorian)
         local.timeZone = zone
         let c = local.dateComponents([.year, .month, .day], from: date)

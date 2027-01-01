@@ -60,7 +60,10 @@ let package = Package(
         .testTarget(name: "DGStoreTests", dependencies: ["DGStore", "DGModels"]),
         .testTarget(
             name: "DGAuthTests",
-            dependencies: ["DGAuth", "DGAPI", .product(name: "HTTPTypes", package: "swift-http-types")]
+            dependencies: [
+                "DGAuth", "DGAPI", "DGModels", .product(name: "HTTPTypes", package: "swift-http-types"),
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
+            ]
         ),
         .testTarget(
             name: "DGFeaturesTests",

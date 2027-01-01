@@ -194,6 +194,7 @@ _UPDATE_CATEGORY = text(
     "WHERE id = :id AND household_id = app_household()"
 )
 _SET_AI_EXCLUDED = text("UPDATE account SET ai_excluded = :excluded WHERE id = :id")
+_AI_EXCLUDED = text("SELECT id FROM account WHERE ai_excluded ORDER BY id")
 
 
 def _object(value: Any) -> dict[str, object]:
@@ -475,6 +476,9 @@ class SqlEditStore(SqlClassifyStore):
             _UPDATE_CATEGORY,
             {"id": category.category_id, "name": category.name, "archived": category.archived},
         )
+
+    async def ai_excluded(self) -> list[UUID]:
+        return list((await self._s.execute(_AI_EXCLUDED)).scalars())
 
     async def set_ai_excluded(self, account_id: UUID, *, excluded: bool) -> bool:
         params = {"id": account_id, "excluded": excluded}
