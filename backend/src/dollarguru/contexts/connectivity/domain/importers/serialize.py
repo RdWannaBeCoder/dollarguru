@@ -17,6 +17,8 @@ from dollarguru.contexts.connectivity.domain.importers.model import (
     CsvShape,
     Needs,
     ParsedAccount,
+    ParsedGic,
+    ParsedPosition,
     ParsedRow,
     ParsedStatement,
     ParseResult,
@@ -24,7 +26,7 @@ from dollarguru.contexts.connectivity.domain.importers.model import (
 )
 from dollarguru.core.money import Money
 
-_ACCOUNT_MONEY = ("opening", "closing", "available", "total_debits", "total_credits")
+_ACCOUNT_MONEY = ("opening", "closing", "available", "total_debits", "total_credits", "cash")
 _ACCOUNT_DATES = ("closing_on", "period_from", "period_to")
 
 
@@ -48,6 +50,8 @@ def account_to_json(a: ParsedAccount) -> dict[str, Any]:
         "name": a.name,
         "kind": a.kind,
         "last4": a.last4,
+        "registered_plan": a.registered_plan,
+        "balances_in_text": a.balances_in_text,
     }
     out.update({k: _money(getattr(a, k)) for k in _ACCOUNT_MONEY})
     out.update({k: (v.isoformat() if (v := getattr(a, k)) else None) for k in _ACCOUNT_DATES})
@@ -62,6 +66,9 @@ def account_from_json(d: Mapping[str, Any]) -> ParsedAccount:
         name=d.get("name"),
         kind=d.get("kind"),
         last4=d.get("last4"),
+        registered_plan=d.get("registered_plan"),
+        balances_in_text=d.get("balances_in_text"),
+        cash=_read_money(d.get("cash")),
         opening=_read_money(d.get("opening")),
         closing=_read_money(d.get("closing")),
         closing_on=_read_date(d.get("closing_on")),
@@ -84,6 +91,7 @@ def row_to_json(r: ParsedRow) -> dict[str, Any]:
         "kind": r.kind,
         "confidence": None if r.confidence is None else str(r.confidence),
         "in_text_layer": r.in_text_layer,
+        "activity": r.activity,
     }
 
 
@@ -99,6 +107,79 @@ def row_from_json(d: Mapping[str, Any]) -> ParsedRow:
         kind=d.get("kind"),
         confidence=None if confidence is None else Decimal(confidence),
         in_text_layer=d.get("in_text_layer"),
+        activity=d.get("activity"),
+    )
+
+
+def _number(value: Decimal | None) -> str | None:
+    return None if value is None else format(value, "f")
+
+
+def _read_number(value: Any) -> Decimal | None:
+    return None if value is None else Decimal(value)
+
+
+def _day(value: date | None) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def position_to_json(p: ParsedPosition) -> dict[str, Any]:
+    return {
+        "account": p.account_key,
+        "name": p.name,
+        "symbol": p.symbol,
+        "units": _number(p.units),
+        "price": _number(p.price),
+        "value": _money(p.value),
+        "as_of": _day(p.as_of),
+        "book_cost": _money(p.book_cost),
+        "in_text_layer": p.in_text_layer,
+    }
+
+
+def position_from_json(d: Mapping[str, Any]) -> ParsedPosition:
+    return ParsedPosition(
+        account_key=str(d["account"]),
+        name=str(d["name"]),
+        symbol=d.get("symbol"),
+        units=_read_number(d.get("units")),
+        price=_read_number(d.get("price")),
+        value=_read_money(d.get("value")),
+        as_of=_read_date(d.get("as_of")),
+        book_cost=_read_money(d.get("book_cost")),
+        in_text_layer=d.get("in_text_layer"),
+    )
+
+
+def gic_to_json(g: ParsedGic) -> dict[str, Any]:
+    return {
+        "account": g.account_key,
+        "name": g.name,
+        "principal": g.principal.to_json(),
+        "rate_pct": _number(g.rate_pct),
+        "issued_on": _day(g.issued_on),
+        "matures_on": _day(g.matures_on),
+        "compounding": g.compounding,
+        "payout": g.payout,
+        "redeemable": g.redeemable,
+        "maturity_value": _money(g.maturity_value),
+        "in_text_layer": g.in_text_layer,
+    }
+
+
+def gic_from_json(d: Mapping[str, Any]) -> ParsedGic:
+    return ParsedGic(
+        account_key=str(d["account"]),
+        name=str(d["name"]),
+        principal=Money.from_json(d["principal"]),
+        rate_pct=_read_number(d.get("rate_pct")),
+        issued_on=_read_date(d.get("issued_on")),
+        matures_on=_read_date(d.get("matures_on")),
+        compounding=d.get("compounding"),
+        payout=d.get("payout"),
+        redeemable=d.get("redeemable"),
+        maturity_value=_read_money(d.get("maturity_value")),
+        in_text_layer=d.get("in_text_layer"),
     )
 
 
@@ -111,6 +192,8 @@ def statement_to_json(s: ParsedStatement) -> dict[str, Any]:
         "rows": [row_to_json(r) for r in s.rows],
         "date_format": s.date_format,
         "warnings": list(s.warnings),
+        "positions": [position_to_json(p) for p in s.positions],
+        "gics": [gic_to_json(g) for g in s.gics],
     }
 
 
@@ -123,6 +206,8 @@ def statement_from_json(d: Mapping[str, Any]) -> ParsedStatement:
         rows=tuple(row_from_json(r) for r in d["rows"]),
         date_format=d.get("date_format"),
         warnings=tuple(d.get("warnings") or ()),
+        positions=tuple(position_from_json(p) for p in d.get("positions") or ()),
+        gics=tuple(gic_from_json(g) for g in d.get("gics") or ()),
     )
 
 

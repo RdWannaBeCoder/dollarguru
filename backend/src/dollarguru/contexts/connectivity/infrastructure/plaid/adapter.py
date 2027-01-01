@@ -1,15 +1,17 @@
 """The `plaid` source adapter (docs/specs/M1.3.md §3.4).
 
 Fetch order per run: the Item's status and products, then `/transactions/sync` pages, then
-`/accounts/get` (every shared account, also those without transactions), then
-investments (holdings and investment transactions) and liabilities, each at most once a day
-(investments again on a manual sync). Every yielded page carries the cursor to resume right
-after it, including the stage the run had reached, so a crash after page N resumes at N+1
-(NFR-034); the run's last page returns the stage to the start.
+`/accounts/get` (every shared account, also those without transactions), then holdings,
+investment activity and liabilities. Holdings and activity are asked for at most once a day,
+whatever the answer, and again on a manual sync; liabilities are read once a day.
+Every yielded page carries the cursor to resume right after it, including the stage the run had
+reached, so a crash after page N resumes at N+1 (NFR-034); the run's last page returns the stage
+to the start.
 
 Transactions come first in every run, also in one that resumes a later stage. Investments and
 liabilities are optional: when Plaid can't serve them the run goes on, leaves a note, and asks
-again next time (M1.3 §16). Only an error that needs the person (sign in again) stops the run.
+again later (M1.3 §16, M1.4 §3.3). Only an error that needs the person (sign in again) stops the
+run.
 
 Plaid's rule for `/transactions/sync`: if a page fails mid-loop with
 TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION, restart from the cursor the loop started with.
@@ -53,6 +55,7 @@ log = logging.getLogger(__name__)
 
 MAX_RESTARTS = 3  # mutation-during-pagination restarts per run before giving up
 FIRST_INVESTMENT_HISTORY = timedelta(days=730)  # Plaid returns at most 24 months
+OK = "OK"  # the result code of an optional call that answered
 INVESTMENT_OVERLAP = timedelta(days=30)  # re-read recent activity: late postings and fixes
 
 
@@ -109,23 +112,23 @@ class PlaidAdapter:
             # Investment and mortgage accounts are not in /transactions/sync, and their own
             # products can fail: list every account the person shared, with its balance.
             accounts = self._accounts(ctx, token, state)
-            async for page in self._optional("accounts", accounts, state, state.stage):
+            async for page in self._optional("accounts", accounts, state, state):
                 state = wire.Cursor.load(page.cursor)
                 yield page
-            if state.stage == "inv" and not self._wants_investments(ctx, products, state):
-                state = replace(state, stage="liab")
             if state.stage in {"inv", "inv_txn"}:
-                investments = self._investments(ctx, token, state)
-                async for page in self._optional("investments", investments, state, "liab"):
+                async for page in self._investments(ctx, token, products, state):
                     state = wire.Cursor.load(page.cursor)
                     yield page
+                state = replace(state, stage="liab", inv_off=0)
             if state.stage == "liab" and (
                 "liabilities" in products
                 and "liabilities" not in state.skip
                 and state.liab_on != today
             ):
                 liabilities = self._liabilities(ctx, token, state, today)
-                async for page in self._optional("liabilities", liabilities, state, "end"):
+                async for page in self._optional(
+                    "liabilities", liabilities, state, replace(state, stage="end")
+                ):
                     state = wire.Cursor.load(page.cursor)
                     yield page
             if state.stage is not None:  # close the run: the next one starts from the top
@@ -135,10 +138,9 @@ class PlaidAdapter:
 
     @staticmethod
     async def _optional(
-        product: str, pages: AsyncIterator[FetchPage], state: wire.Cursor, after: str | None
+        product: str, pages: AsyncIterator[FetchPage], state: wire.Cursor, failed: wire.Cursor
     ) -> AsyncIterator[FetchPage]:
-        """`pages`, but a failure at Plaid moves on to the stage `after` instead of ending the
-        run. The once-a-day marks stay unset, so the next run asks for the product again."""
+        """`pages`, but a failure at Plaid moves on to `failed` instead of ending the run."""
         try:
             async for page in pages:
                 state = wire.Cursor.load(page.cursor)
@@ -148,15 +150,29 @@ class PlaidAdapter:
             if error.code in _NEEDS_PERSON:
                 raise
             log.warning("plaid %s not read: %s", product, error.detail)
-            if after != state.stage:
-                state = replace(state, stage=after, inv_off=0)
-            yield FetchPage([], [], state.dump(), note=f"{product}: {error.detail}")
+            # Balances of earlier pages stay recorded as stored.
+            failed = replace(failed, bal=state.bal)
+            code = exc.error_code if isinstance(exc, PlaidApiError) else "TRANSPORT"
+            yield FetchPage(
+                [],
+                [],
+                failed.dump(),
+                note=f"{product}: {error.detail}",
+                results={product: code or "UNKNOWN"},
+            )
 
     @staticmethod
-    def _wants_investments(ctx: FetchContext, products: frozenset[str], state: wire.Cursor) -> bool:
-        if "investments" not in products or "investments" in state.skip:
+    def _wants(
+        ctx: FetchContext,
+        products: frozenset[str],
+        state: wire.Cursor,
+        product: str,
+        asked_on: date | None,
+    ) -> bool:
+        """Ask for `product` at most once a day, and again on Sync now."""
+        if "investments" not in products or {"investments", product} & set(state.skip):
             return False
-        return state.inv_on != ctx.as_of.date() or ctx.trigger == "manual"
+        return asked_on != ctx.as_of.date() or ctx.trigger == "manual"
 
     async def _products(self, token: SecretValue) -> frozenset[str]:
         """The Item's products; an Item error (login required, ...) stops the run here."""
@@ -229,24 +245,50 @@ class PlaidAdapter:
         yield FetchPage(items, accounts, state.dump())
 
     async def _investments(
-        self, ctx: FetchContext, token: SecretValue, state: wire.Cursor
+        self,
+        ctx: FetchContext,
+        token: SecretValue,
+        products: frozenset[str],
+        state: wire.Cursor,
     ) -> AsyncIterator[FetchPage]:
         today = ctx.as_of.date()
+        # Holdings and activity are separate products at the bank's side too: one can fail for
+        # days while the other works, so neither waits for the other (M1.4 §3.3).
         if state.stage == "inv":
-            try:
-                holdings = await self._gateway.get_holdings(token)
-            except PlaidApiError as exc:
-                if exc.error_code in wire.PRODUCT_MISSING:
-                    yield _skip(replace(state, stage="liab"), "investments")
-                    return
-                if exc.error_code == "PRODUCT_NOT_READY":
-                    yield FetchPage([], [], replace(state, stage="liab").dump())  # next run
-                    return
-                raise
-            accounts, items, state = _accounts_and_balances(holdings, ctx, state)
-            items.extend(wire.holding_items(holdings, ctx.as_of))
+            if self._wants(ctx, products, state, "holdings", state.hold_on):
+                tried = replace(state, hold_on=today, stage="inv_txn", inv_off=0)
+                holdings = self._holdings(ctx, token, state, tried)
+                async for page in self._optional("holdings", holdings, state, tried):
+                    state = wire.Cursor.load(page.cursor)
+                    yield page
             state = replace(state, stage="inv_txn", inv_off=0)
-            yield FetchPage(items, accounts, state.dump())
+        # A run that stopped between two pages of activity finishes them first.
+        if state.inv_off or self._wants(ctx, products, state, "activity", state.inv_on):
+            tried = replace(state, inv_on=today, stage="liab", inv_off=0)
+            activity = self._activity(ctx, token, state, tried)
+            async for page in self._optional("activity", activity, state, tried):
+                yield page
+
+    async def _holdings(
+        self, ctx: FetchContext, token: SecretValue, state: wire.Cursor, done: wire.Cursor
+    ) -> AsyncIterator[FetchPage]:
+        try:
+            body = await self._gateway.get_holdings(token)
+        except PlaidApiError as exc:
+            page = _not_offered(exc, "holdings", state, done)
+            if page is None:
+                raise
+            yield page
+            return
+        accounts, items, state = _accounts_and_balances(body, ctx, state)
+        items.extend(wire.holding_items(body, ctx.as_of))
+        cursor = replace(done, bal=state.bal).dump()
+        yield FetchPage(items, accounts, cursor, results={"holdings": OK})
+
+    async def _activity(
+        self, ctx: FetchContext, token: SecretValue, state: wire.Cursor, done: wire.Cursor
+    ) -> AsyncIterator[FetchPage]:
+        today = ctx.as_of.date()
         start = (
             state.inv_from - INVESTMENT_OVERLAP
             if state.inv_from
@@ -258,21 +300,20 @@ class PlaidAdapter:
                 body = await self._gateway.get_investment_transactions(token, start, today, offset)
             except PlaidApiError as exc:
                 # Teams created after 2026-11-18 get PRODUCT_NOT_READY here until Plaid has the
-                # history (no webhook tells us); inv_from and inv_on stay, so the next run asks.
-                if exc.error_code == "PRODUCT_NOT_READY":
-                    yield FetchPage([], [], replace(state, stage="liab", inv_off=0).dump())
-                    return
-                raise
+                # history (no webhook tells us).
+                page = _not_offered(exc, "activity", state, done)
+                if page is None:
+                    raise
+                yield page
+                return
             batch = wire.activity_items(body, ctx.as_of)
             offset += len(body.get("investment_transactions") or [])
-            done = not batch or offset >= int(body.get("total_investment_transactions") or 0)
-            if done:
-                state = replace(state, stage="liab", inv_off=0, inv_from=today, inv_on=today)
-            else:
-                state = replace(state, inv_off=offset)
-            yield FetchPage(batch, [], state.dump())
-            if done:
+            if not batch or offset >= int(body.get("total_investment_transactions") or 0):
+                cursor = replace(done, inv_from=today).dump()
+                yield FetchPage(batch, [], cursor, results={"activity": OK})
                 return
+            state = replace(state, inv_off=offset)
+            yield FetchPage(batch, [], state.dump())
 
     async def _liabilities(
         self, ctx: FetchContext, token: SecretValue, state: wire.Cursor, today: date
@@ -281,14 +322,16 @@ class PlaidAdapter:
             body = await self._gateway.get_liabilities(token)
         except PlaidApiError as exc:
             if exc.error_code in wire.PRODUCT_MISSING:
-                yield _skip(replace(state, stage="end"), "liabilities")
+                page = _skip(replace(state, stage="end"), "liabilities")
+                yield replace(page, results={"liabilities": exc.error_code})
                 return
             if exc.error_code == "PRODUCT_NOT_READY":
                 return
             raise
         accounts, items, state = _accounts_and_balances(body, ctx, state)
         items.extend(wire.liability_items(body, ctx.as_of))
-        yield FetchPage(items, accounts, replace(state, liab_on=today, stage="end").dump())
+        cursor = replace(state, liab_on=today, stage="end").dump()
+        yield FetchPage(items, accounts, cursor, results={"liabilities": OK})
 
     def repair(self, error: ErrorCode | None) -> RepairAction:
         match error:
@@ -327,6 +370,24 @@ def _accounts_and_balances(
             items.append(balance)
     kept, state = state.new_balances(items)
     return accounts, kept, state
+
+
+def _not_offered(
+    exc: PlaidApiError, product: str, state: wire.Cursor, done: wire.Cursor
+) -> FetchPage | None:
+    """The page for a refusal that is not a failure; None for a real failure."""
+    code = exc.error_code
+    if code in wire.PRODUCT_MISSING:
+        # "No investment accounts" is true of both calls; any other refusal is this call's own.
+        skip = "investments" if code == "NO_INVESTMENT_ACCOUNTS" else product
+        page = _skip(done, skip)
+    elif code == "PRODUCT_NOT_READY":
+        # Still being gathered: not marked as asked, so the next run asks again.
+        asked = replace(done, hold_on=state.hold_on, inv_on=state.inv_on)
+        page = FetchPage([], [], asked.dump(), note=f"{product}: NOT_READY")
+    else:
+        return None
+    return replace(page, results={product: code})
 
 
 def _skip(state: wire.Cursor, product: str) -> FetchPage:

@@ -45,6 +45,43 @@ def money(amount: str) -> dict[str, str]:
     return {"amount": amount, "currency": "CAD"}
 
 
+def test_changing_the_plan_files_linked_contributions_again(led: Ledger) -> None:
+    """M1.4 §2, item 2: an account Plaid or a statement gave no plan gets one by hand."""
+    account = f"/v1/accounts/{uid('account', 'summit_resp')}"
+    try:
+        led.classify()
+        november, december = txn("t1101_resp"), txn("t1201_resp")
+        assert led.shown(november)[0] == "savings_resp"
+        led.edit(december, category_id=led.category("dining"))
+        before = len(led.events())
+        out = led.send("PATCH", account, {"registered_plan": "FHSA"})
+        assert out["registered_plan"] == "FHSA"
+        [event] = led.events()[before:]
+        assert (event["from"], event["to"]) == ("2026-11-01", "2026-12-01")
+        led.classify()
+        assert led.shown(november)[0] == "savings_fhsa"
+        assert led.shown(december)[0] == "dining"  # a person's choice stays
+        # No plan: the bank's wording still says RESP, so that is kept.
+        cleared = led.send("PATCH", account, {"clear_registered_plan": True})
+        assert cleared["registered_plan"] is None
+        led.classify()
+        assert led.shown(november)[0] == "savings_resp"
+        # A nickname changes nothing about the transfers.
+        before = len(led.events())
+        led.send("PATCH", account, {"nickname": "Education"})
+        assert len(led.events()) == before
+        led.send("PATCH", account, {"registered_plan": "SAVINGS"}, 422)
+        led.send("PATCH", account, {"registered_plan": "TFSA", "clear_registered_plan": True}, 422)
+        chequing = f"/v1/accounts/{uid('account', 'nb_chequing')}"
+        led.send("PATCH", chequing, {"registered_plan": "TFSA"}, 422)
+        # Turning it into another kind of account takes the plan away.
+        led.send("PATCH", account, {"registered_plan": "RESP"})
+        assert led.send("PATCH", account, {"kind": "depository"})["registered_plan"] is None
+    finally:
+        body = {"kind": "investment", "registered_plan": "RESP", "clear_nickname": True}
+        led.send("PATCH", account, body)
+
+
 # ---------------------------------------------------------------------------------------- edits
 
 

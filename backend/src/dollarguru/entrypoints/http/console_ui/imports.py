@@ -23,13 +23,18 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict
 from pydantic import Field as PydanticField
-from starlette.datastructures import UploadFile
+from starlette.datastructures import FormData, UploadFile
 
 from dollarguru.contexts.connectivity.application import entries, health, imports
 from dollarguru.contexts.connectivity.application.import_ports import BatchRow
 from dollarguru.contexts.connectivity.domain.importers.model import MAX_BYTES, StatementError
 from dollarguru.contexts.identity.application import households as svc
-from dollarguru.contexts.ledger.application.accounts import ACCOUNT_KINDS, LedgerError
+from dollarguru.contexts.ledger.application.accounts import (
+    ACCOUNT_KINDS,
+    REGISTERED_PLANS,
+    AccountPatch,
+    LedgerError,
+)
 from dollarguru.contexts.ledger.application.projection import TXN_KINDS
 from dollarguru.core.currency import DEFAULT_CURRENCIES
 from dollarguru.core.errors import MoneyError
@@ -47,7 +52,7 @@ from dollarguru.entrypoints.http.console_ui.connectivity import _base, _can_mana
 from dollarguru.entrypoints.http.console_ui.forms import Field, FormSpec, FormState, parse
 from dollarguru.entrypoints.http.console_ui.pages import _actor as identity_actor
 from dollarguru.entrypoints.http.console_ui.security import ConsoleUser, User, render
-from dollarguru.entrypoints.http.imports import claude_limits, detail_out
+from dollarguru.entrypoints.http.imports import claude_limits, detail_out, investments_out
 from dollarguru.entrypoints.http.wiring import make_tx
 
 router = APIRouter(prefix="/console", include_in_schema=False)
@@ -72,8 +77,19 @@ MESSAGES = {
     "not_found": "Not found.",
     "conflict": "That is not possible in this import's current state.",
     "invalid_input": "Check the values and try again.",
+    "bad_type": "Only an investment or GIC account can be a registered plan.",
     "invalid_money": "Amounts are plain numbers like -12.50.",
     "permission_denied": "Your role may not change accounts.",
+}
+
+
+# What a statement check is called when it fails.
+CHECK_WORDS = {
+    "reconciliation": "opening balance and rows don't add up to the closing balance",
+    "positions_total": "holdings and cash don't add up to the closing value",
+    "unit_price": "units times price isn't the printed value",
+    "gic_dates": "a GIC matures before it is issued",
+    "text_layer": "a number isn't printed in the PDF",
 }
 
 
@@ -109,6 +125,8 @@ def _code(exc: Exception) -> str:
         return exc.code
     if isinstance(exc, health.NotFoundError):
         return "not_found"
+    if isinstance(exc, health.InvalidInputError):  # here only the type form raises it
+        return "bad_type"
     if isinstance(exc, MoneyError | ValueError):
         return "invalid_money"
     return "conflict"
@@ -210,6 +228,7 @@ async def import_page(
         ws = _workspace(request).on(session, hh)
         try:
             preview = await imports.preview(ws, hh, batch_id)
+            found = investments_out(batch_id, await imports.investments(ws, hh, batch_id))
         except imports.ImportFlowError as exc:
             raise HTTPException(exc.status, {"code": exc.code, "message": str(exc)}) from None
         accounts = await health.accounts_overview(ws, hh)
@@ -219,6 +238,14 @@ async def import_page(
     return render(
         "import_detail.html",
         d=detail,
+        inv=found,
+        activity={r.index: r for r in found.rows},
+        has_buys=any(
+            r.activity == "buy" and page * ROWS_PER_PAGE <= r.index < (page + 1) * ROWS_PER_PAGE
+            for r in found.rows
+        ),
+        plans={a.key: a.registered_plan for a in found.accounts},
+        check_words=CHECK_WORDS,
         page=page,
         pages=max(1, -(-detail.rows_total // ROWS_PER_PAGE)),
         targets={
@@ -267,6 +294,26 @@ def _mapping(form: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
+async def _outside(
+    request: Request, user: ConsoleUser, batch_id: UUID, form: FormData
+) -> list[int] | None:
+    """The purchases ticked on this page of rows, plus the earlier choice on the other pages."""
+    hh = _household(user)
+    page = str(form["outside_page"])
+    if hh is None or not page.isdigit():
+        return None
+    ticked = {int(v) for v in form.getlist("outside") if isinstance(v, str) and v.isdigit()}
+    async with household_scope(
+        request.app.state.session_factory, hh, user_id=user.principal.user_id
+    ) as session:
+        try:
+            view = await imports.investments(_workspace(request).on(session, hh), hh, batch_id)
+        except imports.ImportFlowError:
+            return None  # the answer itself reports it
+    elsewhere = {r.index for r in view.rows if r.outside and r.index // ROWS_PER_PAGE != int(page)}
+    return sorted(ticked | elsewhere)
+
+
 @router.post("/imports/{batch_id}/answer")
 async def answer(request: Request, user: User, batch_id: UUID) -> Response:
     form = await request.form()
@@ -281,7 +328,9 @@ async def answer(request: Request, user: User, batch_id: UUID) -> Response:
         if str(k).startswith("target:") and str(v)
     }
     date_format = str(form.get("date_format") or "").strip() or None
+    outside = await _outside(request, user, batch_id, form) if "outside_page" in form else None
     answers = imports.Answers(
+        outside_rows=outside,
         date_format=date_format,
         mapping=mapping,
         save_mapping=form.get("save_mapping") in ("on", "true", "1"),
@@ -303,11 +352,14 @@ async def import_action(
 ) -> Response:
     form = await request.form()
     force = form.get("force") in ("on", "true", "1")
+    keep = form.get("include_positions") in ("on", "true", "1")
     actor = _actor(user)
 
     async def go(ws: BoundWorkspace, hh: UUID) -> object:
         if action == "commit":
-            return await imports.commit(ws, hh, batch_id, actor=actor, force=force)
+            return await imports.commit(
+                ws, hh, batch_id, actor=actor, force=force, include_positions=keep
+            )
         if action == "undo":
             return await imports.undo(ws, hh, batch_id, actor=actor)
         if action == "discard":
@@ -372,6 +424,25 @@ def account_spec(people: list[tuple[str, str]]) -> FormSpec:
                   choices=[("shared", "Shared"), ("private", "Private")]),
             Field("opening_balance", "Opening balance", help="Optional, e.g. 2500.00"),
             Field("opening_on", "Balance date", kind="date"),
+        ],
+    )  # fmt: skip
+
+
+class TypeForm(_In):
+    kind: str
+    registered_plan: str | None = None
+
+
+def type_spec(account_id: UUID) -> FormSpec:
+    label = {"fixed_income_holder": "GICs and bonds", "investment": "Investments"}
+    kinds = [(k, label.get(k, k.replace("_", " ").capitalize())) for k in sorted(ACCOUNT_KINDS)]
+    plans = [("", "None"), *((p, p.replace("_", " ")) for p in sorted(REGISTERED_PLANS))]
+    return FormSpec(
+        "type", "Type and plan", f"/console/accounts/{account_id}/type", "Save type", TypeForm,
+        [
+            Field("kind", "Type", kind="select", required=True, choices=kinds),
+            Field("registered_plan", "Registered plan", kind="select", choices=plans,
+                  help="Only for investments and GICs. Contributions to it are filed again."),
         ],
     )  # fmt: skip
 
@@ -535,7 +606,7 @@ async def _account_page(
     ) as session:
         ws = _workspace(request).on(session, hh)
         try:
-            view, _, routes = await health.account_detail(ws, hh, account_id)
+            view, findings, routes = await health.account_detail(ws, hh, account_id)
             txns = await health.transactions(
                 ws, hh, account_id, before=None, limit=50, include_superseded=False
             )
@@ -544,12 +615,16 @@ async def _account_page(
                 status.HTTP_404_NOT_FOUND, {"code": "not_found", "message": "no such account"}
             ) from None
     forms = forms or {}
+    a = view.account
+    current = {"kind": a.kind, "registered_plan": a.registered_plan or ""}
     return render(
         "account_detail.html",
         status_code=status_code,
         view=view,
         routes=routes,
         txns=txns,
+        guessed=any(f.check == "unmapped_subtype" for f in findings),
+        type=forms.get("type") or FormState(type_spec(account_id), current),
         balance=forms.get("balance") or FormState(balance_spec(account_id)),
         txn=forms.get("txn") or FormState(txn_spec(account_id)),
         can_manage=_can_manage(user),
@@ -599,6 +674,27 @@ async def _account_form(
             request, user, account_id, {spec.id: failed}, status.HTTP_409_CONFLICT
         )
     return _see(f"/console/accounts/{account_id}")
+
+
+@router.post("/accounts/{account_id}/type")
+async def set_type(request: Request, user: User, account_id: UUID) -> Response:
+    def action(
+        model: BaseModel, _currency: str
+    ) -> Callable[[BoundWorkspace, UUID], Awaitable[Any]]:
+        if not isinstance(model, TypeForm):  # parse used this form's model; never reached
+            raise TypeError(type(model).__name__)
+        patch = AccountPatch(
+            kind=model.kind,
+            registered_plan=model.registered_plan,
+            clear_registered_plan=model.registered_plan is None,
+        )
+
+        async def go(ws: BoundWorkspace, hh: UUID) -> None:
+            await health.patch_account(ws, hh, account_id, patch, actor=_actor(user))
+
+        return go
+
+    return await _account_form(request, user, account_id, type_spec(account_id), action)
 
 
 @router.post("/accounts/{account_id}/balances")

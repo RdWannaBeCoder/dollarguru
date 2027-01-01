@@ -14,7 +14,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-ENGINE_VERSION = "plaid_mapping/2"
+from dollarguru.engines import investment_flows
+
+ENGINE_VERSION = "plaid_mapping/3"
 
 # Plaid investment subtypes that are registered plans in Canada (or the US, for Phase 5),
 # mapped to our `registered_plan` enum. Plaid's names: https://plaid.com/docs/api/accounts/
@@ -113,9 +115,9 @@ def map_account(plaid_type: str | None, subtype: str | None) -> Mapped:
     t = (plaid_type or "").strip().lower()
     s = (subtype or "").strip().lower()
     if t in {"investment", "brokerage"}:
-        if s in REGISTERED:
-            return Mapped("investment", REGISTERED[s], known=True)
-        return Mapped("investment", None, known=s in UNREGISTERED_INVESTMENT)
+        kind = "fixed_income_holder" if s == "gic" else "investment"
+        known = s in REGISTERED or s in UNREGISTERED_INVESTMENT
+        return Mapped(kind, REGISTERED.get(s), known)
     if t == "depository":
         return Mapped("depository", None, known=s in DEPOSITORY)
     if t == "credit":
@@ -277,4 +279,6 @@ def map_category(detailed: str | None, confidence: str | None) -> str | None:
     """Our category key for a confident Plaid category, else None."""
     if detailed is None or confidence not in CONFIDENT:
         return None
+    if detailed in investment_flows.ALL_CODES:
+        return "transfer"  # money into or out of an investment account (M1.4 §3.2)
     return CATEGORY_BY_PFC.get(detailed)

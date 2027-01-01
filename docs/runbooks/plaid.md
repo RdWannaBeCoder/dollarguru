@@ -57,6 +57,30 @@ an hour: the worker syncs again at 5 min, 30 min and 2 h.
   If it ever disagrees with the Dashboard (**Usage**), correct it with `plaid set-count`; after
   upgrading to a paid plan raise the cap with `plaid set-cap --env production --cap 100`.
 
+### Investments
+
+Holdings and investment activity are two separate calls. If one fails, the other still runs. Each
+is made at most once a day, and again on **Sync now**. Console › Ops › Sync lists how each call
+answered (`OK` or Plaid's code).
+
+- Contributions, withdrawals and grants become transactions and link to the bank side.
+- "We don't recognise this account type": confirm or change it on the account's page in the
+  console. Set a missing registered plan (TFSA, RESP, …) there too.
+
+After deploying M1.4, once, on the server Mac:
+
+```sh
+HH=$(docker exec -u postgres dollarguru-prod-postgres-1 \
+  psql -d dollarguru -Atqc "SELECT id FROM household ORDER BY created_at LIMIT 1")
+dgcli() { docker exec dollarguru-prod-worker-1 python -m dollarguru.entrypoints.cli "$@"; }
+# 1. Press Sync now on each bank in the app, and wait a few minutes.
+dgcli reproject --household "$HH"            # 2. activity stored before this version; no Plaid calls
+dgcli plaid investments --household "$HH"    # 3. result codes and counts
+```
+
+The report holds bank names, codes, types and counts, never account names, amounts or numbers, so
+it is safe to share.
+
 ## 4. Repair ("needs attention")
 
 | What the app says | Why | Do |

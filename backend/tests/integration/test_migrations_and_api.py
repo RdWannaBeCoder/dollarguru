@@ -74,6 +74,44 @@ def test_categorization_downgrade_drops_the_rows_the_old_schema_refuses(
     assert forced == (4,)
 
 
+def test_investments_downgrade_with_rows_the_old_schema_refuses(
+    fresh_db_factory: Callable[[], Urls],
+) -> None:
+    """0014 down: one file consent may stay active, and the new finding kind goes."""
+    urls = fresh_db_factory()
+    cfg = alembic_config(urls.owner)
+    command.upgrade(cfg, "head")
+    with psycopg.connect(urls.admin) as conn:
+        conn.execute("INSERT INTO currency (code, name, minor_units) VALUES ('CAD', 'x', 2)")
+    hh, account = new_household(urls.admin), uuid.uuid4()
+    with psycopg.connect(urls.admin) as conn:
+        for n in range(3):
+            conn.execute(
+                "INSERT INTO consent (id, household_id, kind, scope, granted_at) VALUES "
+                "(gen_random_uuid(), %s, 'llm_document_extraction', %s, now())",
+                (hh, f'{{"document_id": "{n}"}}'),
+            )
+        conn.execute(
+            "INSERT INTO account (id, household_id, name, kind, currency) "
+            "VALUES (%s, %s, 'x', 'investment', 'CAD')",
+            (account, hh),
+        )
+        conn.execute(
+            "INSERT INTO data_quality_finding (id, household_id, account_id, check_kind, detail, "
+            "status, engine_version, inputs_hash, first_seen_at, last_seen_at) VALUES "
+            "(gen_random_uuid(), %s, %s, 'unmapped_subtype', '{}', 'open', 'x', 'x', now(), now())",
+            (hh, account),
+        )
+    command.downgrade(cfg, "0013_ledger_edits")
+    with psycopg.connect(urls.admin) as conn:
+        assert one(conn, "SELECT count(*) FROM consent") == 3
+        assert one(conn, "SELECT count(*) FROM consent WHERE revoked_at IS NULL") == 1
+        assert one(conn, "SELECT count(*) FROM data_quality_finding") == 0
+        forced = "relname IN ('consent', 'data_quality_finding') AND relforcerowsecurity"
+        assert one(conn, f"SELECT count(*) FROM pg_class WHERE {forced}") == 2
+    command.upgrade(cfg, "head")
+
+
 def test_committed_schema_snapshot_is_current(urls: Urls) -> None:
     assert OUTPUT.read_text(encoding="utf-8") == snapshot(urls.owner), (
         "docs/schema/current.sql is stale: run `make schema` against a migrated database"

@@ -564,6 +564,112 @@ def test_a_joint_account_seen_twice_is_a_secondary_route_until_promoted(env: Env
         assert routes["routes"][0]["action"] == "import_statement"
 
 
+class Scotia(FakePlaid):
+    """Holdings fail, activity works, and one account's type is not in our table."""
+
+    def _body(self, extra: dict[str, Any]) -> dict[str, Any]:
+        body = super()._body(extra)
+        for a in body["accounts"]:
+            a["account_id"] = a["account_id"].replace("pl-", "sc-")
+            if a["subtype"] == "tfsa":
+                a["subtype"] = "qshr"
+        for t in body.get("investment_transactions") or []:
+            t["account_id"] = t["account_id"].replace("pl-", "sc-")
+            t["investment_transaction_id"] = "sc" + t["investment_transaction_id"]
+        if body.get("investment_transactions"):
+            body["investment_transactions"][0] |= {
+                "type": "cash",
+                "subtype": "contribution",
+                "name": "MONTHLY CONTRIBUTION",
+            }
+        for what in ("added", "modified", "removed"):
+            body.pop(what, None)
+        return body
+
+
+def test_investments_arrive_while_holdings_fail(  # noqa: PLR0915 - one story
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dollarguru.entrypoints import plaid_cli  # noqa: PLC0415
+
+    hh = env.hh.b
+    fake = Scotia(inv_page=10)
+    monkeypatch.setitem(INSTITUTION, "id", "ins_900002")  # no other test links this one
+    monkeypatch.setitem(INSTITUTION, "name", "Harbour Trust Test Bank")
+
+    def run(trigger: str, *, holdings: bool = False) -> None:
+        if not holdings:
+            fake.errors["get_holdings"] = api_error("INTERNAL_SERVER_ERROR", status=500)
+        out = _worker(
+            env, fake, lambda ws, linker, creds, op: sync.run_sync(ws, creds, hh, conn, trigger)
+        )
+        assert out.outcome == "success", out
+
+    def findings(c: TestClient) -> list[dict[str, Any]]:
+        found = c.get(f"/v1/accounts/{account}").json()["findings"]
+        return [f for f in found if f["check"] == "unmapped_subtype"]
+
+    with _client(env, hh) as c:
+        session = _link(c, env, fake, hh)
+        assert _finish(env, fake, hh, uuid.UUID(session["id"])) == "linked"
+        done = c.get(f"/v1/link-sessions/{session['id']}").json()
+        conn = uuid.UUID(done["connection_id"])
+        run("link")
+        rows = q(
+            env,
+            "SELECT t.description_raw, t.amount_minor, t.kind::text, t.account_id FROM txn t "
+            "JOIN account a ON a.id = t.account_id JOIN provider_account_link l "
+            "ON l.account_id = a.id WHERE l.connection_id = %s AND a.kind = 'investment'",
+            (conn,),
+        )
+        [(wording, amount, kind, account)] = rows  # the two purchases stay inside the account
+        assert (wording, amount, kind) == ("MONTHLY CONTRIBUTION", 30_100, "transfer")
+
+        # The type was guessed: asked once, and a dismissal lasts over the next syncs.
+        [finding] = findings(c)
+        assert finding["detail"] == {"subtype": "qshr"}
+        r = c.post(f"/v1/findings/{finding['id']}/dismiss")
+        assert r.status_code == 200, r.text
+        run("manual")
+        assert findings(c) == []
+        # Asked again after a reset of that answer, then confirmed: closed for good.
+        with psycopg.connect(env.urls.admin) as db:
+            db.execute("DELETE FROM data_quality_finding WHERE account_id = %s", (account,))
+        run("manual")
+        assert len(findings(c)) == 1
+        path = f"/v1/accounts/{account}/confirm-type"
+        with _client(env, env.hh.a) as other:
+            assert other.post(path).status_code == 404
+        with _client(env, hh, role="viewer") as viewer:
+            assert viewer.post(path).status_code == 403
+        assert c.post(path).json()["kind"] == "investment"
+        assert findings(c) == []
+        run("manual", holdings=True)
+        assert findings(c) == []
+
+    # The counts a person can paste: codes and types, no account name, amount or number.
+    monkeypatch.setattr(plaid_cli, "load_kek", lambda: KEK)
+    monkeypatch.setattr(DatabaseSettings, "load", lambda: DatabaseSettings(app_url=env.urls.app))
+    report: Any = asyncio.run(plaid_cli._investments(hh))
+    [mine] = [r for r in report if "investment / qshr" in r["accounts"]]
+    assert mine["bank"] == "unknown"  # not one of our reference banks
+    assert mine["calls"]["holdings"]["result"] == "OK"
+    assert mine["accounts"]["investment / qshr"] == 1
+    assert mine["activity"] == [
+        {"type": "buy / buy", "rows": 2, "in_ledger": 0, "recognised": True},
+        {"type": "cash / contribution", "rows": 1, "in_ledger": 1, "recognised": True},
+    ]
+    assert mine["holdings"] == {"cash": 1, "etf": 1}
+    assert "TFSA" not in str(report)
+    assert "301" not in str(report)
+    # Operations sees how the calls answered, without whose they were.
+    with psycopg.connect(env.urls.ops) as ops:
+        codes = ops.execute("SELECT product_results ->> 'holdings' FROM sync_run").fetchall()
+        assert ("INTERNAL_SERVER_ERROR",) in codes
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            ops.execute("SELECT household_id FROM sync_run")
+
+
 def test_cli_budget_commands(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     from dollarguru.entrypoints import plaid_cli  # noqa: PLC0415
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "DollarGuru API",
     "description": "Personal finance intelligence for Canadian households. Read-only: DollarGuru never moves money. Errors are `{code, message}`; money is a decimal string.",
-    "version": "0.7.1"
+    "version": "0.8.0"
   },
   "paths": {
     "/v1/auth/challenge": {
@@ -1950,7 +1950,7 @@
           "connectivity"
         ],
         "summary": "Update Account",
-        "description": "Edit nickname, type or subtype (FR-002), or hide the account (history is kept).",
+        "description": "Edit nickname, type, subtype or registered plan (FR-002), or hide the account (history is\nkept). Changing the type or plan files its linked transfers again.",
         "operationId": "updateAccount",
         "parameters": [
           {
@@ -1992,6 +1992,121 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account_id}/confirm-type": {
+      "post": {
+        "tags": [
+          "connectivity"
+        ],
+        "summary": "Confirm Account Type",
+        "description": "The type we guessed for an account the bank describes in a way we don't know is right.",
+        "operationId": "confirmAccountType",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4773,6 +4888,103 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/imports/{import_id}/investments": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Investments",
+        "description": "What an investment statement or GIC confirmation adds to the preview. Its own resource,\nbecause installed apps decode the preview strictly. Empty lists for any other statement.",
+        "operationId": "getImportInvestments",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Import Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportInvestmentsOut"
                 }
               }
             }
@@ -9792,11 +10004,48 @@
               }
             ],
             "title": "Hidden"
+          },
+          "registered_plan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered Plan",
+            "description": "TFSA, RRSP, SPOUSAL_RRSP, FHSA, RESP, RRIF, LIRA, LIF, RDSP or DPSP, for an investment or GIC account. A sync never changes it back."
+          },
+          "clear_registered_plan": {
+            "type": "boolean",
+            "title": "Clear Registered Plan",
+            "description": "The account is no plan",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "AccountUpdate"
+      },
+      "ActivityName": {
+        "type": "string",
+        "enum": [
+          "contribution",
+          "deposit",
+          "withdrawal",
+          "grant",
+          "buy",
+          "sell",
+          "dividend",
+          "interest",
+          "reinvestment",
+          "fee",
+          "tax",
+          "position_transfer",
+          "other"
+        ]
       },
       "AiExclusionIn": {
         "properties": {
@@ -10473,6 +10722,12 @@
             ],
             "title": "Names",
             "description": "Names for the accounts whose target is \"new\": file account key → name. Left out: the bank and account type."
+          },
+          "include_positions": {
+            "type": "boolean",
+            "title": "Include Positions",
+            "description": "Also keep the positions and GIC terms of `GET /v1/imports/{id}/investments`. Send true only after showing them. They never change a balance.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -11619,6 +11874,37 @@
         ],
         "title": "ImportAccountOut"
       },
+      "ImportActivityOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "description": "The row's index in `GET /v1/imports/{id}`"
+          },
+          "activity": {
+            "$ref": "#/components/schemas/ActivityName"
+          },
+          "enters_ledger": {
+            "type": "boolean",
+            "title": "Enters Ledger",
+            "description": "False: it happens inside the account"
+          },
+          "from_outside": {
+            "type": "boolean",
+            "title": "From Outside",
+            "description": "A purchase you marked as paid from outside"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "index",
+          "activity",
+          "enters_ledger",
+          "from_outside"
+        ],
+        "title": "ImportActivityOut"
+      },
       "ImportAnswers": {
         "properties": {
           "date_format": {
@@ -11701,6 +11987,23 @@
               }
             ],
             "title": "Person Id"
+          },
+          "outside_rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "minimum": 0.0
+                },
+                "type": "array",
+                "maxItems": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Rows",
+            "description": "Indexes of every purchase on an investment account that was paid from outside it, so it counts as a contribution. Replaces the earlier choice."
           }
         },
         "additionalProperties": false,
@@ -11785,6 +12088,219 @@
           "mapping_needed"
         ],
         "title": "ImportDetailOut"
+      },
+      "ImportGicOut": {
+        "properties": {
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "rate_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Percent",
+            "description": "As printed: \"4.25\" is 4.25% a year"
+          },
+          "issued_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued On"
+          },
+          "matures_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matures On"
+          },
+          "compounding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compounding"
+          },
+          "payout": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payout"
+          },
+          "redeemable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redeemable"
+          },
+          "maturity_value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when printed, never calculated"
+          },
+          "flagged": {
+            "type": "boolean",
+            "title": "Flagged"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account",
+          "name",
+          "principal",
+          "rate_percent",
+          "issued_on",
+          "matures_on",
+          "compounding",
+          "payout",
+          "redeemable",
+          "maturity_value",
+          "flagged"
+        ],
+        "title": "ImportGicOut"
+      },
+      "ImportInvestmentAccountOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "registered_plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered Plan",
+            "description": "Proposed for a new account"
+          },
+          "cash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "registered_plan",
+          "cash"
+        ],
+        "title": "ImportInvestmentAccountOut"
+      },
+      "ImportInvestmentsOut": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Import Id"
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/ImportInvestmentAccountOut"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportActivityOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/ImportPositionOut"
+            },
+            "type": "array",
+            "title": "Positions"
+          },
+          "gics": {
+            "items": {
+              "$ref": "#/components/schemas/ImportGicOut"
+            },
+            "type": "array",
+            "title": "Gics"
+          },
+          "positions_kept": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positions Kept",
+            "description": "null until the import is committed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "import_id",
+          "accounts",
+          "rows",
+          "positions",
+          "gics",
+          "positions_kept"
+        ],
+        "title": "ImportInvestmentsOut"
       },
       "ImportList": {
         "properties": {
@@ -12028,6 +12544,102 @@
           "undone_at"
         ],
         "title": "ImportOut"
+      },
+      "ImportPositionOut": {
+        "properties": {
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "book_cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flagged": {
+            "type": "boolean",
+            "title": "Flagged",
+            "description": "A statement check fails on it"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account",
+          "name",
+          "symbol",
+          "units",
+          "price",
+          "value",
+          "as_of",
+          "book_cost",
+          "flagged"
+        ],
+        "title": "ImportPositionOut"
       },
       "ImportRowOut": {
         "properties": {

@@ -82,8 +82,10 @@
     {% for f in findings %}
       <tr>
         <td>{{ accounts[f.account_id].account.name if f.account_id in accounts else f.account_id }}</td>
-        <td>{{ f.check }}</td><td>{{ f.first_seen_at|dt }}</td>
+        <td>{{ "We don't recognise this account type" if f.check == "unmapped_subtype" else f.check }}</td><td>{{ f.first_seen_at|dt }}</td>
         <td>{% if can_manage %}
+          {% if f.check == "unmapped_subtype" %}<form method="post" action="/console/accounts/{{ f.account_id }}/confirm-type" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Our guess is right</button></form>
+          <a href="/console/accounts/{{ f.account_id }}">Change it</a>{% endif %}
           {% if f.fixable %}<form method="post" action="/console/findings/{{ f.finding_id }}/fix" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Fix</button></form>{% endif %}
           <form method="post" action="/console/findings/{{ f.finding_id }}/dismiss" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="small">Dismiss</button></form>
         {% endif %}</td>

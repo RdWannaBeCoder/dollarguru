@@ -24,6 +24,7 @@ from dollarguru.contexts.documents.domain import statement_draft as sd
 from dollarguru.core.currency import CAD
 from dollarguru.core.money import Money
 from support import statements as st
+from support.investment_statements import gic, position
 
 AS_OF = date(2026, 12, 20)
 
@@ -297,12 +298,16 @@ def _draft(**over: Any) -> dict[str, Any]:
         "amount": "-4.50",
         "balance_after": "5.50",
         "confidence": 0.934,
+        "activity": "none",
     }
+    account |= {"plan": "none", "cash_balance": ""}
     base: dict[str, Any] = {
         "institution": "Lakeshore",
         "unreadable": False,
         "accounts": [account],
         "rows": [row],
+        "positions": [],
+        "gics": [],
     }
     for k, v in over.items():
         if k.startswith("account_"):
@@ -312,6 +317,41 @@ def _draft(**over: Any) -> dict[str, Any]:
         else:
             base[k] = v
     return base
+
+
+def _nullable(schema: Any) -> int:
+    if isinstance(schema, list):
+        return sum(_nullable(x) for x in schema)
+    if not isinstance(schema, dict):
+        return 0
+    return isinstance(schema.get("type"), list) + sum(_nullable(x) for x in schema.values())
+
+
+def test_the_schema_stays_within_claudes_limits() -> None:
+    # Above 16 nullable or 24 optional fields Claude refuses the request (Claude 5.5 models).
+    assert _nullable(sd.SCHEMA) <= 16
+    for name in ("accounts", "rows", "positions", "gics"):
+        item = sd.SCHEMA["properties"][name]["items"]
+        assert set(item["required"]) == set(item["properties"])
+
+
+def test_draft_reads_positions_and_gics() -> None:
+    d = sd.parse_draft(_draft(positions=[position(book_cost="")], gics=[gic()]))
+    [p], [g] = d.positions, d.gics
+    assert (p.units, p.price, p.value, p.as_of, p.book_cost) == (
+        Decimal("100.123"),
+        Decimal("12.3456"),
+        Decimal("1236.08"),
+        None,
+        None,
+    )
+    assert (g.principal, g.rate_percent, g.redeemable, g.payout, g.maturity_value) == (
+        Decimal("5000.00"),
+        Decimal("4.25"),
+        False,
+        "at_maturity",
+        None,
+    )
 
 
 def test_draft_parses_a_good_answer() -> None:
@@ -344,6 +384,17 @@ def test_draft_parses_a_good_answer() -> None:
         ({"row_amount": "1,234.00"}, "bad_amount"),
         ({"row_date": None}, "bad_date"),
         ({"row_description": "  "}, "bad_description"),
+        ({"row_activity": "yolo"}, "bad_activity"),
+        ({"account_plan": None}, "bad_plan"),
+        ({"positions": {}}, "bad_shape"),
+        ({"positions": ["x"]}, "bad_shape"),
+        ({"positions": [position(account="zz")]}, "unknown_account"),
+        ({"positions": [position(units=12.5)]}, "bad_position"),
+        ({"positions": [position(price="1,2")]}, "bad_position"),
+        ({"positions": [position()] * 501}, "too_many_rows"),
+        ({"gics": [gic(principal="")]}, "bad_gic"),
+        ({"gics": [gic(redeemable="maybe")]}, "bad_gic"),
+        ({"gics": [gic(maturity_date="2028")]}, "bad_gic"),
     ],
 )
 def test_draft_refuses_bad_answers(over: dict[str, object], code: str) -> None:

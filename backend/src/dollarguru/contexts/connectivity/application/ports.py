@@ -141,7 +141,12 @@ class ConnectivityStore(Protocol):
         error_code: str | None,
         error_detail: str | None,
         at: datetime,
+        results: Mapping[str, str] | None = None,
     ) -> None: ...
+    async def product_results(self, connection_id: UUID) -> dict[str, tuple[str, datetime]]:
+        """How each optional provider call last answered, and when (codes only)."""
+        ...
+
     async def runs(self, connection_id: UUID, limit: int) -> list[RunRow]: ...
     async def running(self) -> frozenset[UUID]:
         """Connections with a run that has started and not finished."""

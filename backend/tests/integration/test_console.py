@@ -546,6 +546,69 @@ class TestImportPages:
         assert "error=" in r.headers["location"]
         assert w.client.get(r.headers["location"]).status_code == 200
 
+    def test_investment_statement(self, w: World, tmp_path: Path) -> None:
+        from integration.test_imports import Env, read_with_claude  # noqa: PLC0415
+        from support import investment_statements as inv  # noqa: PLC0415
+
+        hh = self._setup(w, tmp_path, "000000.console.0204")
+        pdf, data = inv.fund_statement()
+        data["gics"] = [inv.gic(maturity_date="2026-11-01")]  # before its issue date
+        r = w.client.post(
+            "/console/imports",
+            files={"file": ("x.pdf", pdf, "application/pdf")},
+            data={"csrf_token": csrf_token_for(w.client.cookies[CONSOLE_COOKIE])},
+            headers=ORIGIN_HEADER,
+            follow_redirects=False,
+        )
+        batch = uuid.UUID(r.headers["location"].rsplit("/", 1)[1])
+        path = f"/console/imports/{batch}"
+        read_with_claude(Env(w.urls, None), tmp_path, hh, batch, data)  # type: ignore[arg-type]
+        page = w.client.get(path).text
+        assert "Harbour Balanced Fund" in page
+        assert "100.123" in page
+        assert "a GIC matures before it is issued" in page
+        assert 'name="outside"' in page
+
+        def send(action: str, form: dict[str, str]) -> None:
+            r = w.client.post(
+                f"{path}/{action}", data=form, headers=csrf(w), follow_redirects=False
+            )
+            assert r.status_code == 303, r.text
+            assert "error=" not in r.headers["location"], r.headers["location"]
+
+        send("answer", {"target:a": "new"})
+        send("answer", {"outside_page": "0", "outside": "1"})
+        send("commit", {"force": "on", "include_positions": "on"})
+        assert "committed" in w.client.get(path).text
+
+        # The account it made: its plan can be changed, and a guessed type confirmed.
+        page = w.client.get("/console/accounts").text
+        aid = re.search(r'href="/console/accounts/([0-9a-f-]{36})"', page)
+        assert aid is not None
+        account = f"/console/accounts/{aid.group(1)}"
+        assert "TFSA" in w.client.get(account).text
+        form = {"kind": "investment", "registered_plan": "FHSA"}
+        r = w.client.post(f"{account}/type", data=form, headers=csrf(w), follow_redirects=False)
+        assert r.status_code == 303, r.text
+        with psycopg.connect(w.urls.admin) as conn:
+            sql = "SELECT registered_plan::text FROM account WHERE id = %s"
+            assert one(conn, sql, (aid.group(1),)) == "FHSA"
+            conn.execute(
+                "INSERT INTO data_quality_finding (id, household_id, account_id, check_kind, "
+                "detail, status, engine_version, inputs_hash, first_seen_at, last_seen_at) VALUES "
+                "(gen_random_uuid(), %s, %s, 'unmapped_subtype', '{\"subtype\": \"qshr\"}', "
+                "'open', 'x', 'x', now(), now())",
+                (hh, aid.group(1)),
+            )
+        assert "We don't recognise this account type" in w.client.get(account).text
+        assert "recognise this account type" in w.client.get("/console/connections").text
+        r = w.client.post(f"{account}/confirm-type", headers=csrf(w), follow_redirects=False)
+        assert r.status_code == 303, r.text
+        assert "We don't recognise" not in w.client.get(account).text
+        bad = {"kind": "depository", "registered_plan": "TFSA"}
+        r = w.client.post(f"{account}/type", data=bad, headers=csrf(w))
+        assert "Only an investment or GIC account" in r.text
+
     def test_bad_upload_and_unknown_import(self, w: World, tmp_path: Path) -> None:
         self._setup(w, tmp_path, "000000.console.0202")
         r = w.client.post(

@@ -4,6 +4,21 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.4 Bank investment accounts, part 1: backend and console (`docs/specs/M1.4.md`)
+- **Contributions, withdrawals and grants** from Plaid's investment activity become transactions and link to the bank side. The direction comes from the activity type, because Plaid signs a contribution that buys a fund like a purchase. Purchases, sales, dividends and fees stay inside the account.
+- **Holdings and activity are separate Plaid calls**: one failing no longer hides the other. Each is made at most once a day, and again on Sync now.
+- **Investment statements and GIC confirmations**: Claude, with your consent per file, also reads the plan, each row's activity, holdings and GIC terms. New checks: holdings add up, units times price, GIC dates. Holdings and terms can be kept for Phase 2; they never change a balance.
+- **Registered plan can be edited**; linked contributions are then filed again, except those you edited.
+- **"We don't recognise this account type"** finding, to confirm or change. Plaid GIC accounts become "GICs and bonds".
+- CLI `plaid investments --household` (codes and counts only) and the same call results on Ops › Sync.
+- API 0.8.0, additions only. Migration `0014_investments`, reversible. iOS screens follow separately.
+
+### Fixed
+- **Claude could read only one unknown statement per household**: agreeing to a second file failed with a server error, and so did listing consents after the first.
+- A dismissed data-quality finding no longer comes back at the next sync.
+- An investment statement no longer fails its check because market value moved.
+- A contribution to an account without a plan keeps the plan the bank's wording names.
+
 ### Added — M1.8 Transfers and categorization, PR 3: iOS (`docs/specs/M1.8.md` §16)
 - **Money › Transactions**: search every transaction, filter by Review, Income or Transfers, and open one to see its category, "Why this category?", splits, note, tags, the other side of its transfer and its history. Saved lists open offline; changes need a connection.
 - **Change a category**, then apply it to similar transactions or always do it. Split, exclude, link or unlink a transfer, edit the note and tags.

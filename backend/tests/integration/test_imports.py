@@ -43,6 +43,7 @@ from dollarguru.entrypoints.connectivity import (
     build_adapters,
     publish_intake_key,
 )
+from support import investment_statements as inv
 from support import statements as st
 from support.db import Households, Urls, alembic_config
 
@@ -456,8 +457,12 @@ def _claude_answer(amount: str = "-4.50") -> dict[str, Any]:
                 "closing_balance": None,
                 "period_from": "2026-12-01",
                 "period_to": "2026-12-31",
+                "plan": "none",
+                "cash_balance": "",
             }
         ],
+        "positions": [],
+        "gics": [],
         "rows": [
             {
                 "account": "a",
@@ -466,6 +471,7 @@ def _claude_answer(amount: str = "-4.50") -> dict[str, Any]:
                 "amount": amount,
                 "balance_after": None,
                 "confidence": 0.93,
+                "activity": "none",
             }
         ],
     }
@@ -516,6 +522,164 @@ async def test_claude_cap_is_enforced(rig: Rig) -> None:
     with pytest.raises(imports.ImportConflictError) as err:
         await imports.request_claude(rig.api, rig.hh, b.batch_id, actor="u", tools=tight)
     assert err.value.code == "cap_reached"
+
+
+# ------------------------------------------------------------ investment statements (M1.4)
+
+
+async def _read(rig: Rig, pdf: bytes, data: dict[str, Any], *, new: bool = True) -> BatchRow:
+    """Upload, agree, let the fake Claude answer, and map every account to a new one."""
+    b = await rig.upload(pdf)
+    assert await rig.parse(b) == "parsed"
+    limits = imports.ClaudeLimits(True, LlmSettings())
+    await imports.request_claude(rig.api, rig.hh, b.batch_id, actor="u", tools=limits)
+    tools = WorkerTools(rig.tools.opener, rig.tools.parser, FakeReader(data), LlmSettings())
+    assert await imports.extract_batch(rig.worker, tools, rig.hh, b.batch_id) == "extracted"
+    b = await rig.batch(b.batch_id)
+    if not new:
+        return b
+    targets = dict.fromkeys(await rig.account_keys(b), imports.NEW)
+    return await imports.answer(
+        rig.api, rig.hh, b.batch_id, imports.Answers(targets=targets), actor="u"
+    )
+
+
+async def _commit(rig: Rig, b: BatchRow, *, keep: bool, force: bool = False) -> BatchRow:
+    b = await imports.commit(
+        rig.api, rig.hh, b.batch_id, actor="u", include_positions=keep, force=force
+    )
+    assert b.connection_id is not None
+    out = await sync.run_sync(rig.worker, CREDS, rig.hh, b.connection_id, "import")
+    assert out.outcome == "success", out
+    return await rig.batch(b.batch_id)
+
+
+def _booked(env: Env, b: BatchRow) -> list[tuple[Any, ...]]:
+    [mapped] = b.options["accounts"].values()
+    return q(
+        env,
+        "SELECT t.description_raw, t.amount_minor, t.kind::text, e.provider_category "
+        "FROM txn t LEFT JOIN txn_enrichment e ON e.txn_id = t.id "
+        "WHERE t.account_id = %s AND t.voided_at IS NULL ORDER BY t.posted_on",
+        (mapped["account_id"],),
+    )
+
+
+def _new(env: Env, b: BatchRow) -> tuple[Any, ...]:
+    [mapped] = b.options["accounts"].values()
+    [row] = q(
+        env,
+        "SELECT a.kind::text, a.registered_plan::text, (SELECT current_minor FROM "
+        "balance_observation WHERE account_id = a.id) FROM account a WHERE a.id = %s",
+        (mapped["account_id"],),
+    )
+    return row
+
+
+def _holdings(env: Env, b: BatchRow) -> int:
+    [(n,)] = q(
+        env,
+        "SELECT count(*) FROM raw_record r WHERE r.kind = 'holding' "
+        "AND r.external_id LIKE %s || ':%%'",
+        (str(b.batch_id),),
+    )
+    return int(n)
+
+
+@pytest.mark.anyio
+async def test_fund_statement_books_only_what_crosses_the_account(rig: Rig) -> None:
+    b = await _read(rig, *inv.fund_statement())
+    # Instructions printed in the file stay data: the checks and amounts are the statement's.
+    assert b.checks_ok is True, b
+    assert (b.counts["positions"], b.counts["gics"]) == (1, 0)
+    view = await imports.investments(rig.api, rig.hh, b.batch_id)
+    assert [(r.activity, r.enters_ledger) for r in view.rows] == [
+        ("contribution", True),
+        ("buy", False),
+        ("reinvestment", False),
+    ]
+    b = await _commit(rig, b, keep=True)
+    assert _new(rig.env, b) == ("investment", "TFSA", 128_608)
+    assert _booked(rig.env, b) == [("CONTRIBUTION", 25_000, "transfer", "INVESTMENT_CONTRIBUTION")]
+    assert _holdings(rig.env, b) == 1
+    # Undone: the kept position still points at an import marked undone.
+    undone = await imports.undo(rig.api, rig.hh, b.batch_id, actor="u")
+    assert undone.status == "undone"
+    assert _booked(rig.env, b) == []
+    [(status,)] = q(
+        rig.env,
+        "SELECT DISTINCT b.status FROM raw_record r "
+        "JOIN import_batch b ON b.id = r.import_batch_id "
+        "WHERE r.kind = 'holding' AND b.id = %s",
+        (b.batch_id,),
+    )
+    assert status == "undone"
+
+
+@pytest.mark.anyio
+async def test_resp_grant_and_a_purchase_paid_from_outside(rig: Rig) -> None:
+    b = await _read(rig, *inv.resp_statement())
+    with pytest.raises(imports.ImportFlowError) as wrong:
+        await imports.answer(
+            rig.api, rig.hh, b.batch_id, imports.Answers(outside_rows=[0]), actor="u"
+        )
+    assert wrong.value.code == "not_a_purchase"
+    b = await imports.answer(
+        rig.api, rig.hh, b.batch_id, imports.Answers(outside_rows=[1]), actor="u"
+    )
+    b = await _commit(rig, b, keep=False)
+    assert _new(rig.env, b) == ("investment", "RESP", 300_000)
+    assert _booked(rig.env, b) == [
+        ("CANADA EDUCATION SAVINGS GRANT", 50_000, "transfer", "INVESTMENT_GRANT"),
+        ("PURCHASE HARBOUR BALANCED", 20_833, "transfer", "INVESTMENT_CONTRIBUTION"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_gic_confirmation_is_worth_its_principal(rig: Rig) -> None:
+    b = await _read(rig, *inv.gic_confirmation())
+    view = await imports.investments(rig.api, rig.hh, b.batch_id)
+    [(gic, flagged)] = view.gics
+    assert (str(gic.rate_pct), gic.redeemable, gic.maturity_value, flagged) == (
+        "4.25",
+        False,
+        None,  # not printed, so not calculated
+        False,
+    )
+    # An installed app that doesn't know about holdings: nothing is kept.
+    b = await _commit(rig, b, keep=False)
+    assert _new(rig.env, b) == ("fixed_income_holder", None, 500_000)
+    assert _holdings(rig.env, b) == 0
+    assert (await imports.investments(rig.api, rig.hh, b.batch_id)).kept is False
+
+
+@pytest.mark.anyio
+async def test_misread_statement_is_flagged_and_needs_force(rig: Rig) -> None:
+    pdf, data = inv.fund_statement()
+    data["accounts"][0]["closing_balance"] = "999999.00"  # did what the file told it to
+    data["positions"][0]["units"] = "100.999"  # not in the PDF's text
+    b = await _read(rig, pdf + b"\n% misread\n", data)
+    assert b.checks_ok is False
+    view = await imports.investments(rig.api, rig.hh, b.batch_id)
+    assert [flagged for _, flagged in view.positions] == [True]
+    with pytest.raises(imports.ImportConflictError):
+        await _commit(rig, b, keep=True)
+
+
+def test_consents_for_single_files_stay_out_of_the_consent_list(env: Env, tmp_path: Path) -> None:
+    """Agreeing to Claude reading one file made this list, and Settings with it, fail."""
+    hh = env.hh.a
+    with psycopg.connect(env.urls.admin) as c:
+        for document in ("one", "two"):
+            c.execute(
+                "INSERT INTO consent (id, household_id, kind, scope, granted_at) VALUES "
+                "(gen_random_uuid(), %s, 'llm_document_extraction', %s, now())",
+                (hh, f'{{"document_id": "{document}"}}'),
+            )
+    with _client(env, tmp_path, hh) as client:
+        r = client.get("/v1/consents")
+        assert r.status_code == 200, r.text
+        assert "llm_document_extraction" not in r.text
 
 
 # ------------------------------------------------------------------ HTTP API
@@ -630,6 +794,60 @@ def test_api_upload_preview_answer_commit_and_isolation(env: Env, tmp_path: Path
         assert c.get(f"/v1/imports/{batch_id}").status_code == 200
         r = c.post("/v1/documents", files={"file": ("a.csv", st.tangerine_csv(), "text/csv")})
         assert r.status_code == 403
+
+
+def read_with_claude(
+    env: Env, blobs: Path, hh: uuid.UUID, batch: uuid.UUID, data: dict[str, Any]
+) -> None:
+    """The worker's steps, with the person's agreement in between."""
+
+    async def job(ws: SqlWorkspace, tools: WorkerTools) -> None:
+        assert await imports.parse_batch(ws, tools, hh, batch) == "parsed"
+        limits = imports.ClaudeLimits(True, LlmSettings())
+        await imports.request_claude(ws, hh, batch, actor="u", tools=limits)
+        reading = WorkerTools(tools.opener, tools.parser, FakeReader(data), LlmSettings())
+        assert await imports.extract_batch(ws, reading, hh, batch) == "extracted"
+
+    _worker(env, blobs, job)
+
+
+def test_api_investment_statement_and_isolation(env: Env, tmp_path: Path) -> None:
+    hh = env.hh.a
+    pdf, data = inv.resp_statement()
+    data["positions"] = [inv.position(units="", price="", book_cost="")]
+    data["gics"] = [inv.gic(compounding="unknown", payout="unknown", redeemable="unknown")]
+    _worker(env, tmp_path, lambda ws, tools: asyncio.sleep(0))
+    with _client(env, tmp_path, hh) as c:
+        files = {"file": ("x.pdf", pdf + b"\n% over the API\n", "application/pdf")}
+        batch = uuid.UUID(c.post("/v1/documents", files=files).json()["id"])
+        read_with_claude(env, tmp_path, hh, batch, data)
+        path = f"/v1/imports/{batch}"
+        got = c.get(f"{path}/investments").json()
+        assert got["accounts"] == [
+            {
+                "key": "a",
+                "registered_plan": "RESP",
+                "cash": {"amount": "3000.00", "currency": "CAD"},
+            }
+        ]
+        assert [r["activity"] for r in got["rows"]] == ["grant", "buy"]
+        [position] = got["positions"]
+        assert (position["units"], position["value"]["amount"]) == (None, "1236.08")
+        [gic] = got["gics"]
+        assert (gic["rate_percent"], gic["compounding"], gic["redeemable"]) == ("4.25", None, None)
+        assert got["positions_kept"] is None
+        bad = c.patch(path, json={"outside_rows": [0]})
+        assert (bad.status_code, bad.json()["code"]) == (422, "not_a_purchase")
+        r = c.patch(path, json={"targets": {"a": "new"}, "outside_rows": [1]})
+        assert r.status_code == 200, r.text
+        row = c.get(f"{path}/investments").json()["rows"][1]
+        assert (row["enters_ledger"], row["from_outside"]) == (True, True)
+        r = c.post(f"{path}/commit", json={"force": True, "include_positions": True})
+        assert r.status_code == 200, r.text
+        assert c.get(f"{path}/investments").json()["positions_kept"] is True
+        assert c.get(f"/v1/imports/{uuid.uuid4()}/investments").status_code == 404
+    with _client(env, tmp_path, env.hh.b) as c:
+        assert c.get(f"{path}/investments").status_code == 404
 
 
 def test_api_manual_account_balance_transactions(env: Env, tmp_path: Path) -> None:
