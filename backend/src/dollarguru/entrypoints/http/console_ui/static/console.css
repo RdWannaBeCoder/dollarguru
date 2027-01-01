@@ -63,3 +63,6 @@ input, select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px
 .overall { font-size: 14px; margin-bottom: var(--dg-gap); }
 form.inline { display: inline-block; }
 .filters label input[type=checkbox] { margin-right: 4px; }
+.lines { table-layout: fixed; width: 100%; }
+.lines input, .lines select { width: 100%; min-width: 0; box-sizing: border-box; }
+.lines th:first-child { width: 30%; }

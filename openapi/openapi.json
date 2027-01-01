@@ -3,7 +3,7 @@
   "info": {
     "title": "DollarGuru API",
     "description": "Personal finance intelligence for Canadian households. Read-only: DollarGuru never moves money. Errors are `{code, message}`; money is a decimal string.",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "paths": {
     "/v1/auth/challenge": {
@@ -8633,6 +8633,1275 @@
         }
       }
     },
+    "/v1/budgets": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "List Budgets",
+        "description": "Every budget with its current period, or the nearest one when it isn't running.",
+        "operationId": "listBudgets",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Archived ones too",
+              "default": false,
+              "title": "Archived"
+            },
+            "description": "Archived ones too"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Create Budget",
+        "operationId": "createBudget",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/budget-suggestions": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Get Suggestions",
+        "description": "The median of up to six full months per category, to start from. Nothing is saved.",
+        "operationId": "getBudgetSuggestions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetSuggestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/budgets/{budget_id}": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Get Budget",
+        "operationId": "getBudget",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A day of the period; default today",
+              "title": "On"
+            },
+            "description": "A day of the period; default today"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Update Budget",
+        "description": "Rename, show on Home (one at a time), archive or bring back.",
+        "operationId": "updateBudget",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/budgets/{budget_id}/versions": {
+      "post": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Change Plan",
+        "description": "A new plan from a period on. Periods before it keep the plan they had.",
+        "operationId": "changeBudgetPlan",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanChangeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/budgets/{budget_id}/periods": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "List Periods",
+        "description": "Planned against actual for the current period and up to 23 before it (FR-051).",
+        "operationId": "listBudgetPeriods",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/budgets/{budget_id}/transactions": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "List Transactions",
+        "description": "What is behind the numbers, newest first.",
+        "operationId": "listBudgetTransactions",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A day of the period; default today",
+              "title": "On"
+            },
+            "description": "A day of the period; default today"
+          },
+          {
+            "name": "line",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(rest|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A line's id, or \"rest\" for Everything else",
+              "title": "Line"
+            },
+            "description": "A line's id, or \"rest\" for Everything else"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetTxnPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/budgets/{budget_id}/picks/{transaction_id}": {
+      "put": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Put Pick",
+        "description": "Add a transaction to this budget, take it out, or count it in another period.",
+        "operationId": "pickBudgetTransaction",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetPickOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Delete Pick",
+        "description": "Forget the choice: the plan decides again.",
+        "operationId": "resetBudgetTransaction",
+        "parameters": [
+          {
+            "name": "budget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Budget Id"
+            }
+          },
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetPickOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/transactions/{transaction_id}/budgets": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "Transaction Budgets",
+        "description": "Every budget that isn't archived, and whether this transaction counts in it (FR-044).",
+        "operationId": "listTransactionBudgets",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TxnBudgets"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
     "/v1/console/apple/start": {
       "get": {
         "tags": [
@@ -10232,6 +11501,14 @@
         ],
         "title": "AppleSignInRequest"
       },
+      "Applies": {
+        "type": "string",
+        "enum": [
+          "this_period_only",
+          "from_this_period",
+          "from_next_period"
+        ]
+      },
       "BalanceIn": {
         "properties": {
           "amount": {
@@ -10327,6 +11604,419 @@
         ],
         "title": "Body_uploadStatement"
       },
+      "BudgetDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "period_type": {
+            "$ref": "#/components/schemas/PeriodKind"
+          },
+          "start_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Start On"
+          },
+          "end_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End On"
+          },
+          "second_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Day"
+          },
+          "on_home": {
+            "type": "boolean",
+            "title": "On Home"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send as `expected_version` when changing the plan"
+          },
+          "thresholds": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Thresholds"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/BudgetFilterOut"
+          },
+          "period": {
+            "$ref": "#/components/schemas/BudgetPeriodOut"
+          },
+          "unconverted_count": {
+            "type": "integer",
+            "title": "Unconverted Count",
+            "description": "Transactions without an exchange rate, left out of every number"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "inputs_hash": {
+            "type": "string",
+            "title": "Inputs Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "period_type",
+          "start_on",
+          "end_on",
+          "second_day",
+          "on_home",
+          "archived",
+          "version",
+          "thresholds",
+          "filter",
+          "period",
+          "unconverted_count",
+          "engine_version",
+          "inputs_hash"
+        ],
+        "title": "BudgetDetail"
+      },
+      "BudgetFilterIn": {
+        "properties": {
+          "account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Account Ids",
+            "default": []
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Tags",
+            "default": []
+          },
+          "merchant_keys": {
+            "items": {
+              "$ref": "#/components/schemas/Key"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Merchant Keys",
+            "default": []
+          },
+          "without_tags": {
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Without Tags",
+            "default": []
+          },
+          "business": {
+            "type": "boolean",
+            "title": "Business",
+            "description": "Count business and rental rows too",
+            "default": false
+          },
+          "by_hand": {
+            "type": "boolean",
+            "title": "By Hand",
+            "description": "Count only what someone adds",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BudgetFilterIn"
+      },
+      "BudgetFilterOut": {
+        "properties": {
+          "account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Account Ids"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "merchant_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Merchant Keys"
+          },
+          "without_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Without Tags"
+          },
+          "business": {
+            "type": "boolean",
+            "title": "Business"
+          },
+          "by_hand": {
+            "type": "boolean",
+            "title": "By Hand"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account_ids",
+          "tags",
+          "merchant_keys",
+          "without_tags",
+          "business",
+          "by_hand"
+        ],
+        "title": "BudgetFilterOut"
+      },
+      "BudgetHistory": {
+        "properties": {
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPeriodOut"
+            },
+            "type": "array",
+            "title": "Periods",
+            "description": "Newest first, the current one included"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "inputs_hash": {
+            "type": "string",
+            "title": "Inputs Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "periods",
+          "engine_version",
+          "inputs_hash"
+        ],
+        "title": "BudgetHistory"
+      },
+      "BudgetIn": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "period_type": {
+            "$ref": "#/components/schemas/PeriodKind"
+          },
+          "start_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Start On",
+            "description": "The first day of the first period"
+          },
+          "end_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End On"
+          },
+          "second_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Day",
+            "description": "semimonthly: the other day of the month"
+          },
+          "on_home": {
+            "type": "boolean",
+            "title": "On Home",
+            "default": false
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanIn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "period_type",
+          "start_on",
+          "plan"
+        ],
+        "title": "BudgetIn"
+      },
+      "BudgetLineIn": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "Of a line to keep; leave out for a new one"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Category Ids"
+          },
+          "planned": {
+            "$ref": "#/components/schemas/MoneyIn"
+          },
+          "carry": {
+            "$ref": "#/components/schemas/CarryIn",
+            "default": {
+              "rollover": "none"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category_ids",
+          "planned"
+        ],
+        "title": "BudgetLineIn"
+      },
+      "BudgetLineOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "null: use the category's own name"
+          },
+          "category_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Category Ids"
+          },
+          "carry": {
+            "$ref": "#/components/schemas/CarryOut"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/FiguresOut"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "category_ids",
+          "carry",
+          "figures"
+        ],
+        "title": "BudgetLineOut"
+      },
+      "BudgetList": {
+        "properties": {
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetDetail"
+            },
+            "type": "array",
+            "title": "Budgets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "budgets"
+        ],
+        "title": "BudgetList"
+      },
       "BudgetOut": {
         "properties": {
           "environment": {
@@ -10381,6 +12071,264 @@
         ],
         "title": "BudgetOut",
         "description": "Plaid's free plan counts every Item ever created (removing one frees nothing)."
+      },
+      "BudgetPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "on_home": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Home"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BudgetPatch"
+      },
+      "BudgetPeriodOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "days_elapsed": {
+            "type": "integer",
+            "title": "Days Elapsed"
+          },
+          "total": {
+            "$ref": "#/components/schemas/FiguresOut"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "everything_else": {
+            "$ref": "#/components/schemas/FiguresOut"
+          },
+          "everything_else_carry": {
+            "$ref": "#/components/schemas/CarryOut"
+          },
+          "history_periods": {
+            "type": "integer",
+            "title": "History Periods",
+            "description": "Earlier periods the projection is based on"
+          },
+          "early_estimate": {
+            "type": "boolean",
+            "title": "Early Estimate",
+            "description": "Based on fewer than three"
+          },
+          "unsorted_count": {
+            "type": "integer",
+            "title": "Unsorted Count",
+            "description": "Transactions here without a category yet"
+          },
+          "unsorted": {
+            "$ref": "#/components/schemas/MoneyOut"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "days",
+          "days_elapsed",
+          "total",
+          "lines",
+          "everything_else",
+          "everything_else_carry",
+          "history_periods",
+          "early_estimate",
+          "unsorted_count",
+          "unsorted"
+        ],
+        "title": "BudgetPeriodOut"
+      },
+      "BudgetPickOut": {
+        "properties": {
+          "budget_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Budget Id"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Transaction Id"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "removed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "budget_id",
+          "transaction_id",
+          "choice"
+        ],
+        "title": "BudgetPickOut"
+      },
+      "BudgetSuggestions": {
+        "properties": {
+          "months": {
+            "type": "integer",
+            "title": "Months",
+            "description": "Full months it is based on; 0: no history yet"
+          },
+          "total": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedAmount"
+            },
+            "type": "array",
+            "title": "Categories",
+            "description": "The usual month, largest first"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "inputs_hash": {
+            "type": "string",
+            "title": "Inputs Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "months",
+          "total",
+          "categories",
+          "engine_version",
+          "inputs_hash"
+        ],
+        "title": "BudgetSuggestions"
+      },
+      "BudgetTxnOut": {
+        "properties": {
+          "transaction": {
+            "$ref": "#/components/schemas/LedgerTxnOut"
+          },
+          "line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id",
+            "description": "null: Everything else"
+          },
+          "counted": {
+            "$ref": "#/components/schemas/MoneyOut",
+            "description": "What the budget counts; money spent is positive"
+          },
+          "by_hand": {
+            "type": "boolean",
+            "title": "By Hand"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "transaction",
+          "line_id",
+          "counted",
+          "by_hand"
+        ],
+        "title": "BudgetTxnOut"
+      },
+      "BudgetTxnPage": {
+        "properties": {
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetTxnOut"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "transactions",
+          "total",
+          "next_offset"
+        ],
+        "title": "BudgetTxnPage"
       },
       "BulkEditIn": {
         "properties": {
@@ -10437,6 +12385,51 @@
           "other"
         ],
         "title": "CandidateOut"
+      },
+      "CarryIn": {
+        "properties": {
+          "rollover": {
+            "$ref": "#/components/schemas/RolloverKind",
+            "default": "none"
+          },
+          "cap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CarryIn"
+      },
+      "CarryOut": {
+        "properties": {
+          "rollover": {
+            "$ref": "#/components/schemas/RolloverKind"
+          },
+          "cap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rollover",
+          "cap"
+        ],
+        "title": "CarryOut"
       },
       "CategoryOut": {
         "properties": {
@@ -11062,6 +13055,94 @@
         ],
         "title": "CorrectTxnIn"
       },
+      "CountsInOut": {
+        "properties": {
+          "budget_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Budget Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "counted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: not in this budget"
+          },
+          "line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "removed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice",
+            "description": "What someone chose by hand"
+          },
+          "count_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "budget_id",
+          "name",
+          "counted",
+          "line_id",
+          "period_start",
+          "choice",
+          "count_on"
+        ],
+        "title": "CountsInOut"
+      },
       "CredentialIn": {
         "properties": {
           "credential": {
@@ -11485,6 +13566,91 @@
           "skipped"
         ],
         "title": "EditResultOut"
+      },
+      "FiguresOut": {
+        "properties": {
+          "planned": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "carried_in": {
+            "$ref": "#/components/schemas/MoneyOut",
+            "description": "From the period before; negative when overspent"
+          },
+          "available": {
+            "$ref": "#/components/schemas/MoneyOut",
+            "description": "Planned plus carried in"
+          },
+          "spent": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/MoneyOut",
+            "description": "Not in `spent`, but in `projected`"
+          },
+          "remaining": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "used_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Percent",
+            "description": "null when nothing is available"
+          },
+          "projected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At the end of the period; null without history to go by"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "on_track",
+              "near",
+              "heading_over",
+              "over"
+            ],
+            "title": "Status"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold",
+            "description": "The highest threshold reached, in percent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "planned",
+          "carried_in",
+          "available",
+          "spent",
+          "pending",
+          "remaining",
+          "used_percent",
+          "projected",
+          "status",
+          "threshold"
+        ],
+        "title": "FiguresOut"
       },
       "FindingOut": {
         "properties": {
@@ -12771,6 +14937,11 @@
         ],
         "title": "InstitutionOut"
       },
+      "Key": {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 1
+      },
       "LedgerTxnDetail": {
         "properties": {
           "transaction": {
@@ -13871,6 +16042,11 @@
         ],
         "title": "MoneyOut"
       },
+      "Name": {
+        "type": "string",
+        "maxLength": 80,
+        "minLength": 1
+      },
       "NoticeOut": {
         "properties": {
           "id": {
@@ -14114,6 +16290,17 @@
         ],
         "title": "PasskeyOut"
       },
+      "PeriodKind": {
+        "type": "string",
+        "enum": [
+          "monthly",
+          "quarterly",
+          "annual",
+          "biweekly",
+          "semimonthly",
+          "event"
+        ]
+      },
       "PersonCreate": {
         "properties": {
           "display_name": {
@@ -14255,6 +16442,107 @@
         "type": "object",
         "title": "PersonPatch",
         "description": "Only the fields sent change. Send `birth_date: null` to clear it."
+      },
+      "PickIn": {
+        "properties": {
+          "included": {
+            "type": "boolean",
+            "title": "Included"
+          },
+          "count_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count On",
+            "description": "Count it in the period that has this day"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "included"
+        ],
+        "title": "PickIn"
+      },
+      "PlanChangeIn": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "applies": {
+            "$ref": "#/components/schemas/Applies"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanIn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "applies",
+          "plan"
+        ],
+        "title": "PlanChangeIn"
+      },
+      "PlanIn": {
+        "properties": {
+          "total": {
+            "$ref": "#/components/schemas/MoneyIn"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetLineIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Lines",
+            "default": []
+          },
+          "filter": {
+            "$ref": "#/components/schemas/BudgetFilterIn",
+            "default": {
+              "account_ids": [],
+              "tags": [],
+              "merchant_keys": [],
+              "without_tags": [],
+              "business": false,
+              "by_hand": false
+            }
+          },
+          "thresholds": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Thresholds",
+            "default": [
+              80,
+              100
+            ]
+          },
+          "everything_else_carry": {
+            "$ref": "#/components/schemas/CarryIn",
+            "default": {
+              "rollover": "none"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total"
+        ],
+        "title": "PlanIn"
       },
       "PreviewRowOut": {
         "properties": {
@@ -14758,6 +17046,15 @@
           "description"
         ],
         "title": "ReviewTxnOut"
+      },
+      "RolloverKind": {
+        "type": "string",
+        "enum": [
+          "none",
+          "unused",
+          "overspent",
+          "both"
+        ]
       },
       "RuleActions": {
         "properties": {
@@ -15337,6 +17634,25 @@
           "claude",
           "none"
         ]
+      },
+      "SuggestedAmount": {
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Category Id"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category_id",
+          "amount"
+        ],
+        "title": "SuggestedAmount"
       },
       "SuggestionOut": {
         "properties": {
@@ -17279,6 +19595,23 @@
           "by_hand"
         ],
         "title": "TransferSideOut"
+      },
+      "TxnBudgets": {
+        "properties": {
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/CountsInOut"
+            },
+            "type": "array",
+            "title": "Budgets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "budgets"
+        ],
+        "title": "TxnBudgets"
       },
       "TxnEditIn": {
         "properties": {

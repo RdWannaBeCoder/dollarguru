@@ -624,7 +624,8 @@ expectations:
   - {id: dining_dec,              screens: [6],            value: "455.00",     check: arithmetic}
   - {id: dining_dec_pct,          screens: [6],            value: "91",         check: arithmetic, rule: "455 / 500"}
   - {id: groceries_dec_pct,       screens: [6],            value: "56",         check: arithmetic, rule: "612 / 1100"}
-  - {id: budget_projections,      screens: [6],            value: {groceries: "1050.00", dining: "640.00"}, check: engine, milestone: M1.9}
+  - {id: budget_projections,      screens: [6],            value: {groceries: "1164.41", dining: "849.20"}, check: engine, milestone: M1.9,
+     prd_shows: {groceries: "1050", dining: "640"}, note: "Spent so far plus what November had after the 12th (M1.9 §3.7). Nothing in the fixture leads to the mockup figures."}
   - {id: travel_2026,             screens: [6],            value: "8940.00",    check: arithmetic}
   - {id: travel_2026_pct,         screens: [6],            value: "75",         check: arithmetic}
   - {id: week_spent,              screens: [2, 23],        value: "1284.00",    check: arithmetic, rule: "posted Dec 7–12 spending, excluding property-tagged"}

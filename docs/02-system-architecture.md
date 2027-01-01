@@ -117,7 +117,7 @@ sequenceDiagram
     W->>W: transfer pairing (equal amounts, same currency, up to 5 days apart, own accounts)
     W->>W: categorize (link → rules → bank wording → merchant default → provider's category → Claude suggestion)
     W->>DB: TransactionAnnotation versions + TransferLinks
-    W->>W: outbox consumer → recompute BudgetPeriods, RecurringSeries, Forecast
+    W->>W: outbox consumer → recompute RecurringSeries, Forecast (budgets are calculated when read)
     W->>W: detectors → FinancialEvent → Insight (dedupe, severity)
     W->>W: notifier → APNs (respecting budget and quiet hours)
 ```

@@ -28,6 +28,20 @@
   {% endif %}
 </section>
 {% endfor %}
+{% if counts_in %}
+<section class="card">
+  <h3>Counts in</h3>
+  <table><tbody>
+  {% for x in counts_in %}
+    {% set to = "/console/budgets/" ~ x.budget.budget_id ~ "/picks/" ~ t.txn_id %}
+    <tr><td><a href="/console/budgets/{{ x.budget.budget_id }}">{{ x.budget.name }}</a></td>
+      <td>{% if x.counted %}{{ money(x.counted.spent) }} in the period from {{ x.period.start }}{% else %}Not in this budget{% endif %}{% if x.pick %} <span class="pill">chosen by hand</span>{% endif %}</td>
+      <td>{% if can_budget %}{% if x.counted %}{{ button(to ~ "/remove", "Take out", csrf, fresh_key()) }}{% endif %}{% if x.pick %}{{ button(to ~ "/reset", "Let the plan decide", csrf, fresh_key()) }}{% endif %}
+        <form method="post" action="{{ to }}/add" class="inline">{{ guard(csrf, fresh_key()) }}<input type="date" name="count_on" aria-label="Count it in the period that has this day"><button type="submit" class="small secondary">{{ "Count in that period" if x.counted else "Add" }}</button></form>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
 {% if can_edit %}
 <div class="grid">
   <form method="post" action="{{ here }}/edit" class="card form">

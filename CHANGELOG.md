@@ -4,6 +4,16 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.9 Budgets, PR 1: backend and console (`docs/specs/M1.9.md` §12)
+- **Budgets** with a total, optional lines and "Everything else": monthly, quarterly, yearly, every two weeks, twice a month, or one event. Narrow one to accounts, tags or merchants. One purchase can count in several budgets without changing your spending.
+- **Always current**: nothing about a period is stored, so a late transaction, a new category or an undo is right at once, in past periods too.
+- **Rollover** per line (unused, overspent or both, with a limit), a **projection** from what you usually spend in the rest of the period, and a status: on track, near the limit, heading over, over.
+- **Plan changes** apply to this period, from now on, or from the next one. Past periods keep the plan they had.
+- **By hand**: add a transaction to a budget, take it out, or count it in another period. The choice follows a pending transaction when it posts.
+- Amounts in another currency use the Bank of Canada rate; one without a rate is reported, never left out silently.
+- Console page **Budgets**, and "Counts in" on every transaction. Runbook `docs/runbooks/budgets.md`.
+- API 0.9.0, additions only. Migration `0015_budgets` (five tables), reversible. New permission `budgets.edit` for owners and adults.
+
 ### Added — M1.4 Bank investment accounts, part 2: iOS (`docs/specs/M1.4.md` §15)
 - **Type and registered plan** on every account's page, and a "We don't recognise this account type" card to confirm or change a guess.
 - **Importing an investment statement** shows what each row is and whether it stays inside the account, "Paid from outside this account" on purchases, the plan, holdings and GIC terms, and a switch to keep them or not.

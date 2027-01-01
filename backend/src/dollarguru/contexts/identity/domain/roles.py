@@ -28,12 +28,18 @@ class Permission(StrEnum):
     ACCOUNTS_MANAGE = "accounts.manage"
     # Categories, notes, tags, transfers, rules and review (M1.8, FR-088).
     TRANSACTIONS_EDIT = "transactions.edit"
+    BUDGETS_EDIT = "budgets.edit"  # create and change budgets (M1.9, FR-088)
 
 
 _GRANTS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: frozenset(Permission),
     Role.ADULT: frozenset(
-        {Permission.HOUSEHOLD_READ, Permission.ACCOUNTS_MANAGE, Permission.TRANSACTIONS_EDIT}
+        {
+            Permission.HOUSEHOLD_READ,
+            Permission.ACCOUNTS_MANAGE,
+            Permission.TRANSACTIONS_EDIT,
+            Permission.BUDGETS_EDIT,
+        }
     ),
     Role.VIEWER: frozenset({Permission.HOUSEHOLD_READ}),
     # Advisors use scoped AccessGrants (Phase 4), not membership permissions.
