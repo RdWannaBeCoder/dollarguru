@@ -83,7 +83,7 @@ public enum DGClient {
             serverURL: environment.baseURL,
             configuration: Configuration(dateTranscoder: LenientDateTranscoder()),
             transport: URLSessionTransport(configuration: .init(session: session)),
-            middlewares: [AuthMiddleware(tokens: tokens)]
+            middlewares: [LedgerErrorMiddleware(), AuthMiddleware(tokens: tokens)]
         )
     }
 }

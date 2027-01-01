@@ -128,7 +128,9 @@ def test_only_three_facts_leave_and_never_a_name_or_transfer(led: Ledger) -> Non
     led.add_row("nb_chequing", -900, day, "INTERAC E-TRANSFER ZORBLAT")
     led.add_row("nb_hisa", -900, day, "OPTED OUT SHOP")
     path = f"/v1/accounts/{uid('account', 'nb_hisa')}/ai-exclusion"
+    assert led.get("/v1/ai-exclusions") == {"account_ids": []}
     assert led.send("PUT", path, {"excluded": True})["excluded"] is True
+    assert led.get("/v1/ai-exclusions") == {"account_ids": [str(uid("account", "nb_hisa"))]}
     led.classify()
     claude = FakeClaude({})
     ask(led, claude)

@@ -7,24 +7,37 @@ import SwiftUI
 
 struct MoneyScreen: View {
     let model: AppModel
+    @State private var section = MoneySection.accounts
+    @State private var adding = false
 
     var body: some View {
         NavigationStack {
-            AccountsListView(
-                accounts: model.connectivity.accounts, savedAt: model.connectivity.accountsSavedAt,
-                isOffline: model.isOffline
-            ) { account in
-                AnyView(AccountDetailScreen(model: model, accountId: account.id))
+            Group {
+                switch section {
+                case .accounts:
+                    AccountsListView(
+                        accounts: model.connectivity.accounts, savedAt: model.connectivity.accountsSavedAt,
+                        isOffline: model.isOffline
+                    ) { account in
+                        AnyView(AccountDetailScreen(model: model, accountId: account.id))
+                    }
+                    .refreshable { await model.refresh() }
+                case .transactions:
+                    LedgerScreen(model: model)
+                }
             }
-            .refreshable { await model.refresh() }
+            .moneySections($section)
             .toolbar {
                 Menu {
                     Button("Connect a bank", systemImage: "building.columns") { model.showConnect() }
                     Button("Import a statement", systemImage: "square.and.arrow.down") { model.showImport() }
+                    Button("Add a transaction", systemImage: "plus") { adding = true }
+                        .disabled(model.connectivity.accounts.allSatisfy(\.hidden))
                 } label: {
                     Image(systemName: "ellipsis.circle").accessibilityLabel(Text("More"))
                 }
             }
+            .sheet(isPresented: $adding) { AddTransactionSheet(model: model) }
         }
     }
 }
