@@ -56,7 +56,7 @@ struct AccountsListView: View {
     }
 
     /// Kinds in the order people think of them: spending money first, debts, then the rest.
-    static let order: [(kind: String, title: LocalizedStringResource)] = [
+    nonisolated static let order: [(kind: String, title: LocalizedStringResource)] = [
         ("depository", "Bank accounts"), ("cash", "Cash"), ("credit_card", "Credit cards"),
         ("line_of_credit", "Lines of credit"), ("loan", "Loans"), ("mortgage", "Mortgages"),
         ("investment", "Investments"), ("fixed_income_holder", "GICs and bonds"), ("property", "Property"),
@@ -161,9 +161,15 @@ struct AccountDetailView: View {
     /// Set for manual and imported accounts, which have no live feed to update their balance.
     var onUpdateBalance: (() -> Void)?
     var onImport: (() -> Void)?
+    /// "Type and plan"; also "Change" when the type is a guess.
+    var onEditType: (() -> Void)?
+    var onConfirmType: () -> Void = {}
 
     var body: some View {
         List {
+            if detail.typeIsGuessed, let onEditType {
+                GuessedTypeSection(account: detail.account, onConfirm: onConfirmType, onChange: onEditType)
+            }
             Section {
                 VStack(alignment: .leading, spacing: DGSpace.xs) {
                     if let balance = detail.account.balance {
@@ -189,6 +195,16 @@ struct AccountDetailView: View {
                     }
                     .buttonStyle(.bordered)
                     .font(.footnote)
+                }
+            }
+            if let onEditType {
+                Section {
+                    Button(action: onEditType) {
+                        LabeledContent("Type") {
+                            Text(AccountWords.type(detail.account)).foregroundStyle(DGColor.accent)
+                        }
+                    }
+                    .foregroundStyle(DGColor.ink)
                 }
             }
             Section("Transactions") {

@@ -15,6 +15,11 @@ struct ImportPreviewView: View {
     var message: String?
     /// Names typed for new accounts, by file account key.
     var names: [String: String] = [:]
+    /// Set for an investment statement or GIC confirmation.
+    var investments: ImportInvestments?
+    var keepHoldings = true
+    var onKeepHoldings: (Bool) -> Void = { _ in }
+    var onOutside: (Int, Bool) -> Void = { _, _ in }
     var onName: (String, String) -> Void = { _, _ in }
     var onDateFormat: (String) -> Void = { _ in }
     var onTarget: (ImportTarget, String) -> Void = { _, _ in }
@@ -53,23 +58,40 @@ struct ImportPreviewView: View {
                     ForEach(preview.accounts) { account in
                         ImportAccountRow(
                             account: account, choices: choices(for: account), isBusy: isBusy,
-                            name: names[account.key] ?? "", onName: { onName($0, account.key) },
+                            name: names[account.key] ?? "", plan: investments?.plans[account.key],
+                            onName: { onName($0, account.key) },
                             onTarget: { onTarget($0, account.key) })
                     }
                 }
             }
             if !preview.rows.isEmpty {
                 Section {
-                    ForEach(preview.rows) { row in ImportRowView(row: row) }
+                    ForEach(preview.rows) { row in
+                        if let activity = activities[row.index] {
+                            VStack(alignment: .leading, spacing: DGSpace.xs) {
+                                ImportRowView(row: row)
+                                ImportActivityLine(
+                                    activity: activity, canEdit: !isBusy, onOutside: { onOutside(row.index, $0) })
+                            }
+                        } else {
+                            ImportRowView(row: row)
+                        }
+                    }
                 } header: {
                     Text("Transactions")
                 } footer: {
                     if preview.rowsTotal > preview.rows.count {
                         Text("Showing the first \(preview.rows.count) of \(preview.rowsTotal).")
+                    } else if !activities.isEmpty {
+                        Text(Self.insideNote)
                     } else {
                         Text(Self.overlapNote)
                     }
                 }
+            }
+            if let investments {
+                ImportHoldingsSections(
+                    investments: investments, keep: keepHoldings, isBusy: isBusy, onKeep: onKeepHoldings)
             }
             actions
         }
@@ -85,9 +107,14 @@ struct ImportPreviewView: View {
         }
     }
 
+    private var activities: [Int: ImportActivity] {
+        Dictionary((investments?.rows ?? []).map { ($0.index, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     private var summary: String {
         let n = preview.batch.rowCount
         let kind = preview.batch.format.uppercased()
+        if n == 0, investments?.hasHoldings == true { return String(localized: "\(kind) with holdings or GIC terms") }
         return n == 1
             ? String(localized: "\(kind) statement, 1 transaction")
             : String(localized: "\(kind) statement, \(n) transactions")
@@ -151,6 +178,10 @@ struct ImportPreviewView: View {
     static let overlapNote: LocalizedStringKey = """
         Transactions already in DollarGuru are skipped, so an overlapping export adds only new ones.
         """
+    static let insideNote: LocalizedStringKey = """
+        Only money that enters or leaves the account becomes a transaction. Turn on "Paid from \
+        outside" when a purchase is how your statement shows a contribution.
+        """
     static let claudeConsent: LocalizedStringKey = """
         DollarGuru doesn't recognise this PDF. Claude (by Anthropic) can read this one file. \
         Anthropic doesn't train on it, and nothing is saved until you check every row here.
@@ -186,6 +217,8 @@ struct ImportAccountRow: View {
     let choices: [AccountSummary]
     var isBusy = false
     var name = ""
+    /// The registered plan a new account gets, as the statement names it.
+    var plan: String?
     var onName: (String) -> Void = { _ in }
     var onTarget: (ImportTarget) -> Void = { _ in }
 
@@ -203,6 +236,9 @@ struct ImportAccountRow: View {
                     .font(.caption).foregroundStyle(DGColor.muted)
             }
             checks
+            if let plan {
+                LabeledContent("Registered plan", value: AccountWords.plan(plan))
+            }
             Menu {
                 ForEach(choices) { choice in
                     Button(choice.displayName) { onTarget(.account(choice.id)) }
@@ -318,7 +354,11 @@ struct ImportStatusView: View {
     }
 
     static func doneText(_ batch: ImportBatch) -> String {
-        batch.rowCount == 1
+        // Of an investment statement only some rows become transactions.
+        if (batch.counts["positions"] ?? 0) + (batch.counts["gics"] ?? 0) > 0 {
+            return String(localized: "The balance and any contributions appear in the account in a moment.")
+        }
+        return batch.rowCount == 1
             ? String(localized: "1 transaction was read. New ones appear in the account in a moment.")
             : String(localized: "\(batch.rowCount) transactions were read. New ones appear in the account in a moment.")
     }

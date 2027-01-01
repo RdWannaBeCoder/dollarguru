@@ -4,6 +4,11 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.4 Bank investment accounts, part 2: iOS (`docs/specs/M1.4.md` §15)
+- **Type and registered plan** on every account's page, and a "We don't recognise this account type" card to confirm or change a guess.
+- **Importing an investment statement** shows what each row is and whether it stays inside the account, "Paid from outside this account" on purchases, the plan, holdings and GIC terms, and a switch to keep them or not.
+- Uses API 0.8.0. Deploy the server before the app build.
+
 ### Added — M1.4 Bank investment accounts, part 1: backend and console (`docs/specs/M1.4.md`)
 - **Contributions, withdrawals and grants** from Plaid's investment activity become transactions and link to the bank side. The direction comes from the activity type, because Plaid signs a contribution that buys a fund like a purchase. Purchases, sales, dividends and fees stay inside the account.
 - **Holdings and activity are separate Plaid calls**: one failing no longer hides the other. Each is made at most once a day, and again on Sync now.
@@ -11,7 +16,7 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - **Registered plan can be edited**; linked contributions are then filed again, except those you edited.
 - **"We don't recognise this account type"** finding, to confirm or change. Plaid GIC accounts become "GICs and bonds".
 - CLI `plaid investments --household` (codes and counts only) and the same call results on Ops › Sync.
-- API 0.8.0, additions only. Migration `0014_investments`, reversible. iOS screens follow separately.
+- API 0.8.0, additions only. Migration `0014_investments`, reversible.
 
 ### Fixed
 - **Claude could read only one unknown statement per household**: agreeing to a second file failed with a server error, and so did listing consents after the first.

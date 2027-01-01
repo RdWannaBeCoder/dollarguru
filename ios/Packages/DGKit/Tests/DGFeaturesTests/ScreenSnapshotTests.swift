@@ -186,6 +186,34 @@ struct ScreenSnapshotTests {
             named: "import-check-failed")
     }
 
+    // MARK: M1.4 investment accounts
+
+    @Test func accountType() {
+        assertScreens(
+            NavigationStack {
+                AccountDetailView(
+                    detail: RiveraConnectivity.guessedDetail, transactions: [], hasMore: false, onEditType: {})
+            },
+            named: "account-detail-guessed-type")
+        assertScreens(
+            NavigationStack { AccountTypeView(account: RiveraConnectivity.guessedDetail.account) },
+            named: "account-type")
+    }
+
+    @Test func importInvestments() {
+        assertScreens(
+            NavigationStack {
+                ImportPreviewView(
+                    preview: RiveraImports.investmentStatement, accounts: RiveraConnectivity.accounts,
+                    investments: RiveraImports.investments)
+            },
+            named: "import-investments")
+        // The lower half of the same screen, which the device frame cuts off.
+        assertScreens(
+            NavigationStack { List { ImportHoldingsSections(investments: RiveraImports.investments) } },
+            named: "import-holdings")
+    }
+
     @Test func importQuestions() {
         assertScreens(
             NavigationStack { ImportPreviewView(preview: RiveraImports.unknownPdf, accounts: []) },

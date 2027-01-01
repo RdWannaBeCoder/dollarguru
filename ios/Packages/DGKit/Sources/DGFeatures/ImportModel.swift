@@ -28,6 +28,10 @@ public final class ImportModel {
     /// Names typed for new accounts, by file account key. Kept here because the preview is
     /// rebuilt after every answer.
     public var newNames: [String: String] = [:]
+    /// Activity, holdings and GIC terms of an investment statement, shown with the preview.
+    public private(set) var investments: ImportInvestments?
+    /// "Keep holdings and GIC terms": on, and only ever sent after they were shown.
+    public var keepHoldings = true
     public private(set) var imports: [ImportBatch] = []
     /// A file shared from another app ("Open in DollarGuru"), waiting for the import sheet.
     public var sharedFile: StatementFile?
@@ -53,6 +57,8 @@ public final class ImportModel {
         step = .choosing
         message = nil
         newNames = [:]
+        investments = nil
+        keepHoldings = true
         importId = nil
         uploadKey = UUID().uuidString
     }
@@ -88,6 +94,8 @@ public final class ImportModel {
         }
         message = nil
         newNames = [:]
+        investments = nil
+        keepHoldings = true
         step = .uploading
         do {
             let id = try await api.upload(file, account: account, idempotencyKey: uploadKey)
@@ -107,6 +115,9 @@ public final class ImportModel {
             do {
                 let preview = try await api.preview(id)
                 if !preview.batch.status.isWorking {
+                    // Without these, holdings would be dropped and rows inside the account would look
+                    // like transactions: a failure here asks again like any other.
+                    investments = preview.hasInvestments ? try await api.investments(id) : nil
                     show(preview)
                     return
                 }
@@ -149,6 +160,14 @@ public final class ImportModel {
         }
     }
 
+    /// A purchase whose money came from outside the account counts as a contribution (M1.4 §3.2).
+    public func setPaidFromOutside(_ row: Int, _ on: Bool) async {
+        guard let rows = investments?.outsideRows(setting: row, to: on) else { return }
+        await answer { api, id in
+            try await api.setOutsideRows(id, rows: rows, idempotencyKey: UUID().uuidString)
+        }
+    }
+
     /// The person agreed to send this one file to Claude (spec Q4).
     public func readWithClaude() async {
         await answer { api, id in try await api.readWithClaude(id, idempotencyKey: UUID().uuidString) }
@@ -161,7 +180,8 @@ public final class ImportModel {
         defer { isBusy = false }
         do {
             let batch = try await api.commit(
-                id, force: force, names: namesToSend, idempotencyKey: UUID().uuidString)
+                id, force: force, names: namesToSend,
+                keepHoldings: keepHoldings && investments?.hasHoldings == true, idempotencyKey: UUID().uuidString)
             message = nil
             step = .done(batch)
         } catch {

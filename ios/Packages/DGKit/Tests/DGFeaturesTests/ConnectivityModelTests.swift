@@ -12,6 +12,8 @@ actor FakeConnectivityAPI: ConnectivityAPI {
     private(set) var refreshAllCalls = 0
     private(set) var decisions: [(UUID, Bool)] = []
     private(set) var renames: [String?] = []
+    private(set) var types: [[String?]] = []
+    private(set) var confirmed: [UUID] = []
 
     func set(failWith error: ConnectivityError?, offline: Bool = false) {
         failWith = error
@@ -68,6 +70,16 @@ actor FakeConnectivityAPI: ConnectivityAPI {
     func rename(account: UUID, to nickname: String?, idempotencyKey: String) async throws {
         try check()
         renames.append(nickname)
+    }
+
+    func setType(account: UUID, kind: String, plan: String?, idempotencyKey: String) async throws {
+        try check()
+        types.append([kind, plan])
+    }
+
+    func confirmType(account: UUID, idempotencyKey: String) async throws {
+        try check()
+        confirmed.append(account)
     }
 }
 
@@ -131,6 +143,36 @@ actor FakeConnectivityAPI: ConnectivityAPI {
         #expect(model.accounts.count == 12)  // the Money tab shows the new name at once
         await api.set(failWith: .forbidden)
         #expect(await model.rename(id, to: "X") == "Only adults in the household can do that.")
+    }
+
+    @Test func onlyAnInvestmentOrGicAccountKeepsAPlan() async throws {
+        let api = FakeConnectivityAPI()
+        let model = ConnectivityModel(api: api, store: try CacheStore.inMemory())
+        let id = RiveraConnectivity.accounts[6].id
+        #expect(await model.setType(id, kind: "investment", plan: "TFSA") == nil)
+        #expect(await model.setType(id, kind: "fixed_income_holder", plan: nil) == nil)
+        #expect(await model.setType(id, kind: "depository", plan: "TFSA") == nil)
+        #expect(await api.types == [["investment", "TFSA"], ["fixed_income_holder", nil], ["depository", nil]])
+        #expect(model.accounts.count == 12)  // the Money tab regroups at once
+        await api.set(failWith: .forbidden)
+        #expect(await model.setType(id, kind: "investment", plan: nil) == "Only adults in the household can do that.")
+    }
+
+    @Test func aGuessedTypeIsConfirmed() async throws {
+        #expect(RiveraConnectivity.guessedDetail.typeIsGuessed)
+        #expect(!RiveraConnectivity.visaDetail.typeIsGuessed)
+        let api = FakeConnectivityAPI()
+        let model = ConnectivityModel(api: api, store: try CacheStore.inMemory())
+        let id = RiveraConnectivity.guessedDetail.account.id
+        #expect(await model.confirmType(id) == nil)
+        #expect(await api.confirmed == [id])
+    }
+
+    @Test func accountTypesInWords() {
+        #expect(AccountWords.type(RiveraConnectivity.guessedDetail.account) == "Investments, TFSA")
+        #expect(AccountWords.type(RiveraConnectivity.accounts[0]) == "Bank accounts")
+        #expect(AccountWords.plan("SPOUSAL_RRSP") == "Spousal RRSP")
+        #expect(AccountWords.kind("something_new") == "Other")
     }
 
     @Test func duplicateDecisionGoesToItsReview() async throws {
