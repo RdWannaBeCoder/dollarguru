@@ -208,7 +208,7 @@ struct AccountDetailView: View {
         .navigationTitle(detail.account.displayName)
     }
 
-    static let dayFormat: Date.FormatStyle = {
+    nonisolated static let dayFormat: Date.FormatStyle = {
         var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
         // A calendar day (midnight UTC). Callers format to a String: `Text(_:format:)` would apply
         // the screen's time zone and show the day before in Canada.

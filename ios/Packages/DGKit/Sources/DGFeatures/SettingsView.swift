@@ -26,6 +26,12 @@ struct SettingsView: View {
                     ImportsScreen(model: model)
                 }
             }
+            Section("Transactions") {
+                NavigationLink("Rules") { RulesScreen(model: model) }
+                NavigationLink("Categories") { CategoriesScreen(model: model) }
+                NavigationLink("Activity") { ActivityScreen(model: model) }
+                NavigationLink("Claude suggestions") { ClaudeSuggestionsScreen(model: model) }
+            }
             Section {
                 ForEach(model.devices) { device in
                     VStack(alignment: .leading) {

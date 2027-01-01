@@ -22,6 +22,15 @@ extension CacheStore {
         public static func account(_ id: UUID) -> String { "account:\(id.uuidString)" }
         public static func transactions(_ id: UUID) -> String { "transactions:\(id.uuidString)" }
         public static func connection(_ id: UUID) -> String { "connection:\(id.uuidString)" }
+        // M1.8: the newest page of each Transactions filter, opened transactions, and Review.
+        public static func ledger(_ view: LedgerQuery.View) -> String { "ledger:\(view.rawValue)" }
+        public static func ledgerDetail(_ id: UUID) -> String { "ledger-txn:\(id.uuidString)" }
+        public static func ledgerHistory(_ id: UUID) -> String { "ledger-history:\(id.uuidString)" }
+        public static let review = "review"
+        public static let rules = "rules"
+        public static let categories = "categories"
+        public static let activity = "activity"
+        public static let claudeSuggestions = "claude-suggestions"
     }
 
     /// Keep the server's answer so the screen opens offline. Amounts are encoded as their exact

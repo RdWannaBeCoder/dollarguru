@@ -35,6 +35,8 @@ public final class AppModel {
     /// Connect a bank or sign in again through Plaid Link (M1.3).
     public let linking: LinkingModel
     public var showsConnect = false
+    /// Transactions, review, rules and activity (M1.8).
+    public let ledger: LedgerModel
 
     private let session: SessionManager
     private let store: CacheStore
@@ -52,7 +54,7 @@ public final class AppModel {
     public init(
         session: SessionManager, store: CacheStore, sync: any SyncAPI, households: any HouseholdAPI,
         connectivity: any ConnectivityAPI, imports: any ImportAPI, linking: any LinkingAPI,
-        launcher: any LinkLauncher, gate: BiometricGate = .init()
+        ledger: any LedgerAPI, launcher: any LinkLauncher, gate: BiometricGate = .init()
     ) {
         self.session = session
         self.store = store
@@ -62,14 +64,17 @@ public final class AppModel {
         self.gate = gate
         self.imports = ImportModel(api: imports)
         self.linking = LinkingModel(api: linking, launcher: launcher)
+        self.ledger = LedgerModel(api: ledger, store: store)
         self.connectivity.onSignedOut = { [weak self] in self?.phase = .signedOut }
         self.imports.onSignedOut = { [weak self] in self?.phase = .signedOut }
         self.linking.onSignedOut = { [weak self] in self?.phase = .signedOut }
+        self.ledger.desk.onSignedOut = { [weak self] in self?.phase = .signedOut }
     }
 
     public func start() async {
         home = (try? store.homeSnapshot()) ?? home
         connectivity.loadSaved()
+        ledger.loadSaved()
         phase = await session.state == .signedOut ? .signedOut : .locked
     }
 
@@ -149,6 +154,7 @@ public final class AppModel {
         try? store.wipe()
         connectivity.clear()
         imports.clear()
+        ledger.clear()
         showsImport = false
         showsConnect = false
         home = .init(household: nil, usdCad: nil, accountCount: 0, lastSynced: nil)
@@ -244,7 +250,10 @@ public final class AppModel {
         do {
             try await engine.sync()
             isOffline = false
-            if phase == .ready { await connectivity.refreshAll() }
+            if phase == .ready {
+                await connectivity.refreshAll()
+                await ledger.refreshLists()  // saved too, so Transactions and Review open offline
+            }
         } catch SyncError.signedOut {
             phase = .signedOut
         } catch SyncError.householdRequired {
