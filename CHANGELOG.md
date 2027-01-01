@@ -4,6 +4,14 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.8 Transfers and categorization, PR 3: iOS (`docs/specs/M1.8.md` §16)
+- **Money › Transactions**: search every transaction, filter by Review, Income or Transfers, and open one to see its category, "Why this category?", splits, note, tags, the other side of its transfer and its history. Saved lists open offline; changes need a connection.
+- **Change a category**, then apply it to similar transactions or always do it. Split, exclude, link or unlink a transfer, edit the note and tags.
+- **Review**: one card per shop, biggest total first. Swipe right to accept, left to change; the same choices are always there as buttons.
+- **Add a transaction** by hand, with shop autocomplete, category, split and note.
+- **Settings**: Rules (proposals, order, preview), Categories, Activity with Undo, and Claude suggestions with exactly what is sent, your own consent and a switch per account.
+- API 0.7.1: `GET /v1/ai-exclusions`. No response changed and no migration. Deploy the server before the app build.
+
 ### Fixed — Account names for imported statements (`docs/specs/M1.2.md` §13)
 - Accounts created from a statement no longer all read "Imported account". A new one is named after its bank and type ("RBC Royal Bank chequing"), with the last four digits when the file has them, and a number when that name is taken. Accounts that already exist keep their name until you rename them.
 - iOS: **Rename** on every account's page (an empty name goes back to the original), and a name field in the import preview when a statement goes into a new account.

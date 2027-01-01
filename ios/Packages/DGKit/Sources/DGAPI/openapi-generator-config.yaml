@@ -56,3 +56,30 @@ filter:
     - exitLinkSession
     - recordLinkEvents
     - listAlternativeRoutes
+    # M1.8: search, edits, review, rules, categories, activity and Claude suggestions.
+    - searchTransactions
+    - getTransaction
+    - getTransactionHistory
+    - editTransaction
+    - bulkEditTransactions
+    - addManualTransaction
+    - searchMerchants
+    - linkTransfer
+    - confirmTransfer
+    - unlinkTransfer
+    - getReviewQueue
+    - decideReview
+    - listRules
+    - createRule
+    - updateRule
+    - previewRule
+    - orderRules
+    - listCategories
+    - createCategory
+    - updateCategory
+    - listEdits
+    - undoEdit
+    - getClaudeCategoriesConsent
+    - setClaudeCategoriesConsent
+    - listAiExclusions
+    - setAccountAiExclusion

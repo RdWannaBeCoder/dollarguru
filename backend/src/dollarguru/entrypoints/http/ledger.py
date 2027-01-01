@@ -564,6 +564,10 @@ class AiExclusionOut(_Out):
     excluded: bool
 
 
+class AiExclusions(_Out):
+    account_ids: list[UUID] = Field(description="Accounts kept out; every other one may be used")
+
+
 # ───────────── plumbing
 
 
@@ -1039,6 +1043,12 @@ async def search_merchants(
             for m in await store.merchants(q.strip(), limit)
         ]
     )
+
+
+@router.get("/ai-exclusions", operation_id="listAiExclusions", responses=ERRORS)
+async def list_ai_exclusions(store: Reader) -> AiExclusions:
+    """The accounts kept out of every request to Claude for categories."""
+    return AiExclusions(account_ids=await store.ai_excluded())
 
 
 @router.put(

@@ -569,6 +569,8 @@ def test_another_household_sees_and_changes_nothing(
         other.send("PATCH", f"/v1/categories/{own['id']}", {"name": "x"}, 404)
         path = f"/v1/accounts/{uid('account', 'nb_hisa')}/ai-exclusion"
         other.send("PUT", path, {"excluded": True}, 404)
+        led.send("PUT", path, {"excluded": True})
+        assert other.get("/v1/ai-exclusions") == {"account_ids": []}
         assert done["edit_id"] not in {e["id"] for e in other.get("/v1/edits")["edits"]}
         assert made["id"] not in {r["id"] for r in other.get("/v1/rules")["rules"]}
         ids = {t["id"] for t in other.get("/v1/transactions", limit=200)["transactions"]}
