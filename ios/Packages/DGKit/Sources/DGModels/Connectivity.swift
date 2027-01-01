@@ -34,6 +34,8 @@ public struct AccountSummary: Sendable, Codable, Hashable, Identifiable {
     public var name: String
     public var nickname: String?
     public var kind: String
+    /// "TFSA", "RESP", ...: only investment and GIC accounts have one (spec M1.4 §3.1).
+    public var registeredPlan: String?
     public var isLiability: Bool
     public var currency: String
     public var balance: Money?
@@ -46,12 +48,13 @@ public struct AccountSummary: Sendable, Codable, Hashable, Identifiable {
     public init(
         id: UUID, name: String, nickname: String? = nil, kind: String, isLiability: Bool,
         currency: String, balance: Money?, balanceAsOf: Date?, stale: Bool, status: AccountStatus,
-        hidden: Bool = false, connectionIds: [UUID] = []
+        hidden: Bool = false, connectionIds: [UUID] = [], registeredPlan: String? = nil
     ) {
         self.id = id
         self.name = name
         self.nickname = nickname
         self.kind = kind
+        self.registeredPlan = registeredPlan
         self.isLiability = isLiability
         self.currency = currency
         self.balance = balance
@@ -100,6 +103,10 @@ public struct AccountDetail: Sendable, Codable, Hashable {
         self.routes = routes
         self.findings = findings
     }
+
+    /// The bank describes the account in a way the server doesn't know, so its type is a guess
+    /// until someone confirms or changes it (spec M1.4 §3.1).
+    public var typeIsGuessed: Bool { findings.contains { $0.check == "unmapped_subtype" } }
 
     public var historyFrom: Date? { routes.compactMap(\.historyFrom).min() }
 
@@ -280,6 +287,10 @@ public protocol ConnectivityAPI: Sendable {
     func decideDuplicate(review: UUID, confirm: Bool, idempotencyKey: String) async throws
     /// The household's own name for an account; nil goes back to the name it was created with.
     func rename(account: UUID, to nickname: String?, idempotencyKey: String) async throws
+    /// What the account is; `plan` nil means it is no registered plan. A sync never changes it back.
+    func setType(account: UUID, kind: String, plan: String?, idempotencyKey: String) async throws
+    /// The server's guess is right.
+    func confirmType(account: UUID, idempotencyKey: String) async throws
 }
 
 extension Money {

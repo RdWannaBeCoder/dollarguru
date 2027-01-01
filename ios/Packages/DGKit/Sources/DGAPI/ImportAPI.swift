@@ -4,7 +4,7 @@ import OpenAPIRuntime
 
 /// `/v1/imports`, `/v1/documents` and manual balances (spec M1.2 §5), mapped to app models.
 public struct LiveImportAPI: ImportAPI {
-    private let client: Client
+    let client: Client
     private let uploader: StatementUploader
 
     public init(client: Client, uploader: StatementUploader) {
@@ -61,11 +61,12 @@ public struct LiveImportAPI: ImportAPI {
     }
 
     public func commit(
-        _ id: UUID, force: Bool, names: [String: String], idempotencyKey: String
+        _ id: UUID, force: Bool, names: [String: String], keepHoldings: Bool, idempotencyKey: String
     ) async throws -> ImportBatch {
-        // Left out when empty: a server older than API 0.6.1 refuses the key.
+        // Left out when unused: a server older than API 0.6.1 (names) or 0.8.0 refuses the keys.
         let body = Components.Schemas.CommitIn(
-            force: force, names: names.isEmpty ? nil : .init(additionalProperties: names))
+            force: force, names: names.isEmpty ? nil : .init(additionalProperties: names),
+            includePositions: keepHoldings ? true : nil)
         let output = try await client.commitImport(
             path: .init(importId: Wire.pathId(id)), headers: .init(idempotencyKey: idempotencyKey),
             body: .json(body))

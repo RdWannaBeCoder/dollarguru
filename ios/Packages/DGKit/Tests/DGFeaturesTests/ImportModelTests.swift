@@ -83,6 +83,65 @@ import Testing
         #expect(await api.commitNames == [[:], [:]])
     }
 
+    @Test func aBankStatementAsksForNoInvestments() async {
+        let api = FakeImportAPI()
+        let model = makeModel(api)
+        await model.start(Self.csv)
+        await model.commit()
+        #expect(model.investments == nil)
+        #expect(await api.investmentReads == 0)
+        #expect(await api.kept == [false])
+    }
+
+    @Test func holdingsAreKeptUnlessTurnedOff() async {
+        let api = FakeImportAPI()
+        await api.script(RiveraImports.investmentStatement)
+        let model = makeModel(api)
+        await model.start(Self.csv)
+        #expect(model.investments == RiveraImports.investments)
+        await model.commit()
+        await model.start(Self.csv)
+        model.keepHoldings = false
+        await model.commit()
+        await model.start(Self.csv)
+        #expect(model.keepHoldings)  // each file is asked about afresh
+        #expect(await api.kept == [true, false])
+    }
+
+    @Test func holdingsThatWereNeverShownAreNotKept() async {
+        let api = FakeImportAPI()
+        await api.script(RiveraImports.investmentStatement)
+        await api.answerInvestments(nil)
+        let model = makeModel(api)
+        await model.start(Self.csv)
+        #expect(model.step == .preview(RiveraImports.investmentStatement))
+        await model.commit()
+        #expect(await api.kept == [false])
+    }
+
+    @Test func aPurchasePaidFromOutsideSendsTheWholeChoice() async {
+        let api = FakeImportAPI()
+        await api.script(RiveraImports.investmentStatement)
+        let model = makeModel(api)
+        await model.start(Self.csv)
+        model.keepHoldings = false
+        await model.setPaidFromOutside(0, true)
+        #expect(model.investments?.rows.first?.fromOutside == true)
+        #expect(!model.keepHoldings)
+        await model.setPaidFromOutside(1, true)
+        await model.setPaidFromOutside(0, false)
+        #expect(await api.outsideRows == [[0], [0, 1], [1]])
+    }
+
+    @Test func investmentWords() {
+        #expect(InvestmentWords.units(RiveraImports.investments.positions[0]) == "MBF100 · 1200.5 units at 40.00")
+        #expect(InvestmentWords.units(RiveraImports.investments.positions[1]) == nil)
+        #expect(
+            InvestmentWords.terms(RiveraImports.investments.gics[0])
+                == "4.25% a year · matures Jun 15, 2027 · not redeemable")
+        #expect(InvestmentWords.activity("something_new") == "Other")
+    }
+
     @Test func claudeReadsOnlyAfterConsent() async {
         let api = FakeImportAPI()
         await api.script(RiveraImports.unknownPdf)

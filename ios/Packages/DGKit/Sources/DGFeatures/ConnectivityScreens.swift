@@ -49,10 +49,11 @@ struct AccountDetailScreen: View {
     @State private var transactions: [BankTransaction] = []
     @State private var nextCursor: String?
     @State private var updatingBalance = false
+    @State private var editingType = false
     @State private var renaming = false
     @State private var newName = ""
-    @State private var renameFailed = false
-    @State private var renameProblem = ""
+    @State private var saveFailed = false
+    @State private var saveProblem = ""
 
     private var connectivity: ConnectivityModel { model.connectivity }
 
@@ -64,7 +65,9 @@ struct AccountDetailScreen: View {
                     onDecide: { txn, confirm in Task { await decide(txn, confirm: confirm) } },
                     onLoadMore: { Task { await loadMore() } },
                     onUpdateBalance: detail.takesManualBalance ? { updatingBalance = true } : nil,
-                    onImport: detail.takesManualBalance ? { model.showImport(account: accountId) } : nil)
+                    onImport: detail.takesManualBalance ? { model.showImport(account: accountId) } : nil,
+                    onEditType: { editingType = true },
+                    onConfirmType: { Task { await confirmType() } })
                     .toolbar {
                         Button("Rename") {
                             newName = detail.account.displayName
@@ -78,10 +81,13 @@ struct AccountDetailScreen: View {
                     } message: {
                         Text("Leave it empty to go back to “\(detail.account.name)”.")
                     }
-                    .alert("Couldn't rename the account", isPresented: $renameFailed) {
+                    .alert("Couldn't save the change", isPresented: $saveFailed) {
                         Button("OK", role: .cancel) {}
                     } message: {
-                        Text(renameProblem)
+                        Text(saveProblem)
+                    }
+                    .sheet(isPresented: $editingType) {
+                        AccountTypeScreen(model: model, account: detail.account) { Task { await load() } }
                     }
                     .sheet(isPresented: $updatingBalance) {
                         UpdateBalanceScreen(model: model, account: detail.account) {
@@ -124,11 +130,19 @@ struct AccountDetailScreen: View {
 
     private func rename() async {
         if let problem = await connectivity.rename(accountId, to: newName) {
-            renameProblem = problem
-            renameFailed = true
+            saveProblem = problem
+            saveFailed = true
         } else {
             await load()
         }
+    }
+
+    private func confirmType() async {
+        if let problem = await connectivity.confirmType(accountId) {
+            saveProblem = problem
+            saveFailed = true
+        }
+        await load()
     }
 
     private func decide(_ txn: BankTransaction, confirm: Bool) async {

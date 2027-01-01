@@ -56,6 +56,9 @@ filter:
     - exitLinkSession
     - recordLinkEvents
     - listAlternativeRoutes
+    # M1.4: account types and plans, and the investment side of an import.
+    - confirmAccountType
+    - getImportInvestments
     # M1.8: search, edits, review, rules, categories, activity and Claude suggestions.
     - searchTransactions
     - getTransaction

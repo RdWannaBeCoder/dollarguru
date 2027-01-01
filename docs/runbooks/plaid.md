@@ -65,7 +65,7 @@ answered (`OK` or Plaid's code).
 
 - Contributions, withdrawals and grants become transactions and link to the bank side.
 - "We don't recognise this account type": confirm or change it on the account's page in the
-  console. Set a missing registered plan (TFSA, RESP, …) there too.
+  app or the console. Set a missing registered plan (TFSA, RESP, …) there too.
 
 After deploying M1.4, once, on the server Mac:
 
