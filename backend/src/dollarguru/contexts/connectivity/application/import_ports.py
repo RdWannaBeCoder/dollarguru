@@ -97,6 +97,18 @@ class ImportStore(Protocol):
     async def batches(self, limit: int) -> list[BatchRow]: ...
     async def latest_batch_of(self, document_id: UUID) -> BatchRow | None: ...
     async def batches_of(self, document_id: UUID) -> list[BatchRow]: ...
+    async def me(self) -> UUID | None:
+        """The signed-in person; None for a job."""
+        ...
+
+    async def may_import_for(self, person_id: UUID) -> bool:
+        """Themselves, or someone who can't sign in."""
+        ...
+
+    async def out_of_sight(self, batch_id: UUID) -> bool:
+        """Some rows the batch brought in are in an account this person can't see into."""
+        ...
+
     async def committed_after(self, connection_id: UUID, seq: int) -> list[BatchRow]: ...
     async def next_seq(self, connection_id: UUID) -> int: ...
     async def file_connection(
@@ -209,6 +221,12 @@ class ImportWorkspace(Protocol):
     def tx(self, household_id: UUID) -> AbstractAsyncContextManager[ImportTx]: ...
 
 
+class ImportJobWorkspace(ImportWorkspace, Protocol):
+    """The worker's: it sees the whole household, and can look with one person's eyes."""
+
+    def as_user(self, user_id: UUID) -> ImportWorkspace: ...
+
+
 @dataclass(frozen=True, slots=True)
 class WorkerTools:
     """What only the worker holds: the intake key, the sandbox and the Claude client."""
@@ -224,6 +242,7 @@ __all__ = [
     "STATUSES",
     "BatchRow",
     "DocumentBlobs",
+    "ImportJobWorkspace",
     "ImportJobs",
     "ImportStore",
     "ImportTx",

@@ -18,9 +18,12 @@
     <tbody>
     {% for r in page.rows %}
       <tr>
-        <td>{{ r.id }}</td><td>{{ r.at|dt }}</td><td class="mono">{{ r.actor }}</td><td>{{ r.action }}</td>
+        <td>{{ r.id }}</td><td>{{ r.at|dt }}</td><td class="mono">{{ r.actor }}</td>
+        {% if r.hidden %}<td colspan="3" class="muted">Something you can't see</td>{% else %}
+        <td>{{ r.action }}</td>
         <td>{{ r.target_kind or "" }}{% if r.target_id %} <span class="mono">{{ r.target_id }}</span>{% endif %}</td>
         <td class="mono small">{% for k, v in r.meta.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        {% endif %}
       </tr>
     {% else %}
       <tr><td colspan="6">No entries.</td></tr>

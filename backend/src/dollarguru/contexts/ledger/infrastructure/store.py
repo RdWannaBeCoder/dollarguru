@@ -125,13 +125,13 @@ _CREATE_ACCOUNT = text(
 )
 _CREATE_MANUAL_ACCOUNT = text(
     "INSERT INTO account (id, household_id, name, kind, subtype, currency, jurisdiction, "
-    "institution_id, visibility, opened_on) VALUES (:id, app_household(), :name, "
-    "CAST(:kind AS account_kind), :subtype, :currency, :jurisdiction, :institution_id, "
-    "CAST(:visibility AS visibility), :opened_on)"
+    "institution_id, opened_on) VALUES (:id, app_household(), :name, "
+    "CAST(:kind AS account_kind), :subtype, :currency, :jurisdiction, :institution_id, :opened_on)"
 )
 _SET_OWNER = text(
-    "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps) "
-    "VALUES (:account_id, :person_id, app_household(), :bps)"
+    "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps, visibility) "
+    "VALUES (:account_id, :person_id, app_household(), :bps, "
+    "COALESCE(CAST(:level AS visibility), app_new_account_level(:person_id)))"
 )
 _PERSONS = text("SELECT id FROM person WHERE household_id = app_household()")
 _INSERT_MANUAL_TXN = text(
@@ -149,12 +149,12 @@ _VOID_TXN = text(
     "WHERE id = :id AND voided_at IS NULL"
 )
 _CREATE_OWNER = text(
-    "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps) "
-    "VALUES (:account_id, :person_id, app_household(), 10000)"
+    "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps, visibility) "
+    "VALUES (:account_id, :person_id, app_household(), 10000, app_new_account_level(:person_id))"
 )
 _MATCHING = text(
     "SELECT id, institution_id, currency, kind::text, (status = 'closed' OR closed_on IS NOT NULL) "
-    "FROM account ORDER BY id"
+    "FROM account WHERE NOT id = ANY (app_unmatchable_accounts(CAST(:person AS uuid))) ORDER BY id"
 )
 _ACCOUNTS = text(
     "SELECT a.id, a.name, a.nickname, a.kind::text AS kind, a.subtype, "
@@ -404,9 +404,7 @@ class SqlLedgerStore(SqlVersionStore):
 
     # ------------------------------------------------------------------ manual entry (M1.2)
 
-    async def create_manual_account(
-        self, new: NewAccount, *, visibility: str, opened_on: date | None
-    ) -> None:
+    async def create_manual_account(self, new: NewAccount, *, opened_on: date | None) -> None:
         await self._s.execute(
             _CREATE_MANUAL_ACCOUNT,
             {
@@ -417,16 +415,20 @@ class SqlLedgerStore(SqlVersionStore):
                 "currency": new.currency,
                 "jurisdiction": new.jurisdiction,
                 "institution_id": new.institution_id,
-                "visibility": visibility,
                 "opened_on": opened_on,
             },
         )
 
-    async def set_owners(self, account_id: UUID, owners: Sequence[tuple[UUID, int]]) -> None:
-        for person_id, bps in owners:
-            await self._s.execute(
-                _SET_OWNER, {"account_id": account_id, "person_id": person_id, "bps": bps}
-            )
+    async def add_owner(
+        self, account_id: UUID, person_id: UUID, bps: int, level: str | None
+    ) -> None:
+        await self._s.execute(
+            _SET_OWNER,
+            {"account_id": account_id, "person_id": person_id, "bps": bps, "level": level},
+        )
+
+    async def me(self) -> UUID | None:
+        return (await self._s.execute(text("SELECT app_person()"))).scalar()
 
     async def person_ids(self) -> frozenset[UUID]:
         return frozenset(r[0] for r in (await self._s.execute(_PERSONS)).all())
@@ -455,9 +457,15 @@ class SqlLedgerStore(SqlVersionStore):
         result = await self._s.execute(_VOID_TXN, {"id": txn_id, "reason": reason, "at": at})
         return _rowcount(result) == 1
 
-    async def accounts_for_matching(self) -> list[tuple[UUID, UUID | None, str, str, bool]]:
-        rows = (await self._s.execute(_MATCHING)).all()
+    async def accounts_for_matching(
+        self, person_id: UUID | None
+    ) -> list[tuple[UUID, UUID | None, str, str, bool]]:
+        rows = (await self._s.execute(_MATCHING, {"person": person_id})).all()
         return [(r[0], r[1], r[2].strip(), r[3], bool(r[4])) for r in rows]
+
+    async def account_currencies(self) -> dict[UUID, str]:
+        rows = (await self._s.execute(text("SELECT id, currency FROM account"))).all()
+        return {r[0]: r[1].strip() for r in rows}
 
     async def accounts(self, account_id: UUID | None = None) -> list[AccountRow]:
         rows = (await self._s.execute(_ACCOUNTS, {"id": account_id})).all()

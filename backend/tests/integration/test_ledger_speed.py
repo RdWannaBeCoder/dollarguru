@@ -1,4 +1,5 @@
-"""Search stays quick on a long history (docs/specs/M1.8.md §9): 20,000 rows, under a second.
+"""Search stays quick on a long history (docs/specs/M1.8.md §9): 20,000 rows, under a second, with
+accounts of Sam's that the person asking can't see (M1.12 §10).
 
 Review gets longer, as here it holds all 20,000 at once. Classification runs in the worker and has
 no such limit.
@@ -52,6 +53,9 @@ def led(
         ("/v1/transactions", {"view": "transfers"}),
         ("/v1/transactions", {"amount_min": "89.99", "direction": "out"}),
         ("/v1/transactions", {"tag": "none"}),
+        ("/v1/budget-suggestions", {}),
+        ("/v1/edits", {}),
+        ("/v1/rules", {}),
         ("/v1/transactions", {"before": f"2023-01-01~{uid('txn', 'x')}"}),
         ("/v1/merchants", {"q": "shop"}),
         ("/v1/review", {}),
@@ -59,6 +63,7 @@ def led(
     ],
 )
 def test_under_a_second(led: Ledger, path: str, params: dict[str, Any]) -> None:
+    assert led.q("SELECT 1 FROM account WHERE visibility = 'private'")
     led.get(path, **params)  # the first call also opens a connection
     start = time.perf_counter()
     led.get(path, **params)

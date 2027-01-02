@@ -18,7 +18,7 @@ from dollarguru.contexts.platform.infrastructure.dispatcher import Dispatcher
 from dollarguru.core.ids import HouseholdId
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
 from dollarguru.db.outbox import emit
-from dollarguru.db.session import household_scope, system_scope
+from dollarguru.db.session import job_scope, system_scope
 from support.db import Households, Urls, new_household
 
 pytestmark = pytest.mark.anyio
@@ -54,7 +54,7 @@ def _type() -> str:
 async def _emit(
     env: Env, hh: uuid.UUID | None, event_type: str, payload: dict[str, object] | None = None
 ) -> int:
-    scope = system_scope(env.app) if hh is None else household_scope(env.app, HouseholdId(hh))
+    scope = system_scope(env.app) if hh is None else job_scope(env.app, HouseholdId(hh))
     async with scope as session:
         return await emit(
             session, aggregate="test", aggregate_id=None, type=event_type, payload=payload or {}
@@ -89,7 +89,7 @@ async def test_emit_rolls_back_with_the_transaction(env: Env) -> None:
     hh = new_household(env.urls.admin)
     event_type = _type()
     with pytest.raises(RuntimeError):
-        async with household_scope(env.app, HouseholdId(hh)) as session:
+        async with job_scope(env.app, HouseholdId(hh)) as session:
             await emit(session, aggregate="test", aggregate_id=None, type=event_type, payload={})
             raise RuntimeError("the data change failed")
     with psycopg.connect(env.urls.admin) as conn:

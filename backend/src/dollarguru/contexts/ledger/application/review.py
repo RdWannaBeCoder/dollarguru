@@ -144,8 +144,18 @@ async def decide[S: ReviewStore](
     directions = {r.amount.is_negative() for r in rows}
     if len(directions) == 1:
         conditions["direction"] = "out" if directions.pop() else "in"
+    # The rule names the shop, so where nobody else sees these purchases it is one's own.
+    closed = await desk.store.closed()
+    personal = all(r.account_id in closed for r in rows)
+    owner = await desk.store.me() if personal else None
     await desk.store.drop_proposals(
-        [r.rule_id for r in await desk.store.merchant_rules(str(key)) if r.status == "proposed"]
+        [
+            r.rule_id
+            for r in await desk.store.merchant_rules(str(key))
+            if r.status == "proposed" and r.person_id == owner
+        ]
     )
-    rule = await rulebook.create(desk, None, conditions, {"set_category": category.ref}, past=False)
+    rule = await rulebook.create(
+        desk, None, conditions, {"set_category": category.ref}, past=False, personal=personal
+    )
     return result, rule.rule.rule_id

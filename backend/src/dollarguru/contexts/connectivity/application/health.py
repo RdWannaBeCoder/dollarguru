@@ -16,6 +16,7 @@ from uuid import UUID
 
 from dollarguru.contexts.connectivity.application.ports import (
     ConnectionRow,
+    ConnectivityStore,
     NoticeRow,
     RunRow,
     SuggestionRow,
@@ -63,6 +64,10 @@ class ConflictError(ConnectivityError):
 
 class InvalidInputError(ConnectivityError):
     pass
+
+
+class NotYoursError(ConnectivityError):
+    """Someone else's bank login: only they may repair or disconnect it (M1.12 §3.3)."""
 
 
 class RefreshTooSoonError(ConnectivityError):
@@ -402,6 +407,16 @@ async def _connection(tx: Tx, connection_id: UUID) -> ConnectionRow:
     return conn
 
 
+async def own_connection(store: ConnectivityStore, connection_id: UUID) -> ConnectionRow:
+    """The connection, for its own person (or anyone, when its person can't sign in)."""
+    conn = await store.connection(connection_id)
+    if conn is None:
+        raise NotFoundError("no such connection")
+    if not await store.may_manage(connection_id):
+        raise NotYoursError("only the person whose bank login this is can do that")
+    return conn
+
+
 async def _audit(tx: Tx, actor: str, action: str, kind: str, target: UUID, **meta: str) -> None:
     await record(tx.audit, AuditEntry(actor, action, kind, str(target), meta=meta))
 
@@ -473,7 +488,7 @@ async def repair(
     Repair never creates a new connection, so accounts, history and annotations stay.
     """
     async with ws.tx(household_id) as tx:
-        conn = await _connection(tx, connection_id)
+        conn = await own_connection(tx.store, connection_id)
         adapter = ws.adapter(conn.adapter)
         action = adapter.repair(conn.error) if adapter else default_repair(conn.error)
         queued = None
@@ -491,7 +506,7 @@ async def disconnect(ws: Workspace, household_id: UUID, connection_id: UUID, *, 
     """Stop syncing: unlink accounts (history kept, NFR-035), disable, forget the credential."""
     now = ws.clock.now()
     async with ws.tx(household_id) as tx:
-        conn = await _connection(tx, connection_id)
+        conn = await own_connection(tx.store, connection_id)
         unlinked = await tx.store.unlink_all(connection_id, now)
         if conn.status is not ConnStatus.DISABLED:
             state = HealthState(ConnStatus.DISABLED, now, conn.first_failure_at, conn.failure_count)
@@ -526,6 +541,7 @@ async def decide_suggestion(
             raise NotFoundError("no such link suggestion")
         if s.status != "pending":
             raise ConflictError("this suggestion was already decided")
+        await own_connection(tx.store, s.connection_id)
         status = "accepted" if accept else "dismissed"
         await tx.store.decide_suggestion(suggestion_id, status, now)
         if accept:

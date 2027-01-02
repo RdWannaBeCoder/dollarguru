@@ -82,7 +82,7 @@ class Usage:
 
 
 class DocumentStore(Protocol):
-    async def by_content(self, content_hmac: str) -> DocumentRow | None:
+    async def by_content(self, content_hmac: str, uploaded_by: str) -> DocumentRow | None:
         """The live (not deleted) document with this content in the household."""
         ...
 

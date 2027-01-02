@@ -277,7 +277,7 @@ Every REA investigation produces `docs/re/<target>.md` with findings labelled **
 - Sign in with Apple on iOS (server verifies the identity token) issues a server session plus a device-bound refresh token, stored in the Keychain.
 - Passkeys (WebAuthn) for the web console.
 - MFA is implied by device and passkey; Face ID gate on app launch and before showing account numbers.
-- Household invites by single-use link.
+- Household invites by single-use typed code, confirmed by the owner (M1.12 PR 2). Not a link: a universal link needs a file on a public web server, which a tailnet-only host doesn't have, and another app can claim a custom link.
 - Advisor grants (Phase 4) are separate, scoped and expiring.
 
 ---

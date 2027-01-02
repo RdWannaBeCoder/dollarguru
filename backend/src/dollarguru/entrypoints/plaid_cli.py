@@ -126,7 +126,7 @@ async def _institutions(query: str) -> list[dict[str, object]]:
 async def _investments(household: UUID) -> list[dict[str, object]]:
     engine = make_engine(DatabaseSettings.load().app_url, pool_size=1)
     try:
-        ws = SqlWorkspace(make_session_factory(engine), load_kek(), {})
+        ws = SqlWorkspace(make_session_factory(engine), load_kek(), {}, jobs=True)
         return await plaid_report.investments(ws, household)
     finally:
         await engine.dispose()

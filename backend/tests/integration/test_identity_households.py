@@ -281,7 +281,7 @@ class TestDatabaseRules:
         ).json()["id"]
         with pytest.raises(errors.InsufficientPrivilege), scoped(w.urls.app, hh) as conn:
             conn.execute("DELETE FROM consent WHERE id = %s", (consent,))
-        with pytest.raises(errors.CheckViolation), scoped(w.urls.app, hh) as conn:
+        with pytest.raises(errors.CheckViolation), scoped(w.urls.app, hh, me["user"]["id"]) as conn:
             conn.execute("UPDATE consent SET kind = 'ai_access' WHERE id = %s", (consent,))
 
     def test_a_session_cannot_bind_to_a_household_its_user_is_not_in(self, w: World) -> None:

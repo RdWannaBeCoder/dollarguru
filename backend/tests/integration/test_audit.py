@@ -16,7 +16,7 @@ from dollarguru.contexts.platform.domain.audit import AuditEntry, ChainCheck
 from dollarguru.contexts.platform.infrastructure.audit_store import SqlAuditStore
 from dollarguru.core.ids import HouseholdId
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
-from dollarguru.db.session import household_scope, system_scope
+from dollarguru.db.session import job_scope, system_scope
 from support.db import Households, Urls, new_household
 
 pytestmark = pytest.mark.anyio
@@ -31,7 +31,7 @@ async def sessions(urls: Urls, households: Households) -> AsyncIterator[SessionF
 
 
 async def _record(factory: SessionFactory, hh: uuid.UUID, n: int) -> None:
-    async with household_scope(factory, HouseholdId(hh)) as session:
+    async with job_scope(factory, HouseholdId(hh)) as session:
         await audit.record(
             SqlAuditStore(session),
             AuditEntry(
@@ -45,7 +45,7 @@ async def _record(factory: SessionFactory, hh: uuid.UUID, n: int) -> None:
 
 
 async def _verify(factory: SessionFactory, hh: uuid.UUID) -> ChainCheck:
-    async with household_scope(factory, HouseholdId(hh)) as session:
+    async with job_scope(factory, HouseholdId(hh)) as session:
         return await audit.verify(SqlAuditStore(session))
 
 
@@ -64,7 +64,7 @@ async def test_each_household_has_its_own_chain(urls: Urls, sessions: SessionFac
     for n in range(3):
         await _record(sessions, h1, n)
         await _record(sessions, h2, n)
-    async with household_scope(sessions, HouseholdId(h1)) as session:
+    async with job_scope(sessions, HouseholdId(h1)) as session:
         first = (
             await session.execute(text("SELECT prev_hash FROM audit_log ORDER BY id LIMIT 1"))
         ).scalar_one()
@@ -100,7 +100,7 @@ async def test_tampering_is_detected(urls: Urls, sessions: SessionFactory) -> No
 
 async def test_the_app_cannot_choose_the_hash(urls: Urls, sessions: SessionFactory) -> None:
     hh = new_household(urls.admin)
-    async with household_scope(sessions, HouseholdId(hh)) as session:
+    async with job_scope(sessions, HouseholdId(hh)) as session:
         await session.execute(
             text(
                 "INSERT INTO audit_log (household_id, actor, action, prev_hash, row_hash) "

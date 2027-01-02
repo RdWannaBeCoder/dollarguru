@@ -36,7 +36,7 @@ from dollarguru.core.ids import HouseholdId, SystemIdGenerator
 from dollarguru.core.money import Money
 from dollarguru.core.provenance import Certainty, DataSource
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
-from dollarguru.db.session import household_scope, system_scope
+from dollarguru.db.session import job_scope, system_scope
 from dollarguru.engines.transfers import INVESTMENT_KINDS
 from dollarguru.entrypoints import cli, ledger_tasks, worker
 from dollarguru.entrypoints.connectivity import SqlWorkspace
@@ -107,7 +107,7 @@ def q(env: Env, sql: str, params: tuple[object, ...] = ()) -> list[tuple[Any, ..
 
 
 async def run(env: Env, span: tuple[date, date] | None = ALL) -> ClassifyReport:
-    async with household_scope(env.sessions, HouseholdId(env.hh.a)) as session:
+    async with job_scope(env.sessions, HouseholdId(env.hh.a)) as session:
         return await classify(SqlClassifyStore(session), span, now=NOW)
 
 
@@ -139,7 +139,7 @@ async def apply(
     *txns: TxnInput,
     removals: tuple[tuple[uuid.UUID, uuid.UUID, datetime], ...] = (),
 ) -> projection.ApplyReport:
-    async with household_scope(env.sessions, HouseholdId(env.hh.a)) as session:
+    async with job_scope(env.sessions, HouseholdId(env.hh.a)) as session:
         return await projection.apply(SqlLedgerStore(session), IDS, txns, [], removals=removals)
 
 
@@ -515,7 +515,7 @@ async def test_provider_facts_are_stored_once_and_decide_when_confident(env: Env
         (sure.txn_id,),
     )
     assert (key, name) == ("name:quiet corner", "Quiet Corner")
-    async with household_scope(env.sessions, HouseholdId(env.hh.a)) as session:
+    async with job_scope(env.sessions, HouseholdId(env.hh.a)) as session:
         cov = await coverage(SqlClassifyStore(session))
     assert cov.steps["provider"] == 1
     assert cov.unmapped == {"NEW_CODE": 1}
@@ -599,7 +599,7 @@ async def test_a_rejected_pair_is_never_linked_again(env: Env) -> None:
 async def test_manual_entry_reaches_the_job_through_the_outbox(
     env: Env, caplog: pytest.LogCaptureFixture
 ) -> None:
-    ws = SqlWorkspace(env.sessions, None, {}, clock=Clock())  # type: ignore[arg-type]
+    ws = SqlWorkspace(env.sessions, None, {}, clock=Clock(), jobs=True)  # type: ignore[arg-type]
     spec = manual.ManualTxn(
         account_id=uid("account", "nb_chequing"),
         posted_on=date(2026, 12, 11),
@@ -671,7 +671,7 @@ async def test_deciding_a_duplicate_reclassifies_and_keeps_edits(env: Env) -> No
     await run(env)
     assert newer not in current(env)  # a held row does not count yet
     edit(env, newer, ("gifts", -4_400))
-    ws = SqlWorkspace(env.sessions, None, {}, clock=Clock())  # type: ignore[arg-type]
+    ws = SqlWorkspace(env.sessions, None, {}, clock=Clock(), jobs=True)  # type: ignore[arg-type]
     await health.decide_duplicate(ws, env.hh.a, review, confirm=True, actor="user:test")
     assert current(env)[older][:2] == ("gifts", "person")
     events = q(

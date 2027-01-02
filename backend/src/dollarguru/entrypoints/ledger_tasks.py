@@ -26,7 +26,7 @@ from dollarguru.contexts.platform.application.outbox import ConsumerRegistry
 from dollarguru.contexts.platform.domain.outbox import OutboxEvent
 from dollarguru.contexts.platform.infrastructure.jobs import SqlJobQueue, resources
 from dollarguru.core.ids import HouseholdId
-from dollarguru.db.session import household_scope
+from dollarguru.db.session import job_scope
 from dollarguru.entrypoints.ledger import ALL_DAYS, SqlSuggestWorkspace
 
 log = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ def configure(asker: _Asker | None) -> None:
 async def classify(household_id: str, start: str | None = None, end: str | None = None) -> None:
     res = resources()
     span = (date.fromisoformat(start), date.fromisoformat(end)) if start and end else None
-    async with household_scope(res.app_sessions, HouseholdId(UUID(household_id))) as session:
+    async with job_scope(res.app_sessions, HouseholdId(UUID(household_id))) as session:
         report = await classification.classify(SqlClassifyStore(session), span, now=res.clock.now())
         if report.unanswered and _asker is not None:
             await SqlLedgerJobs(session, SqlJobQueue(session)).suggest(UUID(household_id))
@@ -83,7 +83,7 @@ async def suggest_categories(household_id: str) -> None:
     )
     log.info("suggested for %s: %s", household_id, report.counts())
     if report.answered:
-        async with household_scope(res.app_sessions, HouseholdId(household)) as session:
+        async with job_scope(res.app_sessions, HouseholdId(household)) as session:
             await SqlLedgerJobs(session, SqlJobQueue(session)).classify(household, ALL_DAYS)
 
 

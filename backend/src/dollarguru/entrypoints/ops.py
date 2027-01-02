@@ -60,7 +60,7 @@ from dollarguru.core.ids import HouseholdId
 from dollarguru.core.secrets import SecretError, SecretStore
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
 from dollarguru.db.schema import HEAD_REVISION
-from dollarguru.db.session import household_scope, system_scope
+from dollarguru.db.session import job_scope, system_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.secretstore import DEFAULT_DIR
 from dollarguru.secretstore import from_env as secret_store_from_env
@@ -459,7 +459,7 @@ async def _isolation_problems(backup: SessionFactory, app: SessionFactory) -> li
         if unscoped != system_rows:
             problems.append(DrillProblem("isolation", f"{table}: unscoped session sees rows"))
         for hh in households:
-            async with household_scope(app, HouseholdId(hh)) as s:
+            async with job_scope(app, HouseholdId(hh)) as s:
                 seen = await ops_store.visible_rows(s, table)
             expected = per_household[hh]
             if seen != expected:

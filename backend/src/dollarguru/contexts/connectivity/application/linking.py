@@ -28,6 +28,7 @@ from dollarguru.contexts.connectivity.application.health import (
     ConflictError,
     InvalidInputError,
     NotFoundError,
+    own_connection,
 )
 from dollarguru.contexts.connectivity.application.link_ports import (
     CredentialStoreLike,
@@ -148,9 +149,7 @@ async def start(
     async with ws.tx(household_id) as tx:
         await tx.linking.expire(now, now - KEEP_FINISHED)
         if connection_id is not None:
-            conn = await tx.store.connection(connection_id)
-            if conn is None:
-                raise NotFoundError("no such connection")
+            conn = await own_connection(tx.store, connection_id)
             if conn.adapter != adapter:
                 raise InvalidInputError("this connection is not a Plaid connection")
             if conn.status is ConnStatus.DISABLED:

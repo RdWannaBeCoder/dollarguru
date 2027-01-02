@@ -22,7 +22,10 @@ _BASE = text(
     "SELECT c.code, c.minor_units FROM household h JOIN currency c ON c.code = h.base_currency "
     "WHERE h.id = app_household()"  # a member of several households can see each of them
 )
-_FIRST = text("SELECT min(posted_on) FROM txn_current")
+_FIRST = text(
+    "SELECT min(t.posted_on) FROM txn_current t "
+    "JOIN account ac ON ac.id = t.account_id AND ac.visibility = 'shared'"
+)
 # A row the classifier hasn't reached yet has no split: it is one unsorted split until then.
 _ROWS = text(
     "SELECT t.id, COALESCE(s.line, 1) AS line_no, d.day, "
@@ -31,7 +34,8 @@ _ROWS = text(
     "g.grp::text AS grp, t.posted_on IS NULL AS pending, "
     "COALESCE(a.business_flag, false) OR a.property_id IS NOT NULL AS business, "
     "t.account_id, e.merchant_key, a.tags "
-    "FROM txn_current t JOIN currency c ON c.code = t.currency "
+    "FROM txn_current t JOIN account ac ON ac.id = t.account_id AND ac.visibility = 'shared' "
+    "JOIN currency c ON c.code = t.currency "
     "CROSS JOIN LATERAL (SELECT COALESCE(t.posted_on, (COALESCE(t.authorized_at, t.observed_at) "
     "AT TIME ZONE :zone)::date) AS day) d "
     "LEFT JOIN LATERAL (SELECT * FROM txn_annotation x WHERE x.txn_id = t.id "
@@ -50,6 +54,11 @@ _NOW = text(
     "JOIN txn t ON t.id = c.superseded_by) "
     "SELECT asked, id FROM chain WHERE superseded_by IS NULL"
 ).bindparams(bindparam("ids", type_=ARRAY(Uuid())))
+_SHARED = text("SELECT id FROM account WHERE visibility = 'shared'")
+_IS_SHARED = text(
+    "SELECT EXISTS (SELECT 1 FROM txn t JOIN account a ON a.id = t.account_id "
+    "WHERE t.id = :id AND a.visibility = 'shared')"
+)
 _NAMES = text("SELECT id, COALESCE(nickname, name) FROM account")
 
 
@@ -98,6 +107,12 @@ class SqlSpendingStore:
 
     async def account_names(self) -> Mapping[UUID, str]:
         return {r[0]: r[1] for r in (await self._s.execute(_NAMES)).all()}
+
+    async def shared_accounts(self) -> set[UUID]:
+        return set((await self._s.execute(_SHARED)).scalars())
+
+    async def is_shared(self, txn_id: UUID) -> bool:
+        return bool((await self._s.execute(_IS_SHARED, {"id": txn_id})).scalar_one())
 
     async def current_ids(self, txn_ids: Sequence[UUID]) -> Mapping[UUID, UUID]:
         if not txn_ids:

@@ -39,13 +39,21 @@ Maps to PRD NFR-001…NFR-018 and the risk register. The scope is personal use (
 - Sent: the cleaned shop name without long numbers, money in or out, the kind of account, and our category list. Never sent: amounts, dates, balances, account names or numbers, e-Transfers, cheques, pay, linked transfers, or any row whose wording holds a household member's name. `engines/ai_questions.py` is the only place that decides this, and a test pins the exact request.
 - A bank description is untrusted text. The model has no tools and can only answer with one of our category keys or "unsure", so at worst it suggests a wrong category, which waits in Review.
 
+## 1d. Privacy between household members (M1.12, `docs/specs/M1.12.md` §3)
+- **An account's level is enforced by Postgres**, not by queries: restrictive `person_view` policies for `dg_app` on every table that holds account data. A query that forgets to filter shows nothing. A session that names no person sees no private row.
+- **The full view is opt-in.** `app.full_view` is set only by `job_scope`, for the worker, the command line and scheduled jobs. An architecture test keeps it out of the HTTP code.
+- **Nobody is above it**, household owners included. An id you may not see gives the same answer as one that doesn't exist.
+- **Household numbers contain only what everyone can see**, so a hidden amount can't be worked out by subtraction.
+- **A leak test** calls every API operation and every console page as an owner, an adult and a viewer, and looks for marked names, amounts and ids of a private account. A new route fails until it is covered.
+- **Limit:** whoever runs the server can reach the database and its backups. The console says so.
+
 ## 2. Controls checklist by NFR
 
 | NFR | Control | Phase |
 |---|---|---|
 | 001 encryption | TLS (Tailscale Serve sidecar, M0.6), LUKS/provider disk encryption, envelope encryption for payloads and documents | 0 |
 | 002/003 auth + MFA | SIWA + device-bound tokens + Face ID; passkeys on the console | 0 |
-| 004/005 household isolation | RLS on every table; INV-07 tests | 0 |
+| 004/005 household isolation | RLS on every table; INV-07 tests. Between members: `person_view` policies and the leak test (§1d, M1.12) | 0, 1 |
 | 006 audit | Hash-chained `audit_log`; agent tool calls logged | 0 |
 | 007 credentials via providers | The app never sees bank passwords (Plaid Link); statement files for everything else | 1 |
 | 008 secure documents | Encrypted blobs, signed short-lived download URLs inside the tailnet | 1 |

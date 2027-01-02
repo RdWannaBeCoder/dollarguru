@@ -65,7 +65,7 @@ from dollarguru.contexts.platform.infrastructure.jobs import SqlJobQueue
 from dollarguru.core.clock import SystemClock
 from dollarguru.core.ids import HouseholdId
 from dollarguru.db.engine import make_engine, make_session_factory
-from dollarguru.db.session import household_scope
+from dollarguru.db.session import job_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.entrypoints import plaid_cli
 from dollarguru.entrypoints.connectivity import SqlWorkspace, load_kek, rivera_data
@@ -194,6 +194,7 @@ async def _dev_sync() -> list[dict[str, object]]:
         make_session_factory(engine),
         load_kek(),
         dict.fromkeys(DEV_SYNC_ADAPTERS, fixture),
+        jobs=True,
     )
     out: list[dict[str, object]] = []
     try:
@@ -208,7 +209,7 @@ async def _dev_sync() -> list[dict[str, object]]:
 async def _reproject(household: UUID, connection: UUID | None, adapter: str | None) -> list[str]:
     db = DatabaseSettings.load()  # the vault in the worker container, the URL variable elsewhere
     engine = make_engine(db.app_url, pool_size=1)
-    ws = SqlWorkspace(make_session_factory(engine), None, {})
+    ws = SqlWorkspace(make_session_factory(engine), None, {}, jobs=True)
     queued: list[str] = []
     try:
         async with ws.tx(household) as tx:
@@ -231,7 +232,7 @@ async def _reproject(household: UUID, connection: UUID | None, adapter: str | No
 async def _ledger(action: str, household: UUID, everything: bool) -> list[str]:
     engine = make_engine(DatabaseSettings.load().app_url, pool_size=1)
     try:
-        async with household_scope(make_session_factory(engine), HouseholdId(household)) as session:
+        async with job_scope(make_session_factory(engine), HouseholdId(household)) as session:
             if action == "coverage":
                 return (await classification.coverage(SqlClassifyStore(session))).lines()
             today = SystemClock().now().date()

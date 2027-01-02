@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Who sees what{% endblock %}
+{% block main %}
+<h1>Who sees what</h1>
+<section class="card">
+  <p>Accounts you add start as <strong>{{ level_names[new_level] }}</strong>. Someone else's private account is not listed here, and nobody can open it for them, not even a household owner.</p>
+  <p class="muted">Private hides an account in DollarGuru. Whoever runs the server can technically still reach its database and backups.</p>
+  <table>
+    <thead><tr><th>Account</th><th>Owners</th><th>Others see</th><th>Your choice</th><th></th></tr></thead>
+    <tbody>
+    {% for a in accounts %}
+      <tr>
+        <td><a href="/console/accounts/{{ a.account_id }}">{{ account_names[a.account_id] }}</a></td>
+        <td>{% for o in a.owners %}{{ person_names.get(o.person_id, "?") }} {{ percent(o.share_bps) }}%{% if not loop.last %}, {% endif %}{% else %}<span class="muted">nobody</span>{% endfor %}</td>
+        <td>{{ level_names[a.level] }}</td>
+        <td>{{ level_names[a.mine] if a.mine else "" }}</td>
+        <td>{% if a.mine or a.owners_editable(manages=manages) %}<a href="/console/accounts/{{ a.account_id }}/sharing">Change</a>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">No accounts yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

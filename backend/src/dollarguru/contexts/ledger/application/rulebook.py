@@ -53,6 +53,7 @@ class StoredRule:
     hits: int
     last_hit_at: datetime | None
     applies_since: datetime | None
+    person_id: UUID | None = None  # one person's own (M1.12 §3.3); None: the household's
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +155,18 @@ def check(
     return rule
 
 
+async def _owner(store: DeskStore, rule: Rule) -> UUID | None:
+    """A rule that names an account not everyone sees is its maker's own."""
+    closed = await store.closed()
+    named = [a for a in rule.conditions.accounts if a in closed]
+    if not named:
+        return None
+    me = await store.me()
+    if not all(closed.belongs_to(a, me) for a in named):
+        raise InvalidInputError("you can't make a rule for an account whose activity you can't see")
+    return me
+
+
 _OPS = {"contains": "contains", "starts_with": "starts with", "equals": "is"}
 
 
@@ -211,7 +224,11 @@ async def summary_of(
     except RuleError:
         return "This rule can no longer be read"
     key = rule.conditions.merchant
-    return summarize(rule, categories, accounts, await store.merchant_name(key) if key else None)
+    name = await store.merchant_name(key) if key else None
+    line = summarize(rule, categories, accounts, name)
+    return (
+        line if stored.person_id is None else f"Only for you, in accounts others can't see. {line}"
+    )
 
 
 async def _view(
@@ -251,20 +268,32 @@ async def create[S: RuleStore](
     actions: Mapping[str, object],
     *,
     past: bool,
+    personal: bool = False,
 ) -> RuleView:
-    """New rules go on top, so the newest wish wins."""
+    """New rules go on top, so the newest wish wins. `personal`: the actor's own."""
     await desk.store.lock_ledger()
     rules = await desk.store.rules()
     if len(rules) >= MAX_RULES:
         raise InvalidInputError(f"a household has at most {MAX_RULES} rules")
     rule_id = desk.ids.new()
-    check(
+    rule = check(
         rule_id, conditions, actions, await Categories.load(desk.store),
         await desk.store.account_names(),
     )  # fmt: skip
+    owner = await desk.store.me() if personal else await _owner(desk.store, rule)
     top = min((r.priority for r in rules), default=1) - 1
     stored = StoredRule(
-        rule_id, _clean_name(name), top, conditions, actions, "user", "active", 0, None, None
+        rule_id,
+        _clean_name(name),
+        top,
+        conditions,
+        actions,
+        "user",
+        "active",
+        0,
+        None,
+        None,
+        owner,
     )
     await desk.store.add_rule(stored, desk.actor, past=past)
     detail = {"rule_id": str(rule_id), "past": past}
@@ -298,10 +327,17 @@ async def update[S: RuleStore](desk: Desk[S], rule_id: UUID, patch: RulePatch) -
     conditions = old.conditions if patch.conditions is None else patch.conditions
     actions = old.actions if patch.actions is None else patch.actions
     if status == "active":
-        check(
+        rule = check(
             rule_id, conditions, actions, await Categories.load(desk.store),
             await desk.store.account_names(),
         )  # fmt: skip
+        # Others would lose sight of a rule they all had.
+        if (
+            patch.conditions is not None
+            and old.person_id is None
+            and await _owner(desk.store, rule)
+        ):
+            raise InvalidInputError("not everyone sees this account; make a new rule for it")
     accepted = old.status == "proposed" and status == "active"
     priority = old.priority
     if accepted:
@@ -317,6 +353,7 @@ async def update[S: RuleStore](desk: Desk[S], rule_id: UUID, patch: RulePatch) -
         old.hits,
         old.last_hit_at,
         old.applies_since,
+        old.person_id,
     )
     # An accepted proposal starts now unless its acceptance asks for the past too.
     past = bool(patch.past) if accepted else patch.past
@@ -363,12 +400,15 @@ async def preview(
     """What the rule would do to past transactions if it stood on top. Writes nothing."""
     categories = await Categories.load(store)
     rule = check(UUID(int=0), conditions, actions, categories, await store.account_names())
+    owner, closed = await _owner(store, rule), await store.closed()
     found = changes = yours = 0
     samples: list[PreviewRow] = []
     for row in await store.rule_rows():
         texts = tuple(words(w) for w in (row.bank_description, row.description) if w)
         target = RuleTarget(row.merchant_key, texts, row.amount, row.account_id, row.day)
         if row.linked or not matches(rule.conditions, target):
+            continue
+        if owner is not None and not closed.belongs_to(row.account_id, owner):
             continue
         found += 1
         if row.step == "person":
@@ -383,13 +423,17 @@ async def preview(
 # ------------------------------------------------------------------------------------ learning
 
 
-async def learn[S: DeskStore](desk: Desk[S], merchant_key: str) -> UUID | None:
+async def learn[S: DeskStore](desk: Desk[S], merchant_key: str, *, personal: bool) -> UUID | None:
     """After a correction: propose a rule when the household has been consistent, and take a
-    proposal back when it no longer is."""
+    proposal back when it no longer is. Corrections in accounts others can't see are counted
+    apart and propose a rule of one's own, as it names the shop (M1.12 §3.3)."""
     store: _Learner = desk.store  # type: ignore[assignment] - one SQL store serves every desk
-    counts = dict(await store.corrections(merchant_key))
-    existing = await store.merchant_rules(merchant_key)
-    proposals = [r for r in existing if r.status == "proposed"]
+    owner = await store.me() if personal else None
+    counts = dict(await store.corrections(merchant_key, owner))
+    # A household rule also acts in closed accounts; what someone has for themselves says
+    # nothing about the household.
+    existing = [r for r in await store.merchant_rules(merchant_key) if r.person_id in {None, owner}]
+    proposals = [r for r in existing if r.status == "proposed" and r.person_id == owner]
     if len(counts) != 1:
         await store.drop_proposals([r.rule_id for r in proposals])
         return None
@@ -410,7 +454,7 @@ async def learn[S: DeskStore](desk: Desk[S], merchant_key: str) -> UUID | None:
     await store.add_rule(
         StoredRule(
             rule_id, None, 0, conditions, {"set_category": category.ref}, "learned", "proposed",
-            0, None, None,
+            0, None, None, owner,
         ),
         "system:learner",
         past=False,

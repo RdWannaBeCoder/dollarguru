@@ -75,8 +75,8 @@ Internal testers must be users on your App Store Connect team (up to 100):
 4. They get a TestFlight email and do §2 on their phone.
 
 ### 5.3 Signing in: wait for household sharing
-**Joining an existing household isn't built yet.** Invites, roles and shared or private
-visibility arrive in milestone M1.12 (Household sharing, docs/07). Until then, anyone who signs in
+**Joining an existing household isn't built yet.** You can already choose who
+sees each account ([household.md](household.md)); invites come with the next parts of milestone M1.12. Until then, anyone who signs in
 with a new Apple ID gets **Set up your household**, and Create would make a second, separate,
 empty household. So for now:
 - A second adult can install Tailscale and the app, but should **not** tap Create. Close the app

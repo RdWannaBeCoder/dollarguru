@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -63,10 +63,10 @@ from dollarguru.contexts.platform.infrastructure.fx_store import SqlFxReadStore
 from dollarguru.contexts.platform.infrastructure.jobs import SqlJobQueue
 from dollarguru.contexts.platform.infrastructure.key_store import SqlDataKeyStore
 from dollarguru.core.clock import Clock, SystemClock
-from dollarguru.core.ids import HouseholdId, SystemIdGenerator
+from dollarguru.core.ids import HouseholdId, SystemIdGenerator, UserId
 from dollarguru.core.secrets import SecretError
 from dollarguru.db.engine import SessionFactory
-from dollarguru.db.session import household_scope, system_scope
+from dollarguru.db.session import household_scope, job_scope, system_scope
 from dollarguru.secretstore import from_env as secret_store_from_env
 
 REPO = Path(__file__).resolve().parents[4]
@@ -106,6 +106,10 @@ class SqlWorkspace:
 
     The worker holds the key-encryption key (it decrypts raw records and credentials). The API
     process gets `kek=None`: it never decrypts anything, so a compromised API holds no key.
+
+    `jobs=True` (worker and command line) sees the whole household. Without it, and without
+    `as_user`, the workspace opens no transaction of its own: the API works `on` its request's
+    session, which names the person (M1.12 §3.2).
     """
 
     sessions: SessionFactory  # dg_app
@@ -115,6 +119,8 @@ class SqlWorkspace:
     ids: Ids = field(default_factory=SystemIdGenerator)
     cache: KeyCache | None = None
     blobs_root: Path = field(default_factory=blobs_dir)
+    jobs: bool = False
+    user_id: UUID | None = None
 
     def __post_init__(self) -> None:
         if self.cache is None:
@@ -135,8 +141,20 @@ class SqlWorkspace:
 
     @asynccontextmanager
     async def tx(self, household_id: UUID) -> AsyncIterator[_SqlTx]:
-        async with household_scope(self.sessions, HouseholdId(household_id)) as session:
+        if self.user_id is not None:
+            scope = household_scope(
+                self.sessions, HouseholdId(household_id), user_id=UserId(self.user_id)
+            )
+        elif self.jobs:
+            scope = job_scope(self.sessions, HouseholdId(household_id))
+        else:
+            raise PermissionError("only a background job sees a household without a person")
+        async with scope as session:
             yield _SqlTx(session, self)
+
+    def as_user(self, user_id: UUID) -> SqlWorkspace:
+        """The same workspace with one person's view, for a job that answers that person."""
+        return replace(self, user_id=user_id)
 
     def adapter(self, kind: str) -> SourceAdapter | None:
         return self.adapters.get(kind)

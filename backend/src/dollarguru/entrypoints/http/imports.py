@@ -284,6 +284,12 @@ class OwnerIn(_In):
     share_bps: int = Field(ge=1, le=10_000)
 
 
+def _plain_enum(schema: dict[str, Any]) -> None:
+    """Published as the plain enum it always was; the null choice would break the contract."""
+    schema.update(next(s for s in schema.pop("anyOf") if s["type"] != "null"))
+    schema.pop("default", None)
+
+
 class ManualAccountIn(_In):
     name: str = Field(min_length=1, max_length=120)
     kind: str
@@ -291,7 +297,11 @@ class ManualAccountIn(_In):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     institution_id: UUID | None = None
     owners: list[OwnerIn] = Field(default_factory=list[OwnerIn], max_length=10)
-    visibility: Literal["shared", "private"] = "shared"
+    visibility: Literal["shared", "balance_only", "private"] | None = Field(
+        default=None,
+        json_schema_extra=_plain_enum,
+        description="Left out: Shared in a household of one, Private once two people sign in",
+    )
     opened_on: date | None = None
     opening_balance: MoneyIn | None = None
     opening_on: date | None = None

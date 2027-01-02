@@ -29,6 +29,8 @@ class Permission(StrEnum):
     # Categories, notes, tags, transfers, rules and review (M1.8, FR-088).
     TRANSACTIONS_EDIT = "transactions.edit"
     BUDGETS_EDIT = "budgets.edit"  # create and change budgets (M1.9, FR-088)
+    # Assign accounts whose owners can't sign in (M1.12). Your own accounts need no permission.
+    SHARING_EDIT = "sharing.edit"
 
 
 _GRANTS: dict[Role, frozenset[Permission]] = {
@@ -39,6 +41,7 @@ _GRANTS: dict[Role, frozenset[Permission]] = {
             Permission.ACCOUNTS_MANAGE,
             Permission.TRANSACTIONS_EDIT,
             Permission.BUDGETS_EDIT,
+            Permission.SHARING_EDIT,
         }
     ),
     Role.VIEWER: frozenset({Permission.HOUSEHOLD_READ}),

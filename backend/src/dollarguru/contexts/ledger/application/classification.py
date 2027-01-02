@@ -74,6 +74,36 @@ class RuleRow:
     conditions: Mapping[str, object]
     actions: Mapping[str, object]
     since: datetime | None = None
+    person_id: UUID | None = None  # one person's own; it acts only on accounts closed to others
+
+
+@dataclass(frozen=True, slots=True)
+class Closed:
+    """Accounts whose activity not everyone sees, each with the owners who can sign in and see
+    it (M1.12 §3.3). Every other account is open to the whole household."""
+
+    owners: Mapping[UUID, frozenset[UUID]] = field(default_factory=dict[UUID, frozenset[UUID]])
+
+    def __contains__(self, account_id: object) -> bool:
+        return account_id in self.owners
+
+    def belongs_to(self, account_id: UUID, person_id: UUID | None) -> bool:
+        return person_id in self.owners.get(account_id, ())
+
+    def seen_together(self, a: UUID, b: UUID) -> bool:
+        """Does anyone see the activity of both?"""
+        if a not in self.owners or b not in self.owners:
+            return True
+        return bool(self.owners[a] & self.owners[b])
+
+    def hidden_from(self, source: UUID, target: UUID) -> bool:
+        """Does someone who sees `source` not see `target`?"""
+        if target not in self.owners:
+            return False
+        return source not in self.owners or not self.owners[source] <= self.owners[target]
+
+
+EVERYTHING_OPEN = Closed()
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +122,7 @@ class Reference:
     rules: Sequence[RuleRow]  # active, in the household's order
     accounts: Mapping[UUID, AccountFacts]
     suggestions: Suggestions = field(default_factory=Suggestions)
+    closed: Closed = EVERYTHING_OPEN
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,11 +249,28 @@ class _Book:
     merchant_ids: Mapping[str, UUID]
     patterns: PatternIndex
     rules: Sequence[Rule]
+    personal: Mapping[UUID, UUID]  # rules that are one person's own, with that person
     unusable_rules: int
     accounts: Mapping[UUID, AccountFacts]
     suggestions: Suggestions
     private: frozenset[str]
     refs: Mapping[UUID, str]
+    closed: Closed
+
+    def rules_for(self, account_id: UUID) -> Sequence[Rule]:
+        """Someone's own rule would give itself away in an account that others see."""
+        if not self.personal:
+            return self.rules
+        return [
+            r
+            for r in self.rules
+            if r.rule_id not in self.personal
+            or self.closed.belongs_to(account_id, self.personal[r.rule_id])
+        ]
+
+    def counts_as_hit(self, rule_id: UUID, account_id: UUID) -> bool:
+        """Everyone reads a household rule's hits, so they leave closed accounts out."""
+        return rule_id in self.personal or account_id not in self.closed
 
     def question(self, row: LedgerRow, facts: RowFacts, signals: Signals) -> Question | None:
         if row.account_id not in self.suggestions.accounts:
@@ -257,11 +305,13 @@ def _book(ref: Reference) -> _Book:
         merchant_ids={m.key: merchant_id for merchant_id, m in ref.merchants},
         patterns=PatternIndex(patterns),
         rules=rules,
+        personal={r.rule_id: r.person_id for r in ref.rules if r.person_id is not None},
         unusable_rules=unusable,
         accounts=ref.accounts,
         suggestions=ref.suggestions,
         private=private_words(ref.suggestions.names),
         refs={c.category_id: c.ref for c in ref.categories},
+        closed=ref.closed,
     )
 
 
@@ -314,8 +364,11 @@ async def _pair_up(
     signals: Mapping[UUID, Signals],
     core: set[UUID],
     report: ClassifyReport,
+    closed: Closed,
 ) -> _Links:
-    """Link and suggest transfers around `core`, the rows that changed or are near a change."""
+    """Link and suggest transfers around `core`, the rows that changed or are near a change.
+
+    A possible transfer is only suggested when someone sees both sides and can answer."""
     out = _Links()
     existing = await store.links(sorted(rows))
     for link in existing:
@@ -332,8 +385,11 @@ async def _pair_up(
     def near(pair: Pair) -> bool:
         return pair.out_id in core or pair.in_id in core
 
+    def answerable(pair: Pair) -> bool:
+        return closed.seen_together(rows[pair.out_id].account_id, rows[pair.in_id].account_id)
+
     linked = [(p, score) for p, score in found.linked if near(p)]
-    wanted = {p: score for p, score in found.suggested if near(p)}
+    wanted = {p: score for p, score in found.suggested if near(p) and answerable(p)}
     had = {x.pair for x in existing if x.status == "suggested"}
     for p, _ in linked:
         out.add(p)
@@ -375,6 +431,19 @@ def _same(current: CurrentVersion | None, new: Version) -> bool:
     )
 
 
+def transfer_category(
+    source: tuple[UUID, AccountFacts],
+    target: tuple[UUID, AccountFacts],
+    worded: str | None,
+    closed: Closed,
+) -> str:
+    """The category of the outgoing side. What kind of account the money went to is not told to
+    someone who can't see that account; the bank's own wording they see anyway."""
+    if closed.hidden_from(source[0], target[0]):
+        return worded if worded in categorize.PAIRABLE else TRANSFER
+    return transfers.out_category(source[1], target[1], worded)
+
+
 def _link_for(
     row: LedgerRow,
     signals: Signals,
@@ -387,7 +456,12 @@ def _link_for(
     target = accounts[links.partner[row.txn_id]]
     worded = signals.pattern.category if signals.pattern else None
     return Link(
-        transfers.out_category(book.accounts[row.account_id], book.accounts[target], worded)
+        transfer_category(
+            (row.account_id, book.accounts[row.account_id]),
+            (target, book.accounts[target]),
+            worded,
+            book.closed,
+        )
     )
 
 
@@ -455,7 +529,7 @@ async def classify(store: ClassifyStore, span: Span | None, *, now: datetime) ->
     }
     reach = [_widen(s, REACH) for s in spans]
     core = {r.txn_id for r in rows.values() if _within(r.day, reach)}
-    links = await _pair_up(store, rows, signals, core, report)
+    links = await _pair_up(store, rows, signals, core, report, book.closed)
     targets = {r.txn_id for r in rows.values() if _within(r.day, spans)}
     targets |= (links.touched | {b.txn_id for b in broken}) & rows.keys()
 
@@ -482,7 +556,7 @@ async def classify(store: ClassifyStore, span: Span | None, *, now: datetime) ->
         result = categorize.decide(
             facts,
             signals[t],
-            book.rules,
+            book.rules_for(row.account_id),
             book.groups,
             link=link,
             ambiguous=t in links.ambiguous,
@@ -496,7 +570,7 @@ async def classify(store: ClassifyStore, span: Span | None, *, now: datetime) ->
         version = _version(row, result, book)
         if not _same(row.current, version):
             versions.append((t, version))
-            if d.rule_id is not None:
+            if d.rule_id is not None and book.counts_as_hit(d.rule_id, row.account_id):
                 hits[d.rule_id] += 1
         merchant = signals[t].merchant
         system = merchant.system if merchant else None

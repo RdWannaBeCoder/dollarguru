@@ -2,8 +2,9 @@
 
 Budgets read their rows here, and so will insights, MCP and reports, so "spending" means the same
 everywhere. A row is one split of a current transaction that is not marked "leave out", in the
-household's currency. Which groups count is the reader's choice (`engines/budgets.py`); nothing
-here adds anything up.
+household's currency, and in an account everyone in the household sees: otherwise the number
+would differ between people, or give away an amount someone can't see (M1.12 §3.4). Which groups
+count is the reader's choice (`engines/budgets.py`); nothing here adds anything up.
 """
 
 from __future__ import annotations
@@ -69,6 +70,11 @@ class SpendingStore(Protocol):
     async def spending_rows(self, wanted: Wanted) -> list[SpendingRow]: ...
     async def categories(self) -> list[CategoryRow]: ...
     async def account_names(self) -> Mapping[UUID, str]: ...
+    async def shared_accounts(self) -> set[UUID]:
+        """Those everyone in the household sees; only their rows are spending here."""
+        ...
+
+    async def is_shared(self, txn_id: UUID) -> bool: ...
     async def current_ids(self, txn_ids: Sequence[UUID]) -> Mapping[UUID, UUID]:
         """Each id with the transaction that stands for it now: itself, or what replaced it."""
         ...

@@ -386,6 +386,8 @@ def _actor(principal: Principal) -> str:
 def _problem(exc: health.ConnectivityError) -> HTTPException:
     if isinstance(exc, health.NotFoundError):
         return HTTPException(status.HTTP_404_NOT_FOUND, {"code": "not_found", "message": str(exc)})
+    if isinstance(exc, health.NotYoursError):
+        return HTTPException(status.HTTP_403_FORBIDDEN, {"code": "not_yours", "message": str(exc)})
     if isinstance(exc, health.RefreshTooSoonError):
         seconds = max(1, int(exc.retry_after.total_seconds()))
         return HTTPException(

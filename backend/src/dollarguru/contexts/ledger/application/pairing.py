@@ -10,6 +10,7 @@ from dollarguru.contexts.ledger.application.accounts import (
     InvalidInputError,
     NotFoundError,
 )
+from dollarguru.contexts.ledger.application.classification import transfer_category
 from dollarguru.contexts.ledger.application.desk import (
     Categories,
     Desk,
@@ -21,7 +22,6 @@ from dollarguru.contexts.ledger.application.desk import (
 from dollarguru.contexts.ledger.application.edits import changed
 from dollarguru.contexts.ledger.application.versions import Split, Version
 from dollarguru.engines.categorize import TRANSFER, Step, kind_for
-from dollarguru.engines.transfers import out_category
 
 _RATE_SCALE = Decimal("0.0000000001")  # transfer_link.fx_rate is NUMERIC(18,10)
 
@@ -33,6 +33,8 @@ async def _sides[S: DeskStore](
     if out_id not in rows or in_id not in rows:
         raise NotFoundError("no such transaction")
     out, inn = rows[out_id], rows[in_id]
+    out.check_link()
+    inn.check_link()
     if out.day is None or inn.day is None:
         raise InvalidInputError("a transaction without a date cannot be linked yet")
     if out.account_id == inn.account_id:
@@ -63,7 +65,12 @@ async def _linked[S: DeskStore](
     splits = out.current.splits if out.current else ()
     worded = categories.rows[splits[0].category_id].ref if len(splits) == 1 else None
     meaning = {
-        out.txn_id: out_category(accounts[out.account_id], accounts[inn.account_id], worded),
+        out.txn_id: transfer_category(
+            (out.account_id, accounts[out.account_id]),
+            (inn.account_id, accounts[inn.account_id]),
+            worded,
+            await desk.store.closed(),
+        ),
         inn.txn_id: TRANSFER,
     }
     # Undoing ends the link and remembers nothing: a pair the engine had suggested comes back as

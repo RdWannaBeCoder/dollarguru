@@ -67,6 +67,7 @@ class AuditRowView:
     target_kind: str | None
     target_id: str | None
     meta: Mapping[str, object]
+    hidden: bool = False  # about something this person can't see: only who and when
 
 
 @dataclass(frozen=True, slots=True)
