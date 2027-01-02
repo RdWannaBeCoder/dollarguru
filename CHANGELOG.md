@@ -4,12 +4,9 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
-### Added — M1.9 Budgets, PR 2: iPhone (`docs/specs/M1.9.md` §13)
-- Money › Budgets: every running budget with its bar, what is left, the projection and a status in words.
-- One budget: lines, Everything else, unsorted and unconverted notices, earlier periods, and the transactions behind each number.
-- Make a budget or change its plan, with usual amounts from your own history, rollover, filters, and when a change applies.
-- "Counts in" on a transaction: add it to a budget, take it out, or count it in another period.
-- Home shows the budget you choose. Budgets open offline from the last answer.
+### Fixed — Contributions to Tangerine funds (`docs/specs/M1.4.md` §16)
+- A contribution that Plaid sends as a "transfer" of cash now enters the ledger and links to the bank side. Run `reproject` once after deploying to bring in the stored ones.
+- `plaid investments` names every bank, also one missing from our reference data.
 
 ### Added — M1.9 Budgets, PR 1: backend and console (`docs/specs/M1.9.md` §12)
 - **Budgets** with a total, optional lines and "Everything else": monthly, quarterly, yearly, every two weeks, twice a month, or one event. Narrow one to accounts, tags or merchants. One purchase can count in several budgets without changing your spending.

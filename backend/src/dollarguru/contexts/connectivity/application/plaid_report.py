@@ -78,7 +78,7 @@ async def investments(ws: Workspace, household_id: UUID) -> list[dict[str, objec
         ]
         report.append(
             {
-                "bank": c.institution_name or "unknown",
+                "bank": c.institution_name or c.display_name or "unknown",
                 "calls": {
                     product: {"result": code, "on": at.date().isoformat()}
                     for product, (code, at) in sorted(calls[c.connection_id].items())
