@@ -9,6 +9,7 @@ struct MoneyScreen: View {
     let model: AppModel
     @State private var section = MoneySection.accounts
     @State private var adding = false
+    @State private var planning = false
 
     var body: some View {
         NavigationStack {
@@ -24,6 +25,8 @@ struct MoneyScreen: View {
                     .refreshable { await model.refresh() }
                 case .transactions:
                     LedgerScreen(model: model)
+                case .budgets:
+                    BudgetsScreen(model: model)
                 }
             }
             .moneySections($section)
@@ -33,11 +36,13 @@ struct MoneyScreen: View {
                     Button("Import a statement", systemImage: "square.and.arrow.down") { model.showImport() }
                     Button("Add a transaction", systemImage: "plus") { adding = true }
                         .disabled(model.connectivity.accounts.allSatisfy(\.hidden))
+                    Button("Make a budget", systemImage: "chart.bar") { planning = true }
                 } label: {
                     Image(systemName: "ellipsis.circle").accessibilityLabel(Text("More"))
                 }
             }
             .sheet(isPresented: $adding) { AddTransactionSheet(model: model) }
+            .sheet(isPresented: $planning) { BudgetEditorSheet(model: model, budget: nil) }
         }
     }
 }

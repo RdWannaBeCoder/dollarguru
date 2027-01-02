@@ -44,7 +44,8 @@ struct DollarGuruApp: App {
                     client: session.client,
                     uploader: StatementUploader(environment: environment, tokens: session)),
                 linking: LiveLinkingAPI(client: session.client),
-                ledger: LiveLedgerAPI(client: session.client), launcher: PlaidLinkLauncher())
+                ledger: LiveLedgerAPI(client: session.client), budgets: LiveBudgetsAPI(client: session.client),
+                launcher: PlaidLinkLauncher())
         } catch {
             failure = "Could not open the local cache."
         }

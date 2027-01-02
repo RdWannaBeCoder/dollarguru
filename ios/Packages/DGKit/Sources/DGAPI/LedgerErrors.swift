@@ -3,7 +3,7 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 
-/// Turns every refusal of a transactions call into a `LedgerError` that carries the server's code
+/// Turns every refusal of a transactions or budgets call into a `LedgerError` that carries the server's code
 /// and reason, in one place instead of a switch per operation. It sits outside the sign-in
 /// middleware, so a 401 arrives here only when renewing the token didn't help.
 struct LedgerErrorMiddleware: ClientMiddleware {
@@ -13,6 +13,9 @@ struct LedgerErrorMiddleware: ClientMiddleware {
         "getReviewQueue", "decideReview", "listRules", "createRule", "updateRule", "previewRule", "orderRules",
         "listCategories", "createCategory", "updateCategory", "listEdits", "undoEdit",
         "getClaudeCategoriesConsent", "setClaudeCategoriesConsent", "listAiExclusions", "setAccountAiExclusion",
+        "listBudgets", "createBudget", "getBudget", "updateBudget", "changeBudgetPlan", "listBudgetPeriods",
+        "listBudgetTransactions", "pickBudgetTransaction", "resetBudgetTransaction", "getBudgetSuggestions",
+        "listTransactionBudgets",
     ]
 
     func intercept(

@@ -9,6 +9,9 @@ Migration `0015_budgets` runs with the deploy. Nothing else is needed: no job, n
 **Budgets** in the console, look at "Your usual month", and create one. Nothing is stored about a
 period, so every page shows the ledger as it is now.
 
+On the iPhone, budgets are in **Money > Budgets**. Deploy the server before you install that version
+of the app.
+
 ## 2. What counts
 
 - Purchases, bills and fees, each split on its own line. Refunds lower spending in the month they

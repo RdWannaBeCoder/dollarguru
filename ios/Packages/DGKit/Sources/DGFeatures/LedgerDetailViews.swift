@@ -12,11 +12,14 @@ struct LedgerDetailActions {
     var linkTransfer: () -> Void = {}
     /// The transfer, and whether it is one.
     var decideTransfer: (UUID, Bool) -> Void = { _, _ in }
+    var changeBudget: (CountsIn) -> Void = { _ in }
 }
 
 struct LedgerDetailView: View {
     let detail: LedgerDetail
     let accounts: [UUID: String]
+    /// The running budgets, and whether it counts there (spec M1.9 §7).
+    var budgets: [CountsIn] = []
     var isOffline = false
     var isBusy = false
     var message: String?
@@ -35,6 +38,7 @@ struct LedgerDetailView: View {
             categorySection
             if detail.splits.count > 1 { splitSection }
             transferSection
+            if !budgets.isEmpty { budgetSection }
             noteSection
             Section {
                 Toggle(
@@ -125,6 +129,26 @@ struct LedgerDetailView: View {
             }
             if !detail.transfers.contains(where: \.linked) {
                 Button("Link to another transaction", action: actions.linkTransfer)
+            }
+        }
+    }
+
+    private var budgetSection: some View {
+        Section("Counts in") {
+            ForEach(budgets) { entry in
+                Button {
+                    actions.changeBudget(entry)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: DGSpace.xs) {
+                            Text(entry.name).foregroundStyle(DGColor.ink)
+                            Text(BudgetWords.countsIn(entry)).font(.caption).foregroundStyle(DGColor.muted)
+                        }
+                        Spacer()
+                        Text("Change").foregroundStyle(DGColor.accent)
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
         }
     }
