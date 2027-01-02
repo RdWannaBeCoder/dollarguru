@@ -16,7 +16,9 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 - Migration `0016_sharing`. A private account that nobody could open becomes Shared, and the upgrade prints how many. It can't be undone while two people sign in to a household, because the version before it hides nothing.
 
 ### Fixed — Contributions to Tangerine funds (`docs/specs/M1.4.md` §16)
-- A contribution that Plaid sends as a "transfer" of cash now enters the ledger and links to the bank side. Run `reproject` once after deploying to bring in the stored ones.
+- A contribution that Plaid sends as a "transfer" of cash now enters the ledger and links to the bank side, and a deposit reversal counts as money out. The wording decides, because Tangerine's amounts have the opposite sign from Plaid's documentation. Run `reproject` once after deploying to bring in the stored ones.
+- Investments and loan details are asked for even when Plaid left them off the connection while linking (Scotiabank, spec §17). A failing one is tried once a day and on **Sync now**, and shows in `plaid investments`.
+- Tangerine's Plaid id is in the reference data (`make refdata`).
 - `plaid investments` names every bank, also one missing from our reference data.
 
 ### Added — M1.9 Budgets, PR 1: backend and console (`docs/specs/M1.9.md` §12)

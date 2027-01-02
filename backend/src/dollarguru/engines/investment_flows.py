@@ -23,7 +23,7 @@ from dollarguru.core.engine import EngineResult
 from dollarguru.core.money import Money
 from dollarguru.engines.merchant_names import words
 
-ENGINE_VERSION = "investment_flows/2"
+ENGINE_VERSION = "investment_flows/3"
 
 
 class Activity(StrEnum):
@@ -171,23 +171,23 @@ def plaid_activity(
     *,
     security_type: str | None = None,
     wording: str = "",
-    money_in: bool = False,
 ) -> Activity | None:
     """What a Plaid investment transaction is; None when the pair is missing or unknown.
 
-    Some fund accounts (seen at Tangerine, 2027-01-01) send no contribution. They send three
-    rows: a "transfer" of cash worded as a deposit, a second transfer that spends that cash, and
-    the purchase. Only the first crosses the edge of the account, so all three signs of it must
-    agree: the security is cash, the wording says deposit and Plaid's amount is money in.
+    Some fund accounts (seen at Tangerine, 2027-01-02) send no contribution. They send three
+    rows: a "transfer" of cash worded as a deposit, a second cash transfer that spends it, and
+    the purchase. Only the first crosses the edge of the account. The wording decides, as their
+    amounts run against Plaid's documented sign (the deposit is positive, the spending negative).
+    A "deposit reversal" takes a deposit back out, so it is money leaving.
     """
     kind, sub = (type_ or "").strip().lower(), (subtype or "").strip().lower()
+    said = words(wording).split()
     if (
         (kind, sub) == ("transfer", "transfer")
         and (security_type or "").strip().lower() == "cash"
-        and money_in
-        and " DEPOSIT " in f" {words(wording)} "
+        and "DEPOSIT" in said
     ):
-        return Activity.DEPOSIT
+        return Activity.WITHDRAWAL if "REVERSAL" in said else Activity.DEPOSIT
     return _PLAID.get(kind, {}).get(sub)
 
 

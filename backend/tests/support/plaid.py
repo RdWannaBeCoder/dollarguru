@@ -241,6 +241,7 @@ class FakePlaid:
 
     env_value: PlaidEnv = PlaidEnv.SANDBOX
     products: list[str] = field(default_factory=lambda: list(PRODUCTS))
+    consented: list[str] | None = None  # None: Plaid leaves the field out
     item_error: Json | None = None
     # method -> raised once
     errors: dict[str, PlaidApiError | PlaidTransportError] = field(default_factory=dict)
@@ -281,6 +282,8 @@ class FakePlaid:
             "billed_products": list(self.products),
             "error": self.item_error,
         }
+        if self.consented is not None:
+            item["consented_products"] = list(self.consented)
         return {"item": item, "request_id": "req-fake"}
 
     async def remove_item(self, access_token: SecretValue) -> None:
