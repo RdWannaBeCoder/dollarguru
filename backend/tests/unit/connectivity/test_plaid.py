@@ -346,7 +346,7 @@ async def test_manual_sync_asks_plaid_to_refresh_and_rereads_investments() -> No
     names = [c[0] for c in fake.calls]
     assert "refresh_transactions" in names
     assert "get_holdings" in names
-    assert "get_liabilities" not in names  # once a day
+    assert "get_liabilities" in names
 
 
 @pytest.mark.anyio
@@ -413,11 +413,13 @@ async def test_optional_product_failure_does_not_block_the_run(failing: str) -> 
     end = wire.Cursor.load(ps[-1].cursor)
     assert (end.stage, end.txn, end.skip) == (None, "cur-3", ())
     assert [p.note for p in ps if p.note] == [f"{PRODUCT_OF[failing]}: transport ReadTimeout"]
-    # The next run asks again, after the transactions: liabilities at once, investments once a
-    # day (M1.4 §3.3).
+    # Asked again the next day, after the transactions (M1.4 §3.3). A failing call can take
+    # minutes, so not on every sync of the day.
     fake.calls.clear()
-    later = AS_OF if failing == "get_liabilities" else NEXT_DAY
-    await pages(adapter, ctx("followup", later), ps[-1].cursor)
+    await pages(adapter, ctx("followup"), ps[-1].cursor)
+    assert failing not in [c[0] for c in fake.calls]
+    fake.calls.clear()
+    await pages(adapter, ctx("followup", NEXT_DAY), ps[-1].cursor)
     names = [c[0] for c in fake.calls]
     assert names[:2] == ["get_item", "sync_transactions"]
     assert failing in names
@@ -540,6 +542,25 @@ async def test_failing_holdings_do_not_hide_the_activity() -> None:
     assert asked(fake) == []
     await pages(adapter, ctx("manual"), again[-1].cursor)
     assert set(asked(fake)) == INVESTMENT_CALLS
+
+
+@pytest.mark.anyio
+async def test_products_left_off_the_item_are_asked_for_when_consented() -> None:
+    # Scotiabank, January 2027: linked while Plaid could not read investments, so the Item lists
+    # only transactions, and every one of these calls answers 500.
+    optional = [*INVESTMENT_CALLS, "get_liabilities"]
+    fake = FakePlaid(
+        products=["transactions"],
+        consented=["identity", "investments", "liabilities", "transactions"],
+        errors={m: api_error("INTERNAL_SERVER_ERROR", status=500) for m in optional},
+    )
+    adapter = PlaidAdapter(fake)
+    ps = await pages(adapter, ctx(), None)
+    assert results(ps) == dict.fromkeys(PRODUCT_OF.values(), "INTERNAL_SERVER_ERROR")
+    later = await pages(adapter, ctx("scheduled", NEXT_DAY), ps[-1].cursor)  # Plaid recovered
+    assert results(later) == dict.fromkeys(PRODUCT_OF.values(), "OK")
+    fake = FakePlaid(products=["transactions"], consented=["transactions"])
+    assert results(await pages(PlaidAdapter(fake), ctx(), None)) == {}
 
 
 @pytest.mark.anyio

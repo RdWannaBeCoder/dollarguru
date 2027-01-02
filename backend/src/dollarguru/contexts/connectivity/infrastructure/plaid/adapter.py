@@ -2,8 +2,8 @@
 
 Fetch order per run: the Item's status and products, then `/transactions/sync` pages, then
 `/accounts/get` (every shared account, also those without transactions), then holdings,
-investment activity and liabilities. Holdings and activity are asked for at most once a day,
-whatever the answer, and again on a manual sync; liabilities are read once a day.
+investment activity and liabilities. Each of those three is asked for at most once a day,
+whatever the answer, and again on a manual sync.
 Every yielded page carries the cursor to resume right after it, including the stage the run had
 reached, so a crash after page N resumes at N+1 (NFR-034); the run's last page returns the stage
 to the start.
@@ -120,14 +120,12 @@ class PlaidAdapter:
                     state = wire.Cursor.load(page.cursor)
                     yield page
                 state = replace(state, stage="liab", inv_off=0)
-            if state.stage == "liab" and (
-                "liabilities" in products
-                and "liabilities" not in state.skip
-                and state.liab_on != today
+            if state.stage == "liab" and self._wants(
+                ctx, products, state, "liabilities", state.liab_on
             ):
                 liabilities = self._liabilities(ctx, token, state, today)
                 async for page in self._optional(
-                    "liabilities", liabilities, state, replace(state, stage="end")
+                    "liabilities", liabilities, state, replace(state, liab_on=today, stage="end")
                 ):
                     state = wire.Cursor.load(page.cursor)
                     yield page
@@ -170,12 +168,19 @@ class PlaidAdapter:
         asked_on: date | None,
     ) -> bool:
         """Ask for `product` at most once a day, and again on Sync now."""
-        if "investments" not in products or {"investments", product} & set(state.skip):
+        needs = "liabilities" if product == "liabilities" else "investments"
+        if needs not in products or {needs, product} & set(state.skip):
             return False
         return asked_on != ctx.as_of.date() or ctx.trigger == "manual"
 
     async def _products(self, token: SecretValue) -> frozenset[str]:
-        """The Item's products; an Item error (login required, ...) stops the run here."""
+        """The products to ask for; an Item error (login required, ...) stops the run here.
+
+        `consented_products` counts too. Link asks for investments and liabilities as optional
+        products: when Plaid can't read one at that moment, it leaves it off the Item, and adds
+        it the first time its endpoint answers (plaid.com/docs/link/initializing-products, read
+        2027-01-02). Asking only for `products` would never ask (M1.4 §17).
+        """
         body = await self._gateway.get_item(token)
         item: Json = body.get("item") or {}
         error = item.get("error")
@@ -186,8 +191,8 @@ class PlaidAdapter:
                 error_code=str(error.get("error_code")),
                 request_id=str(body.get("request_id") or "") or None,
             )
-        names = [*(item.get("products") or []), *(item.get("billed_products") or [])]
-        return frozenset(str(n) for n in names)
+        lists = ("products", "billed_products", "consented_products")
+        return frozenset(str(n) for name in lists for n in item.get(name) or [])
 
     async def _refresh(self, token: SecretValue) -> None:
         """Sync now: ask Plaid to fetch new transactions from the bank (Transactions Refresh).

@@ -59,8 +59,9 @@ an hour: the worker syncs again at 5 min, 30 min and 2 h.
 
 ### Investments
 
-Holdings and investment activity are two separate calls. If one fails, the other still runs. Each
-is made at most once a day, and again on **Sync now**. Console › Ops › Sync lists how each call
+Holdings, investment activity and liabilities are separate calls. If one fails, the others still
+run. Each is made at most once a day, and again on **Sync now**. `INTERNAL_SERVER_ERROR` for days
+is a fault at Plaid: open a support ticket with the `request_id` from the sync's error detail. Console › Ops › Sync lists how each call
 answered (`OK` or Plaid's code).
 
 - Contributions, withdrawals and grants become transactions and link to the bank side.
