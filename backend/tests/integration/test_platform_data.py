@@ -18,6 +18,7 @@ import yaml
 from fastapi.testclient import TestClient
 from psycopg import errors
 
+from dollarguru.contexts.connectivity.infrastructure.link_store import SqlLinkStore
 from dollarguru.contexts.platform.application import refdata
 from dollarguru.contexts.platform.application.jobs import defer
 from dollarguru.contexts.platform.domain.refdata import LoadReport, RefdataError, reference_id
@@ -117,6 +118,11 @@ async def test_removing_a_key_fails_and_retiring_it_archives(
     try:
         first = await load(texts)
         assert first.inserted["category"] > 80
+        async with system_scope(factory) as s:  # a bank's Plaid id finds it, whatever its name
+            by_id = await SqlLinkStore(s).institution_for("plaid", "ins_40", "Another name")
+        with psycopg.connect(u.admin) as conn:
+            tangerine = one(conn, "SELECT id FROM institution WHERE key = 'tangerine'")
+        assert by_id == tangerine
         cats = yaml.safe_load(texts["categories.yaml"])
         bills = next(c for c in cats["categories"] if c["key"] == "bills")
         bills["children"] = [c for c in bills["children"] if c["key"] != "bank_fees"]

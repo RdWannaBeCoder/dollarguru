@@ -662,12 +662,17 @@ def test_a_contribution_that_buys_a_fund_is_money_in() -> None:
 
 
 def test_a_purchase_sent_as_three_rows_books_only_the_cash_that_arrived() -> None:
-    """What Tangerine's funds send: deposit, cash spent, purchase (M1.4 §16)."""
-    cash, fund = {"type": "cash"}, {"type": "etf"}
+    """What Tangerine's funds send, signs included: deposit, cash spent, purchase (M1.4 §16)."""
+    cash, fund, moved = (
+        {"type": "cash"},
+        {"type": "etf"},
+        {"type": "transfer", "subtype": "transfer"},
+    )
     rows = [
-        ({"type": "transfer", "subtype": "transfer", "name": "Cash deposit"}, "-250.00", cash),
-        ({"type": "transfer", "subtype": "transfer", "name": "Cash"}, "250.00", cash),
+        (moved | {"name": "Deposit - Cash account"}, "250.00", cash),
+        (moved | {"name": "Cash out - Cash account"}, "-250.00", cash),
         ({"type": "buy", "subtype": "buy", "name": "Purchase"}, "250.00", fund),
+        (moved | {"name": "Deposit reversal - Cash account"}, "-40.00", cash),
     ]
     facts = [
         fact
@@ -684,13 +689,15 @@ def test_a_purchase_sent_as_three_rows_books_only_the_cash_that_arrived() -> Non
             )
         )
     ]
-    [fact] = facts
-    assert isinstance(fact, TxnFact)
-    assert (fact.external_id, fact.amount.amount_minor, fact.provider_category) == (
-        "investment:t0",
-        25000,
-        "INVESTMENT_CONTRIBUTION",
-    )
+    booked = [
+        (f.external_id, f.amount.amount_minor, f.provider_category)
+        for f in facts
+        if isinstance(f, TxnFact)
+    ]
+    assert booked == [
+        ("investment:t0", 25000, "INVESTMENT_CONTRIBUTION"),
+        ("investment:t3", -4000, "INVESTMENT_WITHDRAWAL"),
+    ]
 
 
 @pytest.mark.parametrize(

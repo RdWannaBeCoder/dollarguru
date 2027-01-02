@@ -34,7 +34,7 @@ from dollarguru.core.money import Money
 from dollarguru.engines import investment_flows, plaid_mapping
 from dollarguru.engines.connection_health import ErrorCode
 
-PLAID_VERSION = "plaid/4"  # bump when project() output changes (stored on each sync run)
+PLAID_VERSION = "plaid/5"  # bump when project() output changes (stored on each sync run)
 
 type Json = Mapping[str, Any]
 
@@ -358,7 +358,6 @@ def _project_activity(p: Json) -> Sequence[LedgerFact]:
         _str(t.get("subtype")),
         security_type=_str((p.get("security") or {}).get("type")),
         wording=name,
-        money_in=amount.is_negative(),  # Plaid: negative is cash arriving in the account
     )
     booked = investment_flows.book(kind, amount, name).value
     if booked is None:

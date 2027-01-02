@@ -78,12 +78,24 @@ class InstitutionSeed(_Strict):
     country: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")] = "CA"
     website: Annotated[str, StringConstraints(pattern=r"^https://")] | None = None
     routing: tuple[Adapter, ...]
-    meta: Mapping[str, str | bool] = Field(default_factory=dict[str, str | bool])
+    # `provider_ids` (adapter -> that provider's id for the bank) is the only nested entry.
+    meta: Mapping[str, str | bool | dict[str, str]] = Field(
+        default_factory=dict[str, str | bool | dict[str, str]]
+    )
 
     @model_validator(mode="after")
     def _routing_unique(self) -> Self:
         if len(set(self.routing)) != len(self.routing):
             raise ValueError(f"institution {self.key}: routing lists an adapter twice")
+        return self
+
+    @model_validator(mode="after")
+    def _provider_ids(self) -> Self:
+        for name, value in self.meta.items():
+            if isinstance(value, dict) != (name == "provider_ids"):
+                raise ValueError(f"institution {self.key}: meta {name!r} has the wrong shape")
+            if isinstance(value, dict) and not set(value) <= set(self.routing):
+                raise ValueError(f"institution {self.key}: provider_ids names an unused adapter")
         return self
 
     @property

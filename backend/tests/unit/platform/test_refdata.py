@@ -125,6 +125,12 @@ def test_inconsistent_files_are_refused(name: str, mutate: object, message: str)
         ("institutions.yaml", lambda d: d["institutions"][0].update(routing=["wallet"])),
         ("institutions.yaml", lambda d: d["institutions"][0].update(routing=["plaid", "plaid"])),
         ("institutions.yaml", lambda d: d["institutions"][0].update(kind="casino")),
+        ("institutions.yaml", lambda d: d["institutions"][0].update(meta={"provider_ids": "x"})),
+        ("institutions.yaml", lambda d: d["institutions"][0].update(meta={"note": {"a": "b"}})),
+        (
+            "institutions.yaml",
+            lambda d: d["institutions"][0].update(meta={"provider_ids": {"wallet": "x"}}),
+        ),
         ("institutions.yaml", lambda d: d["institutions"][0].update(key="Bad Key")),
         ("merchants.yaml", lambda d: d["merchants"][0].update(aliases=["lower case"])),
         ("categories.yaml", lambda d: d["categories"][0].update(tax_hint="T776.8521")),

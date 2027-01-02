@@ -9,7 +9,7 @@ institutions:
   # ── the household's institutions (docs/00 "Household setup")
   - {key: scotiabank, name: Scotiabank, kind: bank, website: https://www.scotiabank.com, routing: [plaid, file, email]}
   - {key: tangerine, name: Tangerine, kind: bank, website: https://www.tangerine.ca, routing: [plaid, file, email],
-     meta: {note: "Separate login and Plaid Item from Scotiabank"}}
+     meta: {provider_ids: {plaid: ins_40}, note: "Separate login and Plaid Item from Scotiabank"}}
   - {key: rbc, name: RBC Royal Bank, kind: bank, website: https://www.rbcroyalbank.com, routing: [plaid, file, email],
      meta: {file_first_class: true, note: "Plaid breakage history; file fallback built first (M1.2)"}}
   - {key: sun_life, name: Sun Life, kind: insurer, website: https://www.sunlife.ca, routing: [file],

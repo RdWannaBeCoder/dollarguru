@@ -63,28 +63,23 @@ def test_an_unknown_pair_is_not_booked(type_: str | None, subtype: str | None) -
 
 
 @pytest.mark.parametrize(
-    ("security", "wording", "money_in", "expected"),
+    ("security", "wording", "expected"),
     [
-        ("cash", "CASH DEPOSIT", True, Activity.DEPOSIT),
-        ("Cash", "Deposit - cash", True, Activity.DEPOSIT),
-        ("cash", "CASH", False, Activity.POSITION_TRANSFER),  # spends the deposit on the fund
-        ("cash", "CASH DEPOSIT", False, Activity.POSITION_TRANSFER),
-        ("cash", "CASH", True, Activity.POSITION_TRANSFER),
-        ("cash", "DEPOSITARY CASH", True, Activity.POSITION_TRANSFER),
-        ("etf", "DEPOSIT OF UNITS", True, Activity.POSITION_TRANSFER),
-        (None, "CASH DEPOSIT", True, Activity.POSITION_TRANSFER),
+        ("cash", "DEPOSIT CASH ACCOUNT", Activity.DEPOSIT),
+        ("Cash", "Deposit - cash", Activity.DEPOSIT),
+        ("cash", "DEPOSIT REVERSAL CASH ACCOUNT", Activity.WITHDRAWAL),
+        ("cash", "CASH OUT CASH ACCOUNT", Activity.POSITION_TRANSFER),  # spends it on the fund
+        ("cash", "DEPOSITARY CASH", Activity.POSITION_TRANSFER),
+        ("etf", "DEPOSIT OF UNITS", Activity.POSITION_TRANSFER),
+        (None, "CASH DEPOSIT", Activity.POSITION_TRANSFER),
     ],
 )
 def test_only_a_cash_deposit_makes_a_transfer_a_contribution(
-    security: str | None, wording: str, money_in: bool, expected: Activity
+    security: str | None, wording: str, expected: Activity
 ) -> None:
-    got = plaid_activity(
-        "transfer", "transfer", security_type=security, wording=wording, money_in=money_in
-    )
+    got = plaid_activity("transfer", "transfer", security_type=security, wording=wording)
     assert got is expected
-    other = plaid_activity(
-        "transfer", "split", security_type="cash", wording=wording, money_in=True
-    )
+    other = plaid_activity("transfer", "split", security_type="cash", wording=wording)
     assert other is Activity.POSITION_TRANSFER
 
 
@@ -119,7 +114,7 @@ def test_a_contribution_worded_like_a_grant_is_one(wording: str) -> None:
 
 def test_envelope() -> None:
     a, b = book(Activity.BUY, TEN), book(Activity.BUY, TEN, from_outside=True)
-    assert a.engine_version == "investment_flows/2"
+    assert a.engine_version == "investment_flows/3"
     assert a.inputs_hash != b.inputs_hash
 
 

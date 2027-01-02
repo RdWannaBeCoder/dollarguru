@@ -5,7 +5,8 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 ## [Unreleased]
 
 ### Fixed — Contributions to Tangerine funds (`docs/specs/M1.4.md` §16)
-- A contribution that Plaid sends as a "transfer" of cash now enters the ledger and links to the bank side. Run `reproject` once after deploying to bring in the stored ones.
+- A contribution that Plaid sends as a "transfer" of cash now enters the ledger and links to the bank side, and a deposit reversal counts as money out. The wording decides, because Tangerine's amounts have the opposite sign from Plaid's documentation. Run `reproject` once after deploying to bring in the stored ones.
+- Tangerine's Plaid id is in the reference data (`make refdata`).
 - `plaid investments` names every bank, also one missing from our reference data.
 
 ### Added — M1.9 Budgets, PR 1: backend and console (`docs/specs/M1.9.md` §12)
