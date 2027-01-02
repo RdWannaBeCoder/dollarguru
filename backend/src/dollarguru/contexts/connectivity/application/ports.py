@@ -122,6 +122,10 @@ class ConnectivityStore(Protocol):
     ) -> ConnectionRow | None: ...
 
     async def connections(self) -> list[ConnectionRow]: ...
+    async def may_manage(self, connection_id: UUID) -> bool:
+        """The signed-in person's own login, or that of someone who can't sign in."""
+        ...
+
     async def start_run(
         self,
         run_id: UUID,

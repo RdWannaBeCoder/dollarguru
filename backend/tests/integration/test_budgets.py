@@ -15,6 +15,7 @@ from alembic import command
 from dollarguru.core.clock import FixedClock
 from support.db import Households, Urls, alembic_config
 from support.ledger_app import DATA, NOW, Ledger, ledger_app, txn, uid
+from support.privacy import open_accounts, set_level, users
 
 GROCERY_RUN = txn("t1207_riverside")  # Dec 7, -124.70
 ROWS = 20_000
@@ -26,7 +27,9 @@ def loaded(
 ) -> tuple[Urls, Households]:
     urls = fresh_db_factory()
     command.upgrade(alembic_config(urls.owner), "head")
-    return urls, household_loader(urls)
+    hh = household_loader(urls)
+    open_accounts(urls, hh.a)
+    return urls, hh
 
 
 def set_clock(led: Ledger) -> None:
@@ -109,6 +112,26 @@ def test_rivera_golden(led: Ledger) -> None:
     assert str(figures["used_percent"]) == expected("travel_2026_pct")
     assert figures["projected"] is None
     assert [x["id"] for x in led.get("/v1/budgets")["budgets"]] == [b["id"], travel["id"]]
+
+
+def test_the_golden_budget_loses_exactly_what_a_closed_account_paid(led: Ledger) -> None:
+    """M1.12 §3.4: the same number for everyone, without the purchases nobody else can see."""
+    b = household(led)
+    [(paid,)] = led.q(
+        "SELECT -sum(s.amount_minor) FROM txn_current t JOIN txn_split s ON s.txn_id = t.id "
+        "JOIN category g ON g.id = s.category_id WHERE t.account_id = %s "
+        "AND t.posted_on BETWEEN '2026-12-01' AND '2026-12-31' "
+        "AND s.version = (SELECT max(version) FROM txn_annotation a WHERE a.txn_id = t.id) "
+        "AND g.grp IN ('essential', 'discretionary') AND g.key <> 'uncategorized'",
+        (uid("account", "lc_savings"),),
+    )
+    _, sam = users(led.urls.admin, led.hh.a)
+    set_level(led.urls, led.hh.a, sam, uid("account", "lc_savings"), "private")
+    try:
+        assert paid > 0
+        assert Decimal(spent(reload(led, b))) == Decimal("4870.00") - Decimal(paid) / 100
+    finally:
+        set_level(led.urls, led.hh.a, sam, uid("account", "lc_savings"), "shared")
 
 
 def test_spent_equals_a_separate_sum(led: Ledger) -> None:

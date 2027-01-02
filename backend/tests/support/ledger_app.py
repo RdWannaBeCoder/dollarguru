@@ -20,7 +20,7 @@ from dollarguru.contexts.ledger.application.classification import ClassifyReport
 from dollarguru.contexts.ledger.infrastructure.classify_store import SqlClassifyStore
 from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.db.engine import make_engine, make_session_factory
-from dollarguru.db.session import household_scope
+from dollarguru.db.session import job_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import Principal, current_principal
 from dollarguru.entrypoints.api import create_app
@@ -84,7 +84,7 @@ class Ledger:
             engine = make_engine(self.urls.app, pool_size=1)
             try:
                 scope = HouseholdId(household or self.hh.a)
-                async with household_scope(make_session_factory(engine), scope) as session:
+                async with job_scope(make_session_factory(engine), scope) as session:
                     return await classify(SqlClassifyStore(session), ALL_DAYS, now=NOW)
             finally:
                 await engine.dispose()
@@ -97,14 +97,20 @@ class Ledger:
         )
         return str(found)
 
-    def add_row(self, account: str, amount: int, day: date | None, wording: str) -> str:
+    def private_account(self, name: str) -> uuid.UUID:
+        """One that only the signed-in person sees."""
+        spec = {"name": name, "kind": "cash", "currency": "CAD", "visibility": "private"}
+        return uuid.UUID(self.post("/v1/accounts", spec, 201)["id"])
+
+    def add_row(self, account: str | uuid.UUID, amount: int, day: date | None, wording: str) -> str:
         """A synced bank row; TEST rows are removed by `reset`."""
         ident = uuid.uuid4()
+        where = account if isinstance(account, uuid.UUID) else uid("account", account)
         self.q(
             "INSERT INTO txn (id, household_id, account_id, posted_on, amount_minor, currency, "
             "description_raw, dedupe_key, source, source_ref, observed_at) VALUES "
             "(%s, %s, %s, %s, %s, 'CAD', %s, %s, 'plaid', %s, now())",
-            (ident, self.hh.a, uid("account", account), day, amount, f"TEST {wording}",
+            (ident, self.hh.a, where, day, amount, f"TEST {wording}",
              str(ident), str(ident)),
         )  # fmt: skip
         return str(ident)
@@ -160,11 +166,16 @@ class Ledger:
 
 @contextmanager
 def ledger_app(
-    urls: Urls, hh: Households, *, role: str = "owner", household: uuid.UUID | None = None
+    urls: Urls,
+    hh: Households,
+    *,
+    role: str = "owner",
+    household: uuid.UUID | None = None,
+    user: str = "alex_user",
 ) -> Iterator[Ledger]:
     app = create_app(DatabaseSettings(app_url=urls.app))
     app.dependency_overrides[current_principal] = lambda: Principal(
-        UserId(uid("user", "alex_user")), HouseholdId(household or hh.a), role=role
+        UserId(uid("user", user)), HouseholdId(household or hh.a), role=role
     )
     with TestClient(app) as client:
         yield Ledger(urls, hh, client)

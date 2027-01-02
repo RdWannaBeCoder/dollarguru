@@ -167,7 +167,7 @@ class BudgetDetail(_Out):
             version=b.version,
             thresholds=list(v.view.plan.thresholds),
             filter=BudgetFilterOut(
-                account_ids=sorted(flt.account_ids),
+                account_ids=v.account_ids,
                 tags=sorted(flt.tags),
                 merchant_keys=sorted(flt.merchant_keys),
                 without_tags=sorted(flt.without_tags),

@@ -32,7 +32,7 @@ CSV = (
 
 async def main(cmd: str, household: UUID, batch: UUID | None) -> str:
     engine = make_engine(DatabaseSettings.load().app_url, pool_size=1)
-    ws = SqlWorkspace(make_session_factory(engine), None, build_adapters())
+    ws = SqlWorkspace(make_session_factory(engine), None, build_adapters(), jobs=True)
     try:
         if cmd == "upload":
             row = await imports.upload(ws, household, CSV, actor="system:e2e")

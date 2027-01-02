@@ -8,11 +8,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from dollarguru.contexts.platform.application.ops import (
@@ -53,6 +53,46 @@ _AUDIT_PAGE = text(
     "AND (CAST(:until AS timestamptz) IS NULL OR at < CAST(:until AS timestamptz)) "
     "AND (CAST(:before AS bigint) IS NULL OR id < CAST(:before AS bigint)) "
     "ORDER BY id DESC LIMIT :limit"
+)
+# Who acted and when is every owner's to read; what it was about only if they can see it
+# (M1.12 §3.3). Each EXISTS runs under the reader's own row policies. A kind that isn't named
+# here counts as out of sight, so a new one has to be added on purpose.
+_OPEN_KINDS = (
+    "'household', 'person', 'category', 'budget', 'app_user', 'auth_device', 'auth_session', "
+    "'auth_session_family', 'webauthn_credential', 'console_page'"
+)
+_LOOKED_UP = (
+    "account", "txn", "txn_duplicate_review", "data_quality_finding", "transfer_link", "rule",
+    "ledger_edit", "connection", "link_suggestion", "link_session", "import_batch", "document",
+    "consent",
+)  # fmt: skip
+
+
+def _exists(table: str, ident: str) -> str:
+    return f"EXISTS (SELECT 1 FROM {table} x WHERE x.id::text = {ident})"  # noqa: S608  # nosec B608
+
+
+_IN_SIGHT = (
+    "(g.actor = 'user:' || app_user_id()::text OR (CASE "
+    f"WHEN g.target_kind IS NULL OR g.target_kind IN ({_OPEN_KINDS}) THEN true "
+    + " ".join(f"WHEN g.target_kind = '{t}' THEN {_exists(t, 'g.target_id')}" for t in _LOOKED_UP)
+    + " ELSE false END "
+    f"AND (g.meta->>'edit_id' IS NULL OR {_exists('ledger_edit', "g.meta->>'edit_id'")}) "
+    f"AND (g.meta->>'txn_id' IS NULL OR {_exists('txn', "g.meta->>'txn_id'")})))"
+)
+# Filtering by action or target must not tell which of the hidden entries match.
+_HOUSEHOLD_AUDIT_PAGE = text(
+    f"SELECT g.id, g.at, g.actor, g.action, g.target_kind, g.target_id, g.meta, v.seen "  # noqa: S608  # nosec B608
+    f"FROM audit_log g CROSS JOIN LATERAL (SELECT {_IN_SIGHT} AS seen OFFSET 0) v "
+    "WHERE g.household_id = app_household() "
+    "AND (CAST(:actor AS text) IS NULL OR g.actor = CAST(:actor AS text)) "
+    "AND (CAST(:since AS timestamptz) IS NULL OR g.at >= CAST(:since AS timestamptz)) "
+    "AND (CAST(:until AS timestamptz) IS NULL OR g.at < CAST(:until AS timestamptz)) "
+    "AND (CAST(:before AS bigint) IS NULL OR g.id < CAST(:before AS bigint)) "
+    "AND ((CAST(:action AS text) IS NULL AND CAST(:tk AS text) IS NULL) OR (v.seen "
+    "AND (CAST(:action AS text) IS NULL OR g.action = CAST(:action AS text)) "
+    "AND (CAST(:tk AS text) IS NULL OR g.target_kind = CAST(:tk AS text)))) "
+    "ORDER BY g.id DESC LIMIT :limit"
 )
 _WINDOWS = {"1h": timedelta(hours=1), "24h": timedelta(hours=24), "7d": timedelta(days=7)}
 
@@ -194,29 +234,39 @@ class SqlAuditReader:
         self._s = session
 
     async def page(self, flt: AuditFilter) -> AuditPage:
+        """The system's own chain, for operators."""
+        rows, before = await self._rows(_AUDIT_PAGE, flt)
+        return AuditPage([_audit_row(r) for r in rows], before)
+
+    async def household_page(self, flt: AuditFilter) -> AuditPage:
+        """A household's chain, as the signed-in person may read it."""
+        rows, before = await self._rows(_HOUSEHOLD_AUDIT_PAGE, flt)
+        return AuditPage(
+            [
+                _audit_row(r)
+                if r.seen
+                else AuditRowView(r.id, r.at, r.actor, "", None, None, {}, hidden=True)
+                for r in rows
+            ],
+            before,
+        )
+
+    async def _rows(self, query: TextClause, flt: AuditFilter) -> tuple[Sequence[Any], int | None]:
         params: dict[str, Any] = {
             "action": flt.action, "actor": flt.actor, "tk": flt.target_kind,
             "since": flt.since, "until": flt.until, "before": flt.before_id,
             "limit": flt.limit + 1,
         }  # fmt: skip
-        rows = (await self._s.execute(_AUDIT_PAGE, params)).all()
+        rows = (await self._s.execute(query, params)).all()
         more = len(rows) > flt.limit
         rows = rows[: flt.limit]
-        return AuditPage(
-            rows=[
-                AuditRowView(
-                    r.id,
-                    r.at,
-                    r.actor,
-                    r.action,
-                    r.target_kind,
-                    r.target_id,
-                    display_meta(r.meta or {}),
-                )
-                for r in rows
-            ],
-            next_before_id=rows[-1].id if more and rows else None,
-        )
+        return rows, rows[-1].id if more and rows else None
+
+
+def _audit_row(r: Any) -> AuditRowView:
+    return AuditRowView(
+        r.id, r.at, r.actor, r.action, r.target_kind, r.target_id, display_meta(r.meta or {})
+    )
 
 
 class SqlJobControl:

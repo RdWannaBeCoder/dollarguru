@@ -45,7 +45,8 @@ _MONEY = "t.amount_minor, t.currency, c.minor_units"
 _EDIT_ROWS = text(
     f"SELECT t.id, t.account_id, {_DAY}, {_MONEY}, t.kind::text AS kind, e.merchant_key, "  # noqa: S608  # nosec B608
     "a.version, (SELECT l.id FROM transfer_link l WHERE l.status = 'linked' "
-    f"AND t.id IN (l.out_txn_id, l.in_txn_id)) AS link_id, {_SUGGESTED} AS suggested "
+    f"AND t.id IN (l.out_txn_id, l.in_txn_id)) AS link_id, {_SUGGESTED} AS suggested, "
+    "t.id IN (SELECT app_linked_out_of_sight(:ids)) AS linked_elsewhere "
     "FROM txn_current t JOIN currency c ON c.code = t.currency "
     f"LEFT JOIN txn_enrichment e ON e.txn_id = t.id {_NOW} "
     "WHERE t.id = ANY (:ids) ORDER BY t.id"
@@ -60,7 +61,8 @@ _VERSION_SPLITS = text(
 ).bindparams(_IDS, bindparam("versions", type_=ARRAY(Integer())))
 _SIMILAR = text(
     "SELECT t.id FROM txn_current t JOIN txn_enrichment e ON e.txn_id = t.id "  # noqa: S608  # nosec B608
-    f"AND e.merchant_key = :key {_NOW} WHERE COALESCE(a.step, 'none') <> 'person' "
+    f"AND e.merchant_key = :key {_NOW} "
+    "WHERE COALESCE(a.step, 'none') NOT IN ('person', 'transfer') "
     f"AND NOT {_LINKED} ORDER BY t.posted_on DESC NULLS FIRST, t.id LIMIT :limit"
 )
 _SET_KIND = text(
@@ -73,7 +75,8 @@ _ADD_EDIT = text(
 )
 _EDIT_COLUMNS = (
     "SELECT e.id, e.actor, p.display_name, e.action, e.detail, e.undoes, "
-    "EXISTS (SELECT 1 FROM ledger_edit u WHERE u.undoes = e.id) AS undone, e.created_at "
+    "EXISTS (SELECT 1 FROM ledger_edit u WHERE u.undoes = e.id) AS undone, e.created_at, "
+    "app_edit_out_of_sight(e.id) "
     "FROM ledger_edit e LEFT JOIN person p ON e.actor = 'user:' || p.user_id::text "
 )
 _EDIT = text(_EDIT_COLUMNS + "WHERE e.id = :id")
@@ -116,10 +119,15 @@ _CORRECTIONS = text(
     "SELECT s.category_id, count(DISTINCT a.edit_id) FROM txn_current t "  # noqa: S608  # nosec B608
     f"JOIN txn_enrichment e ON e.txn_id = t.id AND e.merchant_key = :key {_NOW} "
     "JOIN txn_split s ON s.txn_id = t.id AND s.version = a.version "
+    "JOIN account ac ON ac.id = t.account_id AND CASE WHEN CAST(:person AS uuid) IS NULL "
+    "THEN ac.visibility = 'shared' ELSE ac.visibility <> 'shared' AND EXISTS (SELECT 1 "
+    "FROM account_ownership o WHERE o.account_id = ac.id AND o.person_id = :person) END "
     "WHERE a.step = 'person' AND a.reason = 'chosen' AND a.edit_id IS NOT NULL "
     "AND (SELECT count(*) FROM txn_split n WHERE n.txn_id = t.id AND n.version = a.version) = 1 "
     "GROUP BY s.category_id ORDER BY s.category_id"
 )
+_ME = text("SELECT app_person()")
+_ELSEWHERE = text("SELECT app_linked_out_of_sight(:ids)").bindparams(_IDS)
 _MERCHANT_NAME = text(
     "SELECT COALESCE((SELECT canonical_name FROM merchant WHERE 'sys:' || key = :key), "
     "(SELECT merchant_name FROM txn_enrichment WHERE merchant_key = :key "
@@ -128,7 +136,7 @@ _MERCHANT_NAME = text(
 
 _RULE = (
     "SELECT id, name, priority, conditions, actions, origin, status, hit_count, last_hit_at, "
-    "applies_since FROM rule "
+    "applies_since, person_id FROM rule "
 )
 _ALL_RULES = text(_RULE + "WHERE status <> 'dismissed' ORDER BY priority, id")
 _ONE_RULE = text(_RULE + "WHERE id = :id")
@@ -138,8 +146,9 @@ _MERCHANT_RULES = text(
 )
 _ADD_RULE = text(
     "INSERT INTO rule (id, household_id, name, priority, conditions, actions, origin, status, "
-    "created_by, applies_since) VALUES (:id, app_household(), :name, :priority, "
+    "created_by, person_id, applies_since) VALUES (:id, app_household(), :name, :priority, "
     "CAST(:conditions AS jsonb), CAST(:actions AS jsonb), :origin, :status, :by, "
+    ":person, "
     "CASE WHEN :past THEN NULL ELSE now() END)"
 )
 _UPDATE_RULE = text(
@@ -206,11 +215,13 @@ def money(r: Any) -> Money:
 
 
 def _edit(r: Any) -> LoggedEdit:
-    return LoggedEdit(r[0], r[1], r[2], r[3], _object(r[4]), r[5], r[6], r[7])
+    return LoggedEdit(r[0], r[1], r[2], r[3], _object(r[4]), r[5], r[6], r[7], r[8])
 
 
 def _rule(r: Any) -> StoredRule:
-    return StoredRule(r[0], r[1], r[2], _object(r[3]), _object(r[4]), r[5], r[6], r[7], r[8], r[9])
+    return StoredRule(
+        r[0], r[1], r[2], _object(r[3]), _object(r[4]), r[5], r[6], r[7], r[8], r[9], r[10]
+    )
 
 
 def _review(r: Any) -> ReviewTxn:
@@ -281,6 +292,7 @@ class SqlEditStore(SqlClassifyStore):
                 current=versions.get(r.id),
                 link_id=r.link_id,
                 suggested=r.suggested,
+                linked_elsewhere=r.linked_elsewhere,
             )
             for r in rows
         ]
@@ -363,8 +375,17 @@ class SqlEditStore(SqlClassifyStore):
     async def forget_suggestions(self, txn_ids: Sequence[UUID]) -> None:
         await self._s.execute(_FORGET, {"ids": list(txn_ids)})
 
-    async def corrections(self, merchant_key: str) -> list[tuple[UUID, int]]:
-        rows = (await self._s.execute(_CORRECTIONS, {"key": merchant_key})).all()
+    async def me(self) -> UUID | None:
+        return (await self._s.execute(_ME)).scalar_one()
+
+    async def linked_elsewhere(self, txn_ids: Sequence[UUID]) -> set[UUID]:
+        return set((await self._s.execute(_ELSEWHERE, {"ids": list(txn_ids)})).scalars())
+
+    async def corrections(
+        self, merchant_key: str, person_id: UUID | None
+    ) -> list[tuple[UUID, int]]:
+        params = {"key": merchant_key, "person": person_id}
+        rows = (await self._s.execute(_CORRECTIONS, params)).all()
         return [(r[0], int(r[1])) for r in rows]
 
     async def merchant_name(self, merchant_key: str) -> str | None:
@@ -395,6 +416,7 @@ class SqlEditStore(SqlClassifyStore):
                 "origin": rule.origin,
                 "status": rule.status,
                 "by": actor,
+                "person": rule.person_id,
                 "past": past,
             },
         )

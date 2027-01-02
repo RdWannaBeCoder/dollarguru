@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import guard %}
+{% block title %}Who sees {{ account_names[a.account_id] }}{% endblock %}
+{% block main %}
+<p><a href="/console/sharing">Who sees what</a></p>
+<h1>{{ account_names[a.account_id] }}</h1>
+<section class="card">
+  <h3>Who sees it</h3>
+  <p>In force: <strong>{{ level_names[a.level] }}</strong>.{% if a.mine and a.mine != a.level %} Another owner chose a stricter level than you, and the strictest one applies.{% endif %}</p>
+  {% if a.mine %}
+  <form method="post" action="/console/accounts/{{ a.account_id }}/sharing" class="form">
+    {{ guard(csrf, fresh_key()) }}
+    {% for value, name, meaning in levels %}
+    <div class="field"><label><input type="radio" name="visibility" value="{{ value }}" {% if value == a.mine %}checked{% endif %}> {{ name }}</label><small>{{ meaning }}.</small></div>
+    {% endfor %}
+    <p class="muted">Household budgets count only Shared accounts, in past months too. Changing this can change their numbers.</p>
+    <button type="submit">Save</button>
+  </form>
+  {% else %}<p class="muted">Only its owners can change this.</p>{% endif %}
+</section>
+<section class="card">
+  <h3>Owners</h3>
+  {% if can_edit_owners %}
+  <p>An owner sees everything in the account, at every level. Someone who signs in can only be removed by themselves.</p>
+  <form method="post" action="/console/accounts/{{ a.account_id }}/owners" class="form">
+    {{ guard(csrf, fresh_key()) }}
+    {% for p in people %}
+    <div class="field"><label>{{ p.display_name }} <input name="share_{{ p.id }}" inputmode="decimal" value="{{ shares.get(p.id, '') }}" placeholder="not an owner"> %</label></div>
+    {% endfor %}
+    <p class="muted">The shares add up to 100%.</p>
+    <button type="submit">Save owners</button>
+  </form>
+  {% else %}
+  <ul>{% for o in a.owners %}<li>{{ person_names.get(o.person_id, "?") }} {{ shares[o.person_id] }}%</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}

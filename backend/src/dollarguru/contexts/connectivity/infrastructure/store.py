@@ -45,8 +45,14 @@ _FINISH_RUN = text(
     "cursor_after = :cursor, error_code = :code, error_detail = :detail, "
     "product_results = CAST(:results AS jsonb) WHERE id = :id"
 )
+_MAY_MANAGE = text(
+    "SELECT app_full_view() OR p.user_id IS NULL OR p.user_id = app_user_id() "
+    "FROM connection c LEFT JOIN person p ON p.id = c.person_id WHERE c.id = :id"
+)
 _RUNS = text(
-    "SELECT id, connection_id, trigger, started_at, finished_at, outcome, error_code, counts "
+    "SELECT id, connection_id, trigger, started_at, finished_at, outcome, error_code, "
+    # How much came in would tell about accounts this person can't see into.
+    "CASE WHEN NOT connection_id = ANY (app_guarded_connections()) THEN counts END AS counts "
     "FROM sync_run WHERE connection_id = :conn ORDER BY started_at DESC, id DESC LIMIT :limit"
 )
 _PRODUCT_RESULTS = text(
@@ -193,6 +199,9 @@ class SqlConnectivityStore:
             await self._s.execute(_CONNECTION_LOCK if lock else _CONNECTION, {"id": connection_id})
         ).first()
         return None if row is None else _connection(row)
+
+    async def may_manage(self, connection_id: UUID) -> bool:
+        return bool((await self._s.execute(_MAY_MANAGE, {"id": connection_id})).scalar())
 
     async def connections(self) -> list[ConnectionRow]:
         return [_connection(r) for r in (await self._s.execute(_CONNECTIONS)).all()]

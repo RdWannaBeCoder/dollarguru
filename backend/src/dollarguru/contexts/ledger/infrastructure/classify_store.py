@@ -19,6 +19,7 @@ from sqlalchemy.types import Date, Uuid
 from dollarguru.contexts.ledger.application.classification import (
     BrokenLink,
     CategoryRow,
+    Closed,
     CurrentVersion,
     LedgerRow,
     LinkRow,
@@ -48,8 +49,14 @@ _MERCHANTS = text(
     "WHERE m.key IS NOT NULL"
 )
 _RULES = text(
-    "SELECT id, conditions, actions, applies_since FROM rule WHERE status = 'active' "
+    "SELECT id, conditions, actions, applies_since, person_id FROM rule WHERE status = 'active' "
     "ORDER BY priority, id"
+)
+_CLOSED = text(
+    "SELECT a.id, array_remove(array_agg(p.id), NULL) FROM account a "
+    "LEFT JOIN account_ownership o ON o.account_id = a.id "
+    "LEFT JOIN person p ON p.id = o.person_id AND p.user_id IS NOT NULL "
+    "WHERE a.visibility <> 'shared' GROUP BY a.id"
 )
 ACCOUNTS = text("SELECT id, kind::text, registered_plan::text FROM account")
 # Claude may be asked about an account when nobody opted it out and every owner with a login
@@ -217,10 +224,15 @@ class SqlClassifyStore(SqlVersionStore):
         return Reference(
             categories=[CategoryRow(r[0], r[1], r[2], r[3], r[4], r[5]) for r in categories],
             merchants=[(r[0], SystemMerchant(r[1], r[2], tuple(r[3]), r[4])) for r in merchants],
-            rules=[RuleRow(r[0], _object(r[1]), _object(r[2]), r[3]) for r in rules],
+            rules=[RuleRow(r[0], _object(r[1]), _object(r[2]), r[3], r[4]) for r in rules],
             accounts={r[0]: AccountFacts(r[1], r[2]) for r in accounts},
             suggestions=await self.suggestions(),
+            closed=await self.closed(),
         )
+
+    async def closed(self) -> Closed:
+        rows = (await self._s.execute(_CLOSED)).all()
+        return Closed({r[0]: frozenset(r[1]) for r in rows})
 
     async def suggestions(self) -> Suggestions:
         accounts = frozenset((await self._s.execute(_AI_ACCOUNTS)).scalars())

@@ -153,8 +153,9 @@ def test_two_household_isolation(urls: Urls, households: Households, table: str)
     assert b > 0, f"{table}: seed household B first"
     visible_shared = shared if table in SHARED_ROWS else 0
 
+    # The widest view a session can have: it still ends at the household (M1.12 §3.2).
     # Reads: household A sees its rows (plus shared rows), never B's.
-    with scoped(role_url, households.a) as conn:
+    with scoped(role_url, households.a, full=True) as conn:
         assert one(conn, f"SELECT count(*) FROM {table}") == a + visible_shared
         assert (
             one(conn, f"SELECT count(*) FROM {table} WHERE household_id = %s", (households.b,)) == 0
@@ -170,7 +171,7 @@ def test_two_household_isolation(urls: Urls, households: Households, table: str)
         f"DELETE FROM {table} WHERE household_id = %s",
     ):
         try:
-            with scoped(role_url, households.a) as conn:
+            with scoped(role_url, households.a, full=True) as conn:
                 assert conn.execute(stmt, (households.b,)).rowcount == 0  # type: ignore[arg-type]
         except errors.InsufficientPrivilege:
             pass
@@ -181,7 +182,10 @@ def test_two_household_isolation(urls: Urls, households: Households, table: str)
         f"to_jsonb(x) || jsonb_build_object('household_id', %s::text))).* "
         f"FROM {table} x WHERE household_id = %s LIMIT 1"
     )
-    with pytest.raises(errors.InsufficientPrivilege), scoped(role_url, households.a) as conn:
+    with (
+        pytest.raises(errors.InsufficientPrivilege),
+        scoped(role_url, households.a, full=True) as conn,
+    ):
         conn.execute(copy, (str(households.b), households.a))  # type: ignore[arg-type]
 
 
@@ -189,13 +193,19 @@ def test_rows_of_another_household_cannot_be_referenced(urls: Urls, households: 
     """F6: foreign keys bypass RLS, so they carry household_id."""
     other = ids(urls.admin, households.b)
     mine = ids(urls.admin, households.a)
-    with pytest.raises(errors.ForeignKeyViolation), scoped(urls.app, households.a) as conn:
+    with (
+        pytest.raises(errors.ForeignKeyViolation),
+        scoped(urls.app, households.a, full=True) as conn,
+    ):
         conn.execute(
             "INSERT INTO account_ownership (account_id, person_id, household_id, share_bps) "
             "VALUES (%s, %s, %s, 10000)",
             (other["account"], mine["person"], households.a),
         )
-    with pytest.raises(errors.ForeignKeyViolation), scoped(urls.app, households.a) as conn:
+    with (
+        pytest.raises(errors.ForeignKeyViolation),
+        scoped(urls.app, households.a, full=True) as conn,
+    ):
         conn.execute(
             "INSERT INTO txn_annotation (txn_id, version, household_id, author) "
             "VALUES (%s, 99, %s, 'user:test')",

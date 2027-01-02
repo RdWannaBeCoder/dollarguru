@@ -102,12 +102,15 @@ async def _act(
     user: ConsoleUser,
     work: Callable[[LedgerDesk, FormData], Awaitable[object]],
     back: str,
+    *,
+    own_accounts: bool = False,
 ) -> Response:
-    """Run one change once per form (its idempotency key), then go to `back`."""
+    """Run one change once per form (its idempotency key), then go to `back`. `own_accounts`:
+    any member may, and the service decides whose account it is."""
     p = user.principal
     if p.household_id is None:
         return _see("/console")
-    if not _can_edit(user):
+    if not (own_accounts or _can_edit(user)):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             {"code": "permission_denied", "message": "your role may not change transactions"},

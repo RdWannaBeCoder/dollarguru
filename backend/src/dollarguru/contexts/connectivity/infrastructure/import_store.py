@@ -51,10 +51,12 @@ _COMMITTED_AFTER = text(
     f"SELECT {_BATCH_COLS} FROM import_batch WHERE connection_id = :conn "  # noqa: S608  # nosec B608 - constant column list
     "AND status = 'committed' AND seq > :seq ORDER BY seq"
 )
-_NEXT_SEQ = text("SELECT COALESCE(max(seq), 0) + 1 FROM import_batch WHERE connection_id = :conn")
-_FILE_CONN = text(
-    "SELECT id FROM connection WHERE adapter = 'file' "
-    "AND institution_id IS NOT DISTINCT FROM :inst AND person_id IS NOT DISTINCT FROM :person"
+_NEXT_SEQ = text("SELECT app_next_import_seq(:conn)")
+_FILE_CONN = text("SELECT app_file_route(CAST(:inst AS uuid), CAST(:person AS uuid))")
+# Someone without a login has nobody to import for them but the others.
+_IMPORTS_FOR = text(
+    "SELECT EXISTS (SELECT 1 FROM person WHERE id = :person "
+    "AND (user_id IS NULL OR id = app_person() OR app_full_view()))"
 )
 _CREATE_CONN = text(
     "INSERT INTO connection (id, household_id, institution_id, person_id, adapter, display_name, "
@@ -62,7 +64,8 @@ _CREATE_CONN = text(
 )
 _ACCOUNT_FOR_NUMBER = text(
     "SELECT account_id FROM provider_account_link WHERE account_number_hmac = :h "
-    "AND unlinked_at IS NULL ORDER BY first_seen_at LIMIT 1"
+    "AND unlinked_at IS NULL AND NOT account_id = ANY (app_closed_accounts()) "
+    "ORDER BY first_seen_at LIMIT 1"
 )
 _SET_NUMBER = text(
     "UPDATE provider_account_link SET account_number_hmac = :h "
@@ -86,9 +89,9 @@ _PUBLISH = text(
 _BATCH_RAWS = "ARRAY(SELECT id FROM raw_record WHERE import_batch_id = :b)"
 _ORPHANED = (
     "t.raw_record_ids && " + _BATCH_RAWS + " AND NOT EXISTS ("  # noqa: S608  # nosec B608 - constant fragments
-    "SELECT 1 FROM raw_record r LEFT JOIN import_batch ob ON ob.id = r.import_batch_id "
+    "SELECT 1 FROM raw_record r "
     "WHERE r.id = ANY (t.raw_record_ids) AND r.import_batch_id IS DISTINCT FROM :b "
-    "AND (r.import_batch_id IS NULL OR ob.status = 'committed'))"
+    "AND (r.import_batch_id IS NULL OR app_import_stands(r.import_batch_id)))"
 )
 _ANNOTATED = text(
     "SELECT count(*) FROM txn t WHERE t.voided_at IS NULL AND " + _ORPHANED + " AND ("  # noqa: S608  # nosec B608 - constant fragments
@@ -250,6 +253,16 @@ class SqlImportStore:
             await self._s.execute(_FILE_CONN, {"inst": institution_id, "person": person_id})
         ).first()
         return None if row is None else row[0]
+
+    async def me(self) -> UUID | None:
+        return (await self._s.execute(text("SELECT app_person()"))).scalar()
+
+    async def may_import_for(self, person_id: UUID) -> bool:
+        return bool((await self._s.execute(_IMPORTS_FOR, {"person": person_id})).scalar())
+
+    async def out_of_sight(self, batch_id: UUID) -> bool:
+        found = await self._s.execute(text("SELECT app_import_out_of_sight(:b)"), {"b": batch_id})
+        return bool(found.scalar())
 
     async def create_file_connection(
         self,

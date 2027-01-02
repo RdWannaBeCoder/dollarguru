@@ -46,6 +46,11 @@ class SqlVersionStore:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
 
+    @property
+    def session(self) -> AsyncSession:
+        """For a store with more statements in the same transaction."""
+        return self._s
+
     async def lock_ledger(self) -> None:
         await self._s.execute(_LOCK)
 

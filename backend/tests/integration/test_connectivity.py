@@ -47,6 +47,7 @@ from dollarguru.entrypoints.connectivity import (
     credential_store,
 )
 from support.db import Households, Urls, alembic_config
+from support.privacy import open_accounts
 
 KEK = Kek({1: bytes(range(32))})
 AS_OF = datetime(2026, 12, 12, 14, 41, tzinfo=UTC)  # the seed's "now" (9:41 Toronto)
@@ -125,6 +126,7 @@ async def rig(env: Env) -> AsyncIterator[Rig]:
         KEK,
         {"fixture": fixture, "flinks": fixture, "plaid": fixture},
         clock=clock,
+        jobs=True,
     )
     yield Rig(ws, fixture, clock, env)
     await engine.dispose()
@@ -474,6 +476,7 @@ def api(
 
 
 def test_api_health_center_and_accounts(env: Env) -> None:
+    open_accounts(env.urls, env.hh.b)
     with api(env, env.hh.b, user_id("alex_user", "b")) as c:
         r = c.get("/v1/connections")
         assert r.status_code == 200, r.text

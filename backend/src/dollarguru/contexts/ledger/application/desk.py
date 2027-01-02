@@ -14,8 +14,12 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
-from dollarguru.contexts.ledger.application.accounts import InvalidInputError, NotFoundError
-from dollarguru.contexts.ledger.application.classification import CategoryRow
+from dollarguru.contexts.ledger.application.accounts import (
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+)
+from dollarguru.contexts.ledger.application.classification import CategoryRow, Closed
 from dollarguru.contexts.ledger.application.events import Places
 from dollarguru.contexts.ledger.application.versions import Version, VersionStore
 from dollarguru.contexts.platform.application.audit import AuditEntry, AuditStore, record
@@ -24,6 +28,7 @@ from dollarguru.engines.categorize import UNCATEGORIZED
 from dollarguru.engines.transfers import AccountFacts
 
 MAX_BULK = 500
+OUT_OF_SIGHT = "The other side is in an account you can't see"
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +44,12 @@ class EditRow:
     current: Version | None
     link_id: UUID | None  # its linked transfer, if any
     suggested: bool  # one side of a transfer that waits for an answer
+    linked_elsewhere: bool = False  # its linked transfer's other side is out of sight
+
+    def check_link(self) -> None:
+        """Only someone who sees both sides of a transfer can change it (M1.12 §3.3)."""
+        if self.linked_elsewhere:
+            raise ConflictError(f"{OUT_OF_SIGHT}; only someone who sees both can change this")
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,11 +72,17 @@ class LoggedEdit:
     undoes: UUID | None
     undone: bool
     created_at: datetime
+    out_of_sight: bool = False  # it also changed something this person can't see (now)
 
 
 class DeskStore(VersionStore, Places, Protocol):
     async def categories(self) -> list[CategoryRow]: ...
     async def account_facts(self) -> Mapping[UUID, AccountFacts]: ...
+    async def me(self) -> UUID | None:
+        """The signed-in person."""
+        ...
+
+    async def closed(self) -> Closed: ...
     async def edit_rows(self, txn_ids: Sequence[UUID]) -> list[EditRow]:
         """The current rows among `txn_ids`, by id."""
         ...
@@ -98,8 +115,11 @@ class DeskStore(VersionStore, Places, Protocol):
     async def add_transfer(self, link: Transfer, actor: str, at: datetime) -> None: ...
     async def set_transfer(self, link_id: UUID, status: str, actor: str, at: datetime) -> None: ...
     async def forget_suggestions(self, txn_ids: Sequence[UUID]) -> None: ...
-    async def corrections(self, merchant_key: str) -> list[tuple[UUID, int]]:
-        """(category, separate actions) over the merchant's rows a person decided."""
+    async def corrections(
+        self, merchant_key: str, person_id: UUID | None
+    ) -> list[tuple[UUID, int]]:
+        """(category, separate actions) over the merchant's rows a person decided: those in
+        accounts everyone sees, or in the closed accounts of `person_id`."""
         ...
 
     async def merchant_name(self, merchant_key: str) -> str | None: ...
