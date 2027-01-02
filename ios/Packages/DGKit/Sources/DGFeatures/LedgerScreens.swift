@@ -51,6 +51,8 @@ struct LedgerDetailScreen: View {
     let model: AppModel
     let id: UUID
     @State private var detail: LedgerDetail?
+    @State private var budgets: [CountsIn] = []
+    @State private var changing: CountsIn?
     @State private var message: String?
     @State private var sheet: Sheet?
 
@@ -65,8 +67,9 @@ struct LedgerDetailScreen: View {
         Group {
             if let detail {
                 LedgerDetailView(
-                    detail: detail, accounts: model.connectivity.accountNames, isOffline: ledger.desk.isOffline,
-                    isBusy: ledger.isSaving, message: message, actions: actions(detail),
+                    detail: detail, accounts: model.connectivity.accountNames, budgets: budgets,
+                    isOffline: ledger.desk.isOffline, isBusy: ledger.isSaving, message: message,
+                    actions: actions(detail),
                     history: { AnyView(LedgerHistoryScreen(ledger: ledger, id: id)) })
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(DGColor.bg)
@@ -79,6 +82,9 @@ struct LedgerDetailScreen: View {
             await load()
         }
         .sheet(item: $sheet, onDismiss: { Task { await load() } }, content: content)
+        .sheet(item: $changing, onDismiss: { Task { await load() } }, content: { entry in
+            CountsInSheet(budgets: model.budgets, transaction: id, entry: entry)
+        })
     }
 
     @ViewBuilder private func content(_ sheet: Sheet) -> some View {
@@ -106,11 +112,13 @@ struct LedgerDetailScreen: View {
                     message = await ledger.decideTransfer(transfer, isTransfer: isTransfer)
                     await load()
                 }
-            })
+            },
+            changeBudget: { changing = $0 })
     }
 
     private func load() async {
         if let fresh = await ledger.detail(id) { detail = fresh }
+        budgets = await model.budgets.countsIn(id) ?? budgets
     }
 
     private func apply(_ outcome: LedgerModel.EditOutcome) {
@@ -118,6 +126,7 @@ struct LedgerDetailScreen: View {
         case .saved(let fresh):
             detail = fresh
             message = nil
+            Task { budgets = await model.budgets.countsIn(id) ?? budgets }
         case .changedMeanwhile(let latest, let reason):
             detail = latest ?? detail
             message = reason

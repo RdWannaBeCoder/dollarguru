@@ -86,3 +86,15 @@ filter:
     - setClaudeCategoriesConsent
     - listAiExclusions
     - setAccountAiExclusion
+    # M1.9: budgets.
+    - listBudgets
+    - createBudget
+    - getBudget
+    - updateBudget
+    - changeBudgetPlan
+    - listBudgetPeriods
+    - listBudgetTransactions
+    - pickBudgetTransaction
+    - resetBudgetTransaction
+    - getBudgetSuggestions
+    - listTransactionBudgets

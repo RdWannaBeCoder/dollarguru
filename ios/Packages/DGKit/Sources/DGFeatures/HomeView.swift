@@ -9,12 +9,20 @@ public struct HomeView: View {
     let isOffline: Bool
     let health: HealthCenter?
     let hasAccounts: Bool
+    /// The budget chosen for Home (M1.9).
+    let budget: Budget?
+    let budgetDestination: (Budget) -> AnyView
 
-    public init(snapshot: HomeSnapshot, isOffline: Bool, health: HealthCenter? = nil, hasAccounts: Bool = false) {
+    public init(
+        snapshot: HomeSnapshot, isOffline: Bool, health: HealthCenter? = nil, hasAccounts: Bool = false,
+        budget: Budget? = nil, budgetDestination: @escaping (Budget) -> AnyView = { _ in AnyView(EmptyView()) }
+    ) {
         self.snapshot = snapshot
         self.isOffline = isOffline
         self.health = health
         self.hasAccounts = hasAccounts
+        self.budget = budget
+        self.budgetDestination = budgetDestination
     }
 
     public var body: some View {
@@ -30,6 +38,14 @@ public struct HomeView: View {
                 }
                 if let health, health.balanceAtRisk.minorUnits > 0 {
                     StaleBanner(health: health)
+                }
+                if let budget {
+                    NavigationLink {
+                        budgetDestination(budget)
+                    } label: {
+                        DGCard { BudgetSummaryView(budget: budget) }
+                    }
+                    .buttonStyle(.plain)
                 }
                 fxCard
                 if !hasAccounts {

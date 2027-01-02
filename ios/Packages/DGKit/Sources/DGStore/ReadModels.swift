@@ -31,6 +31,10 @@ extension CacheStore {
         public static let categories = "categories"
         public static let activity = "activity"
         public static let claudeSuggestions = "claude-suggestions"
+        // M1.9: the running budgets, each opened one in its current period, and its past periods.
+        public static let budgets = "budgets"
+        public static func budget(_ id: UUID) -> String { "budget:\(id.uuidString)" }
+        public static func budgetPeriods(_ id: UUID) -> String { "budget-periods:\(id.uuidString)" }
     }
 
     /// Keep the server's answer so the screen opens offline. Amounts are encoded as their exact
