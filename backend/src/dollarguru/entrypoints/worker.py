@@ -192,7 +192,7 @@ async def _configure_connectivity(
     plaid: PlaidGateway | None,
 ) -> None:
     kek = load_kek()
-    workspace = SqlWorkspace(app_sessions, kek, build_adapters(plaid=plaid))
+    workspace = SqlWorkspace(app_sessions, kek, build_adapters(plaid=plaid), jobs=True)
     bind_file_source(workspace)
     tools = worker_tools(kek)
     await publish_intake_key(app_sessions, tools.opener)

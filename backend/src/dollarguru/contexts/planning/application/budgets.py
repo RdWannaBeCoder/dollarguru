@@ -136,10 +136,16 @@ class BudgetView:
     budget: StoredBudget
     result: EngineResult[tuple[engine.PeriodView, ...]]
     unconverted: int  # transactions without an exchange rate, in no number here
+    visible: frozenset[UUID]  # the accounts this person sees
 
     @property
     def view(self) -> engine.PeriodView:
         return self.result.value[0]
+
+    @property
+    def account_ids(self) -> list[UUID]:
+        """The accounts the plan is limited to, as far as this person may know of them."""
+        return sorted(self.view.plan.filter.account_ids & self.visible)
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +153,7 @@ class _Rows:
     items: tuple[engine.Item, ...]
     parents: Mapping[UUID, UUID | None]
     spending: spending.Spending
+    accounts: frozenset[UUID]
 
 
 def _item(r: spending.SpendingRow) -> engine.Item:
@@ -203,7 +210,8 @@ async def _follow(read: Reader, budgets: list[StoredBudget]) -> list[StoredBudge
 async def _rows(read: Reader, wanted: spending.Wanted) -> _Rows:
     found = await spending.load(read.ledger, read.fx, wanted)
     parents = {c.category_id: c.parent_id for c in await read.ledger.categories()}
-    return _Rows(tuple(_item(r) for r in found.rows), parents, found)
+    accounts = frozenset(await read.ledger.account_names())
+    return _Rows(tuple(_item(r) for r in found.rows), parents, found, accounts)
 
 
 def _evaluate(
@@ -220,7 +228,7 @@ def _evaluate(
         history_from=rows.spending.history_from,
         periods=periods,
     )
-    return BudgetView(b, result, len(rows.spending.unconverted))
+    return BudgetView(b, result, len(rows.spending.unconverted), rows.accounts)
 
 
 async def overview(read: Reader, *, archived: bool = False) -> list[BudgetView]:
@@ -393,6 +401,20 @@ def _check_category(found: CategoryRow | None, flt: engine.Filter, before: froze
         raise InvalidBudgetError(f"{found.name} needs business rows to count in this budget")
 
 
+async def _accounts(
+    read: Reader, flt: engine.Filter, before: Sequence[StoredVersion]
+) -> engine.Filter:
+    """A household budget can only be limited to accounts everyone sees. One that was closed
+    since stays in the plan: dropping it could widen the budget to every account."""
+    visible = (await read.ledger.account_names()).keys()
+    had = before[-1].plan.plan.filter.account_ids if before else frozenset[UUID]()
+    if not flt.account_ids <= visible:
+        raise InvalidBudgetError("no such account")
+    if flt.account_ids - had - await read.ledger.shared_accounts():
+        raise InvalidBudgetError("this account is not shared, so a household budget can't use it")
+    return replace(flt, account_ids=flt.account_ids | (had - visible))
+
+
 async def _plan(
     desk: Desk, draft: PlanDraft, before: Sequence[StoredVersion]
 ) -> tuple[engine.Plan, dict[UUID, str | None]]:
@@ -409,8 +431,7 @@ async def _plan(
     marks = draft.thresholds
     if len(marks) > MAX_THRESHOLDS or any(not 1 <= t <= MAX_PERCENT for t in marks):
         raise InvalidBudgetError("thresholds are up to five percentages from 1 to 500")
-    if not draft.filter.account_ids <= (await desk.read.ledger.account_names()).keys():
-        raise InvalidBudgetError("no such account")
+    flt = await _accounts(desk.read, draft.filter, before)
     categories = {c.category_id: c for c in await desk.read.ledger.categories()}
     # Lines of any version, as a one-period plan may have left some out.
     old = [x for v in before for x in v.plan.plan.lines]
@@ -430,9 +451,7 @@ async def _plan(
         names[line_id] = _check_name(x.name) if (x.name or "").strip() and x.name else None
         lines.append(engine.Line(line_id, frozenset(x.category_ids), x.planned, x.carry))
     try:
-        plan = engine.Plan(
-            draft.total, tuple(lines), draft.filter, tuple(sorted(set(marks))), draft.rest
-        )
+        plan = engine.Plan(draft.total, tuple(lines), flt, tuple(sorted(set(marks))), draft.rest)
     except ValueError as exc:
         raise InvalidBudgetError(str(exc)) from None
     return plan, names
@@ -518,6 +537,8 @@ async def pick(desk: Desk, budget_id: UUID, txn_id: UUID, choice: engine.Pick) -
     b = await _locked(desk, budget_id)
     if (await desk.read.ledger.current_ids([txn_id])).get(txn_id) != txn_id:
         raise NotFoundError("no such transaction, or it was replaced; reload it")
+    if not await desk.read.ledger.is_shared(txn_id):
+        raise InvalidBudgetError("its account is not shared, so a household budget can't count it")
     if choice.count_on is not None and b.schedule.index(choice.count_on) is None:
         raise InvalidBudgetError("the budget has no period on that day")
     await _forget(desk, b, txn_id)
@@ -528,7 +549,10 @@ async def pick(desk: Desk, budget_id: UUID, txn_id: UUID, choice: engine.Pick) -
 
 async def unpick(desk: Desk, budget_id: UUID, txn_id: UUID) -> None:
     """Back to what the plan says about it."""
-    await _forget(desk, await _locked(desk, budget_id), txn_id)
+    b = await _locked(desk, budget_id)
+    if txn_id not in await desk.read.ledger.current_ids([txn_id]):
+        raise NotFoundError("no such transaction")
+    await _forget(desk, b, txn_id)
     await desk.log("transaction_reset", budget_id, txn_id=str(txn_id))
 
 

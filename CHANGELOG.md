@@ -4,6 +4,17 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.12 Household sharing, PR 1: privacy, backend and console (`docs/specs/M1.12.md` §13)
+- **Three levels per account**: Shared, Balance only (others see the balance, not the transactions) and Private (others see nothing). Only an account's own owners can change its level or open it, whatever anyone's role. With several owners the strictest choice applies. Until now the level was stored but not enforced.
+- **Enforced by the database**: a second row-level security policy hides the rows, and hides them too when no person is named. Background jobs ask for everything explicitly, and a test keeps that out of the API.
+- **Nothing tells on a private account**: transfers say the other side is in an account you can't see, corrections there make rules only for you, `/v1/sync` leaves hidden changes out, and matching, undo, imports, connections and the audit page follow the same rule.
+- **Household budgets count only Shared accounts**, so everyone sees the same number.
+- **Owners and shares can be edited**, for joint accounts.
+- New accounts start Private once two people can sign in to the household, unless you choose. In a one-person household they start Shared, as before.
+- Console page **Who sees what**. Runbook `docs/runbooks/household.md`.
+- API 0.10.0, additions only: `GET /v1/account-sharing`, `PUT /v1/accounts/{id}/sharing` and `/owners`. Taking a transaction out of a budget now answers 404 when there is no such transaction. New permission `sharing.edit` for owners and adults.
+- Migration `0016_sharing`. A private account that nobody could open becomes Shared, and the upgrade prints how many. It can't be undone while two people sign in to a household, because the version before it hides nothing.
+
 ### Fixed — Contributions to Tangerine funds (`docs/specs/M1.4.md` §16)
 - A contribution that Plaid sends as a "transfer" of cash now enters the ledger and links to the bank side, and a deposit reversal counts as money out. The wording decides, because Tangerine's amounts have the opposite sign from Plaid's documentation. Run `reproject` once after deploying to bring in the stored ones.
 - Tangerine's Plaid id is in the reference data (`make refdata`).

@@ -25,7 +25,7 @@ from dollarguru.contexts.platform.infrastructure.jobs import SqlJobQueue
 from dollarguru.core.ids import HouseholdId, SystemIdGenerator
 from dollarguru.db.engine import SessionFactory
 from dollarguru.db.outbox import emit
-from dollarguru.db.session import household_scope
+from dollarguru.db.session import job_scope
 from dollarguru.secretstore import from_env as secret_store_from_env
 
 ALL_DAYS = (date.min, date.max)
@@ -66,7 +66,7 @@ class SqlSuggestWorkspace:
 
     @asynccontextmanager
     async def tx(self, household_id: UUID) -> AsyncIterator[_SuggestTx]:
-        async with household_scope(self.sessions, HouseholdId(household_id)) as session:
+        async with job_scope(self.sessions, HouseholdId(household_id)) as session:
             yield _SuggestTx(session)
 
 

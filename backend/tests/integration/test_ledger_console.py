@@ -17,6 +17,7 @@ from integration.test_identity_console import ORIGIN_HEADER, web_sign_in
 from support.db import Households, Urls, alembic_config
 from support.identity_app import World, world
 from support.ledger_app import Ledger, txn, uid
+from support.privacy import open_accounts
 
 LODGE = txn("t0302_lodge")
 
@@ -27,7 +28,9 @@ def loaded(
 ) -> tuple[Urls, Households]:
     u = fresh_db_factory()
     command.upgrade(alembic_config(u.owner), "head")
-    return u, household_loader(u)
+    hh = household_loader(u)
+    open_accounts(u, hh.a)
+    return u, hh
 
 
 @pytest.fixture

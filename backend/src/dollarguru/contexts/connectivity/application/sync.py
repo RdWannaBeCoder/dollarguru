@@ -254,10 +254,10 @@ async def _record_skip(
 
 
 async def _candidates(
-    tx: Tx,
+    tx: Tx, person_id: UUID | None
 ) -> tuple[list[account_match.LedgerAccount], dict[UUID, tuple[set[str], set[str], set[str]]]]:
-    """Every ledger account as a linking candidate, with the masks and adapters of its links."""
-    ledger_rows = await tx.ledger.accounts_for_matching()
+    """The accounts this person's login may be linked with, and what their links say."""
+    ledger_rows = await tx.ledger.accounts_for_matching(person_id)
     link_info: dict[UUID, tuple[set[str], set[str], set[str]]] = {}
     for account, mask, adapter, shadowable in await tx.store.link_adapters():
         masks, adapters, live = link_info.setdefault(account, (set(), set(), set()))
@@ -321,7 +321,7 @@ async def _linked(
             )
     if not pending:
         return links
-    candidates, link_info = await _candidates(tx)
+    candidates, link_info = await _candidates(tx, conn.person_id)
     for s in pending:
         kind = s.kind if s.kind in ledger_accounts.ACCOUNT_KINDS else "other_asset"
         found = account_match.match(
@@ -434,7 +434,7 @@ async def _project(
 ) -> None:
     if not raws:
         return
-    currencies = {a_id: cur for a_id, _, cur, _, _ in await tx.ledger.accounts_for_matching()}
+    currencies = await tx.ledger.account_currencies()
     source = SOURCE_BY_ADAPTER[conn.adapter]
     txns: list[TxnInput] = []
     balances: list[BalanceInput] = []

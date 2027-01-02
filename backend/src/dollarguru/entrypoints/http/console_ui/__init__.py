@@ -12,6 +12,7 @@ from dollarguru.entrypoints.http.console_ui import (
     ledger,
     ops,
     pages,
+    sharing,
 )
 from dollarguru.entrypoints.http.console_ui.security import (
     RedirectToSignIn,
@@ -49,3 +50,4 @@ def install(app: FastAPI) -> None:
     app.include_router(imports.router)
     app.include_router(ledger.router)
     app.include_router(budgets.router)
+    app.include_router(sharing.router)

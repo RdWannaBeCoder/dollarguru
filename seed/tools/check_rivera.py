@@ -809,7 +809,6 @@ def load_household(fx: Fixture, ins, out: list[str], hh: str, cat_ids: dict[str,
                 "institution_id": U0(fx, "institution", a["institution"])
                 if a.get("institution")
                 else None,
-                "visibility": a.get("visibility", "shared"),
                 "opened_on": a.get("opened_on"),
             },
         )
@@ -821,6 +820,8 @@ def load_household(fx: Fixture, ins, out: list[str], hh: str, cat_ids: dict[str,
                     "person_id": U("person", p),
                     "household_id": hh,
                     "share_bps": bps,
+                    # The owners' choice; the database derives the account's level from it.
+                    "visibility": a.get("visibility", "shared"),
                 },
             )
         if a.get("link"):

@@ -143,6 +143,12 @@ def _stays_transfer(category: CategoryRow) -> bool:
     return category.key in PAIRABLE
 
 
+def _check_links(versions: Sequence[tuple[EditRow, Version]], categories: Categories) -> None:
+    for row, version in versions:
+        if not _stays_transfer(categories.rows[_main(version)]):
+            row.check_link()
+
+
 async def write[S: DeskStore](
     desk: Desk[S],
     rows: Sequence[EditRow],
@@ -164,6 +170,8 @@ async def write[S: DeskStore](
     links: list[dict[str, str]] = []
     kinds: list[tuple[UUID, str]] = []
     freed: set[UUID] = set()
+    if change.decides:
+        _check_links(versions, categories)
     for row, version in versions:
         main = categories.rows[_main(version)]
         if change.decides:
@@ -189,8 +197,10 @@ async def write[S: DeskStore](
     if freed:
         await changed(desk, freed)
     if change.category_id is not None:
-        for key in sorted({r.merchant_key for r, _ in versions if r.merchant_key}):
-            await rulebook.learn(desk, key)
+        closed = await desk.store.closed()
+        seen = {(r.merchant_key, r.account_id in closed) for r, _ in versions if r.merchant_key}
+        for key, personal in sorted(seen):
+            await rulebook.learn(desk, key, personal=personal)
     return EditResult(edit_id, len(versions), len(rows) - len(versions))
 
 
@@ -241,6 +251,7 @@ async def bulk_edit[S: DeskStore](
             r
             for r in await desk.store.edit_rows(ids)
             if fits(category.ref, r.amount, groups)
+            and not r.linked_elsewhere
             and not (r.current and {s.category_id for s in r.current.splits} == {category_id}
                      and not r.current.needs_review)
         ]  # fmt: skip
@@ -258,6 +269,7 @@ def undoable(edit: LoggedEdit) -> bool:
     return (
         edit.undoes is None
         and not edit.undone
+        and not edit.out_of_sight
         and bool(edit.detail.get("txns") or edit.detail.get("links"))
     )
 
@@ -294,6 +306,8 @@ async def undo[S: DeskStore](desk: Desk[S], edit_id: UUID) -> EditResult:
         raise NotFoundError("no such edit")
     if edit.undone:
         raise ConflictError("this was already undone")
+    if edit.out_of_sight:
+        raise ConflictError("this also changed something you can't see, so you can't undo it")
     if not undoable(edit):
         raise ConflictError("this action cannot be undone here")
     categories = await Categories.load(desk.store)

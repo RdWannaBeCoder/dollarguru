@@ -10,6 +10,7 @@ from typing import Protocol
 from uuid import UUID
 
 from dollarguru.contexts.ledger.application.accounts import InvalidInputError, NotFoundError
+from dollarguru.contexts.ledger.application.desk import OUT_OF_SIGHT
 from dollarguru.contexts.ledger.application.versions import AMOUNT_CHANGED, KEPT
 from dollarguru.core.money import Money
 
@@ -167,6 +168,10 @@ class SearchStore(Protocol):
         """(link, status, other side, rate, made by hand) for linked and suggested ones."""
         ...
 
+    async def linked_elsewhere(self, txn_ids: Sequence[UUID]) -> set[UUID]:
+        """Those linked to a row this person can't see."""
+        ...
+
     async def similar(self, merchant_key: str, *, limit: int) -> list[UUID]: ...
     async def versions_of(self, txn_id: UUID) -> list[PastVersion]: ...
     async def merchants(self, wanted: str, limit: int) -> list[MerchantHit]: ...
@@ -254,7 +259,11 @@ async def detail(store: SearchStore, txn_id: UUID) -> Detail:
     rules = await store.rule_summaries(_rule_ids([(txn.step, txn.reason)]))
     return Detail(
         txn=txn,
-        why=explain(txn.step, txn.reason, rules),
+        why=(
+            f"Linked as a transfer. {OUT_OF_SIGHT}"
+            if await store.linked_elsewhere([txn_id])
+            else explain(txn.step, txn.reason, rules)
+        ),
         splits=tuple(await store.split_views(txn_id, txn.version)),
         links=tuple(
             LinkView(link_id, status, others[other], rate, by_hand)

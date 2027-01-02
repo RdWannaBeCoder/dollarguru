@@ -38,14 +38,250 @@ CREATE TYPE severity AS ENUM ('info','opportunity','warning','urgent');
 
 CREATE TYPE txn_kind AS ENUM ('spend','income','transfer','fee','interest','dividend','refund','investment_contribution','debt_principal','debt_interest','tax_payment','adjustment');
 
-CREATE TYPE visibility AS ENUM ('shared','private');
+CREATE TYPE visibility AS ENUM ('shared','balance_only','private');
 
 -- ───────────── functions
+CREATE OR REPLACE FUNCTION public.account_level(p_account uuid)
+ RETURNS visibility
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT COALESCE(max(o.visibility), 'shared')
+  FROM account_ownership o JOIN person p ON p.id = o.person_id
+  WHERE o.account_id = p_account AND p.user_id IS NOT NULL
+$function$;
+
+CREATE OR REPLACE FUNCTION public.account_level_derived()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  IF NEW.household_id IS DISTINCT FROM app_household() THEN
+    RAISE EXCEPTION 'an account''s level can only be set inside its household'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  NEW.visibility := account_level(NEW.id);
+  RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.account_sharing_changed(p_account uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  UPDATE account SET visibility = account_level(id)
+  WHERE id = p_account AND visibility <> account_level(id);
+  UPDATE household SET sharing_epoch = sharing_epoch + 1
+  WHERE id = (SELECT household_id FROM account WHERE id = p_account AND created_at < now());
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.accounts_closed_to(p_person uuid, p_levels visibility[])
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT COALESCE(array_agg(a.id), '{}') FROM account a
+  WHERE a.household_id = app_household() AND a.visibility = ANY (p_levels)
+    AND NOT EXISTS (SELECT 1 FROM account_ownership o
+                    WHERE o.account_id = a.id AND o.person_id = p_person)
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_blob_shared(p_blob text, p_document uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM document WHERE household_id = app_household()
+                 AND blob_id = p_blob AND id <> p_document AND deleted_at IS NULL)
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_closed_accounts()
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT CASE WHEN app_full_view() THEN '{}'::uuid[]
+    ELSE accounts_closed_to(app_person(), '{balance_only,private}') END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_edit_out_of_sight(p_edit uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT NOT app_full_view() AND (
+    EXISTS (SELECT 1 FROM txn_annotation a JOIN txn t ON t.id = a.txn_id
+            WHERE a.edit_id = p_edit AND t.account_id = ANY (app_closed_accounts()))
+    OR EXISTS (SELECT 1 FROM ledger_edit e,
+                 jsonb_array_elements(COALESCE(e.detail -> 'links', '[]')) AS k
+               JOIN transfer_link l ON l.id = (k ->> 'id')::uuid
+               JOIN txn t ON t.id IN (l.out_txn_id, l.in_txn_id)
+               WHERE e.id = p_edit AND t.account_id = ANY (app_closed_accounts()))
+    OR EXISTS (SELECT 1 FROM ledger_edit e JOIN rule r ON r.id = (e.detail ->> 'rule_id')::uuid
+               WHERE e.id = p_edit AND r.person_id IS DISTINCT FROM app_person()
+                 AND r.person_id IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM ledger_edit e WHERE e.id = p_edit
+               AND (e.detail ->> 'account_id')::uuid = ANY (app_hidden_accounts())))
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_file_route(p_institution uuid, p_person uuid)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT id FROM connection WHERE household_id = app_household() AND adapter = 'file'
+    AND institution_id IS NOT DISTINCT FROM p_institution
+    AND person_id IS NOT DISTINCT FROM p_person
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_full_view()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+  SELECT COALESCE(current_setting('app.full_view', true), '') = 'on'
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_guarded_connections()
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT CASE WHEN app_full_view() THEN '{}'::uuid[] ELSE ARRAY(
+    SELECT c.id FROM connection c LEFT JOIN person p ON p.id = c.person_id
+    WHERE c.household_id = app_household() AND NOT COALESCE(p.user_id = app_user_id(), false)
+      AND EXISTS (SELECT 1 FROM provider_account_link l WHERE l.connection_id = c.id
+                  AND l.account_id = ANY (app_closed_accounts()))
+  ) END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_hidden_accounts()
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT CASE WHEN app_full_view() THEN '{}'::uuid[]
+    ELSE accounts_closed_to(app_person(), '{private}') END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_hidden_connections()
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT CASE WHEN app_full_view() THEN '{}'::uuid[] ELSE ARRAY(
+    SELECT c.id FROM connection c LEFT JOIN person p ON p.id = c.person_id
+    WHERE c.household_id = app_household() AND NOT COALESCE(p.user_id = app_user_id(), false)
+      AND NOT EXISTS (SELECT 1 FROM provider_account_link l WHERE l.connection_id = c.id
+                      AND NOT l.account_id = ANY (app_hidden_accounts()))
+      AND (p.user_id IS NOT NULL
+           OR EXISTS (SELECT 1 FROM provider_account_link l WHERE l.connection_id = c.id))
+  ) END
+$function$;
+
 CREATE OR REPLACE FUNCTION public.app_household()
  RETURNS uuid
  LANGUAGE sql
  STABLE PARALLEL SAFE
 AS $function$ SELECT NULLIF(current_setting('app.household_id', true), '')::uuid $function$;
+
+CREATE OR REPLACE FUNCTION public.app_import_out_of_sight(p_batch uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM raw_record r JOIN txn t ON r.id = ANY (t.raw_record_ids)
+                 WHERE r.import_batch_id = p_batch AND t.connection_id = r.connection_id
+                   AND t.account_id = ANY (app_closed_accounts()))
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_import_stands(p_batch uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM import_batch WHERE id = p_batch AND status = 'committed')
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_linked_out_of_sight(p_txns uuid[])
+ RETURNS SETOF uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT mine.id FROM unnest(p_txns) AS mine(id) JOIN transfer_link l
+    ON l.status = 'linked' AND mine.id IN (l.out_txn_id, l.in_txn_id)
+  JOIN txn here ON here.id = mine.id
+  JOIN txn there ON there.id = CASE WHEN l.out_txn_id = mine.id THEN l.in_txn_id
+                                    ELSE l.out_txn_id END
+  WHERE there.account_id = ANY (app_closed_accounts())
+    AND NOT here.account_id = ANY (app_closed_accounts())
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_new_account_level(p_person uuid)
+ RETURNS visibility
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT CASE WHEN (SELECT count(*) FROM membership WHERE household_id = app_household()) > 1
+      AND EXISTS (SELECT 1 FROM person WHERE id = p_person AND user_id IS NOT NULL)
+      AND COALESCE(app_person(), p_person) = p_person
+    THEN 'private'::visibility ELSE 'shared' END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_next_import_seq(p_connection uuid)
+ RETURNS bigint
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT COALESCE(max(seq), 0) + 1 FROM import_batch WHERE connection_id = p_connection
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_person()
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT id FROM person WHERE household_id = app_household() AND user_id = app_user_id()
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_theirs_alone(p_person uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT NOT app_full_view() AND EXISTS (SELECT 1 FROM person WHERE id = p_person
+    AND user_id IS NOT NULL AND user_id IS DISTINCT FROM app_user_id())
+$function$;
+
+CREATE OR REPLACE FUNCTION public.app_unmatchable_accounts(p_person uuid)
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT CASE WHEN app_full_view() THEN accounts_closed_to(p_person, '{balance_only,private}')
+    ELSE app_closed_accounts() END
+$function$;
 
 CREATE OR REPLACE FUNCTION public.app_user_id()
  RETURNS uuid
@@ -108,6 +344,14 @@ BEGIN
   END IF;
   RETURN NEW;
 END $function$;
+
+CREATE OR REPLACE FUNCTION public.consent_is_personal(p_kind text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  SELECT p_kind IN ('llm_document_extraction', 'account_access', 'email_ingest')
+$function$;
 
 CREATE OR REPLACE FUNCTION public.consent_revoke_only()
  RETURNS trigger
@@ -265,6 +509,32 @@ CREATE OR REPLACE FUNCTION public.outbox_notify()
  LANGUAGE plpgsql
 AS $function$
 BEGIN PERFORM pg_notify('outbox_event', ''); RETURN NULL; END $function$;
+
+CREATE OR REPLACE FUNCTION public.ownership_changed()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN PERFORM account_sharing_changed(OLD.account_id); END IF;
+  IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.account_id <> OLD.account_id) THEN
+    PERFORM account_sharing_changed(NEW.account_id);
+  END IF;
+  RETURN NULL;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.person_login_changed()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  PERFORM account_sharing_changed(o.account_id) FROM account_ownership o
+  WHERE o.person_id = NEW.id;
+  RETURN NULL;
+END $function$;
 
 CREATE OR REPLACE FUNCTION public.procrastinate_cancel_job_v1(job_id bigint, abort boolean, delete_job boolean)
  RETURNS bigint
@@ -738,23 +1008,49 @@ CREATE OR REPLACE FUNCTION public.sync_log()
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
+  entity text := TG_ARGV[0];
   hh_col text := TG_ARGV[1];
   key_cols text[] := TG_ARGV[2:];
   r jsonb;
   k jsonb;
+  place uuid[];
   prev jsonb := NULL;
+  prev_place uuid[];
 BEGIN
   FOREACH r IN ARRAY CASE TG_OP
       WHEN 'INSERT' THEN ARRAY[to_jsonb(NEW)]
       WHEN 'DELETE' THEN ARRAY[to_jsonb(OLD)]
       ELSE ARRAY[to_jsonb(OLD), to_jsonb(NEW)] END LOOP
     SELECT jsonb_object_agg(c, r -> c) INTO k FROM unnest(key_cols) AS c;
-    -- An update that keeps the key logs it once.
-    IF prev IS NULL OR k <> prev THEN
-      INSERT INTO sync_change (household_id, entity, entity_key)
-      VALUES (CASE WHEN hh_col = '' THEN NULL ELSE (r ->> hh_col)::uuid END, TG_ARGV[0], k);
+    place := CASE entity
+      WHEN 'account' THEN ARRAY[(r ->> 'id')::uuid, NULL, NULL, NULL]
+      WHEN 'link_suggestion' THEN ARRAY[(r ->> 'new_account_id')::uuid,
+        (r ->> 'candidate_account_id')::uuid, NULL, NULL]
+      WHEN 'txn_duplicate_review' THEN ARRAY[
+        (SELECT t.account_id FROM txn t WHERE t.id = (r ->> 'txn_id')::uuid),
+        (SELECT t.account_id FROM txn t WHERE t.id = (r ->> 'duplicate_of_txn_id')::uuid),
+        NULL, NULL]
+      WHEN 'connection' THEN ARRAY[NULL, NULL, (r ->> 'id')::uuid, NULL]
+      WHEN 'sync_run' THEN ARRAY[NULL, NULL, (r ->> 'connection_id')::uuid, NULL]
+      WHEN 'consent' THEN ARRAY[NULL, NULL, NULL,
+        CASE WHEN consent_is_personal(r ->> 'kind') THEN (r ->> 'person_id')::uuid END]
+      ELSE ARRAY[(r ->> 'account_id')::uuid, NULL, NULL, NULL] END;
+    -- An update that keeps the key logs it once, unless the row moved to another account: then
+    -- those who saw it in the old one must hear of it too.
+    IF prev IS NULL OR k <> prev OR place IS DISTINCT FROM prev_place THEN
+      INSERT INTO sync_change (household_id, entity, entity_key, account_id, other_account_id,
+        connection_id, person_id)
+      VALUES (CASE WHEN hh_col = '' THEN NULL ELSE (r ->> hh_col)::uuid END, entity, k,
+        place[1], place[2], place[3], place[4]);
+      -- A login appears to others with its first visible account.
+      IF entity = 'provider_account_link' THEN
+        INSERT INTO sync_change (household_id, entity, entity_key, connection_id)
+        VALUES ((r ->> hh_col)::uuid, 'connection',
+          jsonb_build_object('id', r -> 'connection_id'), (r ->> 'connection_id')::uuid);
+      END IF;
     END IF;
     prev := k;
+    prev_place := place;
   END LOOP;
   RETURN NULL;
 END $function$;
@@ -833,6 +1129,7 @@ CREATE TABLE account_ownership (
   person_id uuid NOT NULL,
   household_id uuid NOT NULL,
   share_bps integer NOT NULL,
+  visibility visibility NOT NULL DEFAULT 'shared'::visibility,
   CONSTRAINT account_ownership_account_id_household_id_fkey FOREIGN KEY (account_id, household_id) REFERENCES account(id, household_id) ON DELETE CASCADE,
   CONSTRAINT account_ownership_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT account_ownership_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id),
@@ -1420,6 +1717,7 @@ CREATE TABLE household (
   base_currency character(3) NOT NULL DEFAULT 'CAD'::bpchar,
   home_jurisdiction text NOT NULL DEFAULT 'CA-ON'::text,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  sharing_epoch bigint NOT NULL DEFAULT 0,
   CONSTRAINT household_base_currency_fkey FOREIGN KEY (base_currency) REFERENCES currency(code),
   CONSTRAINT household_pkey PRIMARY KEY (id)
 );
@@ -1976,9 +2274,11 @@ CREATE TABLE rule (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   applies_since timestamp with time zone,
+  person_id uuid,
   CONSTRAINT rule_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT rule_name_check CHECK (((name IS NULL) OR ((length(name) >= 1) AND (length(name) <= 80)))),
   CONSTRAINT rule_origin_check CHECK ((origin = ANY (ARRAY['user'::text, 'learned'::text, 'agent_suggested'::text]))),
+  CONSTRAINT rule_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id) ON DELETE CASCADE,
   CONSTRAINT rule_pkey PRIMARY KEY (id),
   CONSTRAINT rule_status_check CHECK ((status = ANY (ARRAY['proposed'::text, 'active'::text, 'disabled'::text, 'dismissed'::text])))
 );
@@ -2008,6 +2308,10 @@ CREATE TABLE sync_change (
   entity_key jsonb NOT NULL,
   change_xid xid8 NOT NULL DEFAULT pg_current_xact_id(),
   changed_at timestamp with time zone NOT NULL DEFAULT now(),
+  account_id uuid,
+  other_account_id uuid,
+  connection_id uuid,
+  person_id uuid,
   CONSTRAINT sync_change_entity_check CHECK ((entity ~ '^[a-z_]+$'::text)),
   CONSTRAINT sync_change_entity_key_check CHECK ((jsonb_typeof(entity_key) = 'object'::text)),
   CONSTRAINT sync_change_pkey PRIMARY KEY (id)
@@ -2294,7 +2598,7 @@ CREATE UNIQUE INDEX consent_one_active ON public.consent USING btree (household_
 
 CREATE UNIQUE INDEX data_quality_finding_open ON public.data_quality_finding USING btree (account_id, check_kind) WHERE (status = 'open'::text);
 
-CREATE UNIQUE INDEX document_content ON public.document USING btree (household_id, content_hmac) WHERE (deleted_at IS NULL);
+CREATE UNIQUE INDEX document_content ON public.document USING btree (household_id, uploaded_by, content_hmac) WHERE (deleted_at IS NULL);
 
 CREATE INDEX email_route_person ON public.email_route USING btree (household_id, person_id);
 
@@ -2379,9 +2683,15 @@ CREATE POLICY hh_isolation ON account AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON account AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (id = ANY (( SELECT app_hidden_accounts() AS app_hidden_accounts)::uuid[]))));
+
 CREATE POLICY hh_isolation ON account_ownership AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON account_ownership AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (account_id = ANY (( SELECT app_hidden_accounts() AS app_hidden_accounts)::uuid[]))));
 
 CREATE POLICY app_user_access ON app_user AS PERMISSIVE FOR ALL TO public
   USING (((id = app_user_id()) OR (EXISTS ( SELECT 1
@@ -2427,6 +2737,9 @@ CREATE POLICY hh_isolation ON balance_observation AS PERMISSIVE FOR ALL TO publi
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON balance_observation AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (account_id = ANY (( SELECT app_hidden_accounts() AS app_hidden_accounts)::uuid[]))));
+
 CREATE POLICY hh_isolation ON budget AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2442,6 +2755,11 @@ CREATE POLICY hh_isolation ON budget_line_category AS PERMISSIVE FOR ALL TO publ
 CREATE POLICY hh_isolation ON budget_pick AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON budget_pick AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT (app_closed_accounts() = '{}'::uuid[])) OR (EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = budget_pick.txn_id)))));
 
 CREATE POLICY hh_isolation ON budget_version AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
@@ -2468,9 +2786,15 @@ CREATE POLICY hh_isolation ON category_suggestion AS PERMISSIVE FOR ALL TO publi
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON category_suggestion AS RESTRICTIVE FOR ALL TO dg_app
+  USING (( SELECT app_full_view() AS app_full_view));
+
 CREATE POLICY hh_isolation ON connection AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON connection AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (id = ANY (( SELECT app_hidden_connections() AS app_hidden_connections)::uuid[]))));
 
 CREATE POLICY sched_due ON connection AS PERMISSIVE FOR SELECT TO dg_sched
   USING (true);
@@ -2483,6 +2807,9 @@ CREATE POLICY hh_isolation ON consent AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON consent AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (consent_is_personal(kind) AND app_theirs_alone(person_id))));
+
 CREATE POLICY hh_isolation ON data_key AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2491,17 +2818,31 @@ CREATE POLICY hh_isolation ON data_quality_finding AS PERMISSIVE FOR ALL TO publ
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON data_quality_finding AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (account_id = ANY (( SELECT app_closed_accounts() AS app_closed_accounts)::uuid[]))));
+
 CREATE POLICY hh_isolation ON document AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON document AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT app_full_view() AS app_full_view) OR (uploaded_by = ('user:'::text || (app_user_id())::text))));
 
 CREATE POLICY hh_isolation ON email_route AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON email_route AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (connection_id = ANY (( SELECT app_hidden_connections() AS app_hidden_connections)::uuid[]))));
+
 CREATE POLICY hh_isolation ON extraction AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON extraction AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT app_full_view() AS app_full_view) OR (EXISTS ( SELECT 1
+   FROM document d
+  WHERE (d.id = extraction.document_id)))));
 
 CREATE POLICY hh_isolation ON financial_event AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
@@ -2531,6 +2872,9 @@ CREATE POLICY hh_isolation ON import_batch AS PERMISSIVE FOR ALL TO public
 CREATE POLICY ops_read ON import_batch AS PERMISSIVE FOR SELECT TO dg_ops
   USING (true);
 
+CREATE POLICY person_view ON import_batch AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT app_full_view() AS app_full_view) OR (created_by = ('user:'::text || (app_user_id())::text))));
+
 CREATE POLICY hh_isolation ON import_profile AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2543,6 +2887,9 @@ CREATE POLICY hh_isolation ON ledger_edit AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON ledger_edit AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT app_full_view() AS app_full_view) OR (actor = ('user:'::text || (app_user_id())::text)) OR (NOT app_edit_out_of_sight(id))));
+
 CREATE POLICY hh_isolation ON link_session AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
@@ -2550,9 +2897,15 @@ CREATE POLICY hh_isolation ON link_session AS PERMISSIVE FOR ALL TO public
 CREATE POLICY ops_read ON link_session AS PERMISSIVE FOR SELECT TO dg_ops
   USING (true);
 
+CREATE POLICY person_view ON link_session AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT app_full_view() AS app_full_view) OR (user_id = app_user_id())));
+
 CREATE POLICY hh_isolation ON link_suggestion AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON link_suggestion AS RESTRICTIVE FOR ALL TO dg_app
+  USING (((NOT (new_account_id = ANY (( SELECT app_hidden_accounts() AS app_hidden_accounts)::uuid[]))) AND (NOT (candidate_account_id = ANY (( SELECT app_hidden_accounts() AS app_hidden_accounts)::uuid[])))));
 
 CREATE POLICY hh_isolation ON llm_usage AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
@@ -2629,13 +2982,33 @@ CREATE POLICY hh_isolation ON provider_account_link AS PERMISSIVE FOR ALL TO pub
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON provider_account_link AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (account_id = ANY (( SELECT app_hidden_accounts() AS app_hidden_accounts)::uuid[]))));
+
 CREATE POLICY hh_isolation ON raw_record AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON raw_record AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (connection_id = ANY (( SELECT app_hidden_connections() AS app_hidden_connections)::uuid[]))));
+
 CREATE POLICY hh_isolation ON rule AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON rule AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT app_full_view() AS app_full_view) OR (((person_id IS NULL) OR (person_id = ( SELECT app_person() AS app_person))) AND (NOT (COALESCE((conditions -> 'accounts'::text), '[]'::jsonb) ?| ( SELECT (app_hidden_accounts())::text[] AS app_hidden_accounts))))));
+
+CREATE POLICY person_view ON sync_change AS RESTRICTIVE FOR SELECT TO dg_app
+  USING ((((account_id IS NULL) OR (NOT (account_id = ANY (
+CASE
+    WHEN (entity = ANY (ARRAY['txn'::text, 'txn_duplicate_review'::text, 'data_quality_finding'::text])) THEN ( SELECT app_closed_accounts() AS app_closed_accounts)
+    ELSE ( SELECT app_hidden_accounts() AS app_hidden_accounts)
+END)))) AND ((other_account_id IS NULL) OR (NOT (other_account_id = ANY (
+CASE
+    WHEN (entity = 'txn_duplicate_review'::text) THEN ( SELECT app_closed_accounts() AS app_closed_accounts)
+    ELSE ( SELECT app_hidden_accounts() AS app_hidden_accounts)
+END)))) AND ((connection_id IS NULL) OR (NOT (connection_id = ANY (( SELECT app_hidden_connections() AS app_hidden_connections)::uuid[])))) AND ((person_id IS NULL) OR (NOT app_theirs_alone(person_id)))));
 
 CREATE POLICY sync_change_compact ON sync_change AS PERMISSIVE FOR SELECT TO dg_compact
   USING (true);
@@ -2656,29 +3029,64 @@ CREATE POLICY hh_isolation ON sync_run AS PERMISSIVE FOR ALL TO public
 CREATE POLICY ops_read ON sync_run AS PERMISSIVE FOR SELECT TO dg_ops
   USING ((product_results IS NOT NULL));
 
+CREATE POLICY person_view ON sync_run AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (connection_id = ANY (( SELECT app_hidden_connections() AS app_hidden_connections)::uuid[]))));
+
 CREATE POLICY hh_isolation ON transfer_link AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON transfer_link AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT (app_closed_accounts() = '{}'::uuid[])) OR ((EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = transfer_link.out_txn_id))) AND (EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = transfer_link.in_txn_id))))));
 
 CREATE POLICY hh_isolation ON txn AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON txn AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((NOT (account_id = ANY (( SELECT app_closed_accounts() AS app_closed_accounts)::uuid[]))));
+
 CREATE POLICY hh_isolation ON txn_annotation AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON txn_annotation AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT (app_closed_accounts() = '{}'::uuid[])) OR (EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = txn_annotation.txn_id)))));
 
 CREATE POLICY hh_isolation ON txn_duplicate_review AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON txn_duplicate_review AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT (app_closed_accounts() = '{}'::uuid[])) OR ((EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = txn_duplicate_review.txn_id))) AND (EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = txn_duplicate_review.duplicate_of_txn_id))))));
+
 CREATE POLICY hh_isolation ON txn_enrichment AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
 
+CREATE POLICY person_view ON txn_enrichment AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT (app_closed_accounts() = '{}'::uuid[])) OR (EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = txn_enrichment.txn_id)))));
+
 CREATE POLICY hh_isolation ON txn_split AS PERMISSIVE FOR ALL TO public
   USING ((household_id = app_household()))
   WITH CHECK ((household_id = app_household()));
+
+CREATE POLICY person_view ON txn_split AS RESTRICTIVE FOR ALL TO dg_app
+  USING ((( SELECT (app_closed_accounts() = '{}'::uuid[])) OR (EXISTS ( SELECT 1
+   FROM txn t
+  WHERE (t.id = txn_split.txn_id)))));
 
 CREATE POLICY auth_lookup ON webauthn_credential AS PERMISSIVE FOR ALL TO dg_auth
   USING (true)
@@ -2689,7 +3097,11 @@ CREATE POLICY user_isolation ON webauthn_credential AS PERMISSIVE FOR ALL TO dg_
   WITH CHECK ((user_id = app_user_id()));
 
 -- ───────────── triggers
+CREATE TRIGGER account_level_derived BEFORE INSERT OR UPDATE OF visibility ON public.account FOR EACH ROW EXECUTE FUNCTION account_level_derived();
+
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.account FOR EACH ROW EXECUTE FUNCTION sync_log('account', 'household_id', 'id');
+
+CREATE TRIGGER ownership_changed AFTER INSERT OR DELETE OR UPDATE ON public.account_ownership FOR EACH ROW EXECUTE FUNCTION ownership_changed();
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.account_ownership FOR EACH ROW EXECUTE FUNCTION sync_log('account_ownership', 'household_id', 'account_id', 'person_id');
 
@@ -2736,6 +3148,8 @@ CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.membership FO
 CREATE TRIGGER merchant_category_check BEFORE INSERT OR UPDATE OF default_category_id ON public.merchant FOR EACH ROW EXECUTE FUNCTION merchant_category_check();
 
 CREATE TRIGGER outbox_notify AFTER INSERT ON public.outbox_event FOR EACH STATEMENT EXECUTE FUNCTION outbox_notify();
+
+CREATE TRIGGER person_login_changed AFTER UPDATE OF user_id ON public.person FOR EACH ROW WHEN ((old.user_id IS DISTINCT FROM new.user_id)) EXECUTE FUNCTION person_login_changed();
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.person FOR EACH ROW EXECUTE FUNCTION sync_log('person', 'household_id', 'id');
 

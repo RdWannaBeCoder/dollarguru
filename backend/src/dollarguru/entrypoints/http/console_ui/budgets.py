@@ -7,7 +7,7 @@ handlers work, only for members with `budgets.edit`.
 from __future__ import annotations
 
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Annotated, Any, Literal
@@ -233,9 +233,11 @@ def _choices(rows: list[CategoryRow]) -> list[tuple[str, list[CategoryRow]]]:
 # ───────────── pages
 
 
-async def _options(read: budgets.Reader) -> dict[str, Any]:
+async def _options(read: budgets.Reader, chosen: Collection[UUID] = ()) -> dict[str, Any]:
+    """`chosen`: accounts the plan already has; one closed since must not drop out of the form."""
     rows = await read.ledger.categories()
-    accounts = await read.ledger.account_names()
+    offered = await read.ledger.shared_accounts() | set(chosen)
+    accounts = {a: n for a, n in (await read.ledger.account_names()).items() if a in offered}
     names = {c.category_id: c.name for c in rows}
     return {
         "category_names": names,
@@ -305,7 +307,7 @@ async def budget_page(
             return _refused(user, str(exc), "/console/budgets", exc.status)
         ids = [c.txn_id for c in counted[:SHOWN]]
         rows = {t.txn_id: t for t in await SqlSearchStore(session).found(ids)}
-        options = await _options(read)
+        options = await _options(read, found.account_ids)
     return render(
         "budget_detail.html",
         b=found.budget,

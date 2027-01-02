@@ -85,6 +85,7 @@ def test_investments_downgrade_with_rows_the_old_schema_refuses(
         conn.execute("INSERT INTO currency (code, name, minor_units) VALUES ('CAD', 'x', 2)")
     hh, account = new_household(urls.admin), uuid.uuid4()
     with psycopg.connect(urls.admin) as conn:
+        conn.execute("SELECT set_config('app.household_id', %s, false)", (str(hh),))
         for n in range(3):
             conn.execute(
                 "INSERT INTO consent (id, household_id, kind, scope, granted_at) VALUES "

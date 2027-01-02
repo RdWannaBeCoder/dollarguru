@@ -120,7 +120,8 @@ _SQL: dict[str, EntitySql] = {
         (("id", "uuid"),),
         "'id', id, 'connection_id', connection_id, 'trigger', trigger, 'started_at', started_at, "
         "'finished_at', finished_at, 'outcome', outcome, 'error_code', error_code, "
-        "'counts', COALESCE(counts, '{}'::jsonb)",
+        "'counts', CASE WHEN connection_id = ANY ((SELECT app_guarded_connections())::uuid[]) "
+        "THEN '{}'::jsonb ELSE COALESCE(counts, '{}'::jsonb) END",
         full_filter="started_at > now() - interval '30 days'",
     ),
     "txn": EntitySql(
@@ -208,8 +209,9 @@ _BY_KEYS = {name: text(_by_keys_sql(spec)) for name, spec in _SQL.items()}
 _FULL = {name: text(_full_sql(spec)) for name, spec in _SQL.items()}
 
 _EPOCH = text(
-    "SELECT e.epoch::text || '.' || s.system_identifier::text "
-    "FROM sync_epoch e, pg_control_system() s"
+    "SELECT e.epoch::text || '.' || s.system_identifier::text || '.' || h.sharing_epoch::text "
+    # Who sees which account changed: a phone must drop what it has and load again (M1.12 §3.3).
+    "FROM sync_epoch e, pg_control_system() s, household h WHERE h.id = app_household()"
 )
 # xmin: every transaction below it has finished. xmax: no transaction at or above it has started.
 # Neither call assigns this read-only request a transaction id.

@@ -397,7 +397,7 @@ async def household_audit(
     async with household_scope(
         _factory(request), HouseholdId(who.household_id), user_id=UserId(who.user_id)
     ) as session:
-        page = await SqlAuditReader(session).page(flt)
+        page = await SqlAuditReader(session).household_page(flt)
     return render(
         "audit.html", page=page, flt=flt, scope="household", verify_url="/console/audit/verify",
         base_url="/console/audit", **_base(user, "audit"),

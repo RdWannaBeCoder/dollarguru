@@ -38,6 +38,7 @@ from dollarguru.entrypoints.connectivity import (
 )
 from support.db import Households, Urls, alembic_config
 from support.plaid import FakePlaid, api_error
+from support.privacy import open_accounts, users
 
 KEK = Kek({1: bytes(range(32))})
 NOW = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
@@ -126,7 +127,9 @@ def _worker(env: Env, fake: FakePlaid | None, job: Callable[..., Any]) -> Any:
         cred_engine = make_engine(env.urls.cred, pool_size=1)
         try:
             sessions = make_session_factory(app_engine)
-            ws = SqlWorkspace(sessions, KEK, build_adapters({}, plaid=fake), clock=Clock(NOW))
+            ws = SqlWorkspace(
+                sessions, KEK, build_adapters({}, plaid=fake), clock=Clock(NOW), jobs=True
+            )
             opener = IntakeOpener(KEK)
             await publish_intake_key(sessions, opener)
             await publish_plaid_ready(sessions, fake, NOW)  # type: ignore[arg-type]
@@ -483,7 +486,8 @@ def test_app_role_may_only_count_items(env: Env) -> None:
 
 def test_a_joint_account_seen_twice_is_a_secondary_route_until_promoted(env: Env) -> None:
     """Alex links Lakeshore, where Sam's (broken) Plaid connection already brings in the
-    joint chequing account ending 0917 (spec §3.6)."""
+    joint chequing account ending 0917 (spec §3.6). Only an account Alex may see is matched:
+    the fixture's is private, so here Sam opens it first."""
     hh = env.hh.b
     fake = FakePlaid()
     sam_conn = q(
@@ -497,6 +501,7 @@ def test_a_joint_account_seen_twice_is_a_secondary_route_until_promoted(env: Env
         "SELECT account_id FROM provider_account_link WHERE connection_id = %s AND mask = '0917'",
         (sam_conn,),
     )[0][0]
+    open_accounts(env.urls, hh)
     # Sam's connection succeeded an hour ago: Alex's route waits as the secondary.
     with psycopg.connect(env.urls.admin) as c:
         c.execute(
@@ -683,3 +688,24 @@ def test_cli_budget_commands(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(plaid_cli._budget("set-count", "production", 0))
     with pytest.raises(SystemExit):
         asyncio.run(plaid_cli._budget("set-count", "production", -1))
+
+
+def test_only_the_person_whose_login_it_is_can_sign_in_again(env: Env) -> None:
+    """Link's update mode could add accounts to, or take over, someone else's login."""
+    hh = env.hh.b
+    open_accounts(env.urls, hh)
+    # The fixture's connections name nobody; a real one always names who signed in.
+    with psycopg.connect(env.urls.admin) as db:
+        [(conn,)] = db.execute(
+            "UPDATE connection c SET person_id = p.id FROM person p WHERE p.household_id = %s "
+            "AND p.user_id = %s AND c.household_id = p.household_id AND c.person_id IS NULL "
+            "AND c.display_name = (SELECT min(display_name) FROM connection WHERE "
+            "household_id = c.household_id AND adapter = 'plaid' AND person_id IS NULL) "
+            "RETURNING c.id",
+            (hh, users(env.urls.admin, hh)[1]),
+        ).fetchall()
+    with _client(env, hh) as c:
+        r = c.post("/v1/link-sessions", json={"mode": "update", "connection_id": str(conn)},
+                   headers={"Idempotency-Key": str(uuid.uuid4())})  # fmt: skip
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "not_yours"

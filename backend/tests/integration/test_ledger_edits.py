@@ -13,6 +13,7 @@ from alembic import command
 
 from support.db import Households, Urls, alembic_config, scoped
 from support.ledger_app import Ledger, ledger_app, txn, uid
+from support.privacy import open_accounts
 
 LODGE, AIR, FITHUB = txn("t0302_lodge"), txn("t0214_air"), txn("t1110_fithub")
 CEDARS = [txn(k) for k in ("t1107_cedar", "t1127_cedar", "t1209_cedar", "t1206_cedar")]
@@ -24,7 +25,9 @@ def loaded(
 ) -> tuple[Urls, Households]:
     u = fresh_db_factory()
     command.upgrade(alembic_config(u.owner), "head")
-    return u, household_loader(u)
+    hh = household_loader(u)
+    open_accounts(u, hh.a)
+    return u, hh
 
 
 @pytest.fixture(scope="module")

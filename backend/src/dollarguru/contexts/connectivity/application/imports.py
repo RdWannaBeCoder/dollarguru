@@ -24,6 +24,7 @@ from dollarguru.contexts.connectivity.application import import_investments as i
 from dollarguru.contexts.connectivity.application.import_ports import (
     OPEN_STATUSES,
     BatchRow,
+    ImportJobWorkspace,
     ImportTx,
     ImportWorkspace,
     WorkerTools,
@@ -164,6 +165,7 @@ async def upload(
         raise ImportFlowError(exc.code) from exc
     now = ws.clock.now()
     async with ws.tx(household_id) as tx:
+        person_id = await _imports_for(tx, person_id)
         key = await tx.imports.intake_key()
         if key is None:
             # The worker publishes its key at startup: none yet means no worker has ever run.
@@ -197,6 +199,16 @@ async def upload(
             ws.intake.delete(household_id, intake_id)
             raise
     return batch
+
+
+async def _imports_for(tx: ImportTx, person_id: UUID | None) -> UUID | None:
+    """Whose accounts a file holds: the uploader's own, or those of someone without a login.
+    An account filed under another person's login would be one its importer can't open."""
+    if person_id is None:
+        return await tx.imports.me()
+    if not await tx.imports.may_import_for(person_id):
+        raise ImportFlowError("not_your_login", "only they can add accounts of their own")
+    return person_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,7 +261,7 @@ async def answer(
             options=options,
             updated_at=ws.clock.now(),
             institution_id=answers.institution_id or b.institution_id,
-            person_id=answers.person_id or b.person_id,
+            person_id=await _imports_for(tx, answers.person_id or b.person_id),
         )
         if reparse:
             b = replace(b, status="parsing", needs=None, error_code=None)
@@ -275,7 +287,7 @@ async def _check_targets(tx: ImportTx, b: BatchRow, targets: Mapping[str, str]) 
         raise ImportConflictError("not_ready", "the file has not been read yet")
     keys = {a.key for a in statement.accounts}
     merged = dict(b.options.get("targets") or {})
-    existing = {str(a[0]) for a in await tx.ledger.accounts_for_matching()}
+    existing = {str(a[0]) for a in await tx.ledger.accounts_for_matching(b.person_id)}
     for key, target in targets.items():
         if key not in keys:
             raise ImportFlowError("unknown_account_key")
@@ -399,6 +411,10 @@ async def _link_accounts(
 ) -> dict[str, dict[str, str]]:
     """Create the accounts the person asked for and link every file account to its target."""
     targets = b.options.get("targets") or {}
+    # An account can be closed to this person between the preview and the commit.
+    open_ = {str(a[0]) for a in await tx.ledger.accounts_for_matching(b.person_id)}
+    if not {t for t in targets.values() if t != NEW} <= open_:
+        raise ImportConflictError("unknown_target_account", "that account is gone; choose again")
     links = {link.external_account_id: link for link in await tx.store.links(connection_id)}
     out: dict[str, dict[str, str]] = {}
     institution = await tx.imports.institution_name(b.institution_id) if b.institution_id else None
@@ -482,6 +498,10 @@ async def undo(ws: ImportWorkspace, household_id: UUID, batch_id: UUID, *, actor
         if b.connection_id in await tx.store.running():
             raise ImportConflictError("sync_running", "this import is being applied; try again")
         await tx.ledger.lock_ledger()
+        if await tx.imports.out_of_sight(batch_id):
+            raise ImportConflictError(
+                "out_of_sight", "some of these transactions are in an account you can't see"
+            )
         if await tx.imports.annotated_txns(batch_id):
             raise ImportConflictError(
                 "annotated", "some of these transactions have notes or splits now"
@@ -619,10 +639,22 @@ async def recent(ws: ImportWorkspace, household_id: UUID, limit: int = 50) -> li
 # ================================================================== worker side
 
 
+async def _as_uploader(
+    ws: ImportJobWorkspace, household_id: UUID, batch_id: UUID
+) -> ImportWorkspace:
+    """What the job finds goes into the uploader's preview, so it looks with their eyes: no
+    account, file or number they can't see is matched (M1.12 §3.3)."""
+    async with ws.tx(household_id) as tx:
+        b = await tx.imports.batch(batch_id)
+    kind, _, user = b.created_by.partition(":") if b else ("", "", "")
+    return ws.as_user(UUID(user)) if kind == "user" else ws
+
+
 async def parse_batch(
-    ws: ImportWorkspace, tools: WorkerTools, household_id: UUID, batch_id: UUID
+    jobs: ImportJobWorkspace, tools: WorkerTools, household_id: UUID, batch_id: UUID
 ) -> str:
     """Store the upload as a document (first run) and parse it in the sandbox."""
+    ws = await _as_uploader(jobs, household_id, batch_id)
     now = ws.clock.now()
     async with ws.tx(household_id) as tx:
         b = await tx.imports.batch(batch_id, lock=True)
@@ -672,7 +704,7 @@ async def _store_upload(
     data = tools.opener.open(sealed[1:], intake_aad(household_id, b.intake_id))
     cipher = await tx.keys.cipher(KeyPurpose.PAYLOAD)
     content = _hex(cipher.hash(data))
-    existing = await tx.documents.by_content(content)
+    existing = await tx.documents.by_content(content, b.created_by)
     if existing is not None:
         earlier = await tx.imports.latest_batch_of(existing.document_id)
         await _save_failed(
@@ -884,7 +916,7 @@ async def _propose(
     out: dict[str, str] = {}
     hint = b.options.get("account_hint")
     institution_id = b.institution_id or (institution[0] if institution else None)
-    rows = await tx.ledger.accounts_for_matching()
+    rows = await tx.ledger.accounts_for_matching(b.person_id)
     ledger = [
         account_match.LedgerAccount(
             account_id=a_id,
@@ -910,7 +942,7 @@ async def _propose(
             if known is not None:
                 out[a.key] = str(known)
                 continue
-        if hint and len(statement.accounts) == 1:
+        if hint and len(statement.accounts) == 1 and any(str(r[0]) == hint for r in rows):
             out[a.key] = str(hint)
             continue
         kind, _ = ledger_kind(a.kind)
@@ -926,9 +958,10 @@ async def _propose(
 
 
 async def extract_batch(  # noqa: PLR0911 - one return per outcome code
-    ws: ImportWorkspace, tools: WorkerTools, household_id: UUID, batch_id: UUID
+    jobs: ImportJobWorkspace, tools: WorkerTools, household_id: UUID, batch_id: UUID
 ) -> str:
     """Send the consented PDF to Claude, check its answer, and write a preview for review."""
+    ws = await _as_uploader(jobs, household_id, batch_id)
     if tools.reader is None:
         await _back_to_unknown(ws, household_id, batch_id, "claude_unavailable")
         return "claude_unavailable"

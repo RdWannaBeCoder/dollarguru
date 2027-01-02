@@ -46,13 +46,23 @@ class Households:
 
 @contextmanager
 def scoped(
-    url: str, household: uuid.UUID | None = None, user: uuid.UUID | None = None
+    url: str,
+    household: uuid.UUID | None = None,
+    user: uuid.UUID | None = None,
+    *,
+    full: bool = False,
 ) -> Iterator[psycopg.Connection]:
-    """One transaction with app.household_id / app.user_id set, like db.session does."""
+    """One transaction with the settings db.session sets. `full`: like a background job, which
+    also sees the accounts people keep private (docs/specs/M1.12.md §3.2)."""
     with psycopg.connect(url) as conn, conn.transaction():
         conn.execute(
-            "SELECT set_config('app.household_id', %s, true), set_config('app.user_id', %s, true)",
-            ("" if household is None else str(household), "" if user is None else str(user)),
+            "SELECT set_config('app.household_id', %s, true), "
+            "set_config('app.user_id', %s, true), set_config('app.full_view', %s, true)",
+            (
+                "" if household is None else str(household),
+                "" if user is None else str(user),
+                "on" if full else "",
+            ),
         )
         yield conn
 

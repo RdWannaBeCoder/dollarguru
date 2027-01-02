@@ -38,7 +38,7 @@ from dollarguru.contexts.tax.infrastructure.ruleset_store import SqlRulesetStore
 from dollarguru.core.clock import FixedClock
 from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.db.engine import SessionFactory, make_engine, make_session_factory
-from dollarguru.db.session import household_scope, system_scope
+from dollarguru.db.session import job_scope, system_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import Principal, current_principal
 from dollarguru.entrypoints.api import create_app
@@ -419,10 +419,10 @@ async def test_defer_is_transactional_and_the_worker_runs_the_job_once(
         ran.append(household_id)
 
     with pytest.raises(_Rollback):
-        async with household_scope(workers.app, HouseholdId(households.a)) as s:
+        async with job_scope(workers.app, HouseholdId(households.a)) as s:
             await defer(SqlJobQueue(s), "test:touch", household_id=households.a)
             raise _Rollback
-    async with household_scope(workers.app, HouseholdId(households.a)) as s:
+    async with job_scope(workers.app, HouseholdId(households.a)) as s:
         job_id = await defer(SqlJobQueue(s), "test:touch", household_id=households.a)
     assert job_id > 0
     with psycopg.connect(urls.admin) as conn:

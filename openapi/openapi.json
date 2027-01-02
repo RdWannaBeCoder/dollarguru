@@ -3,7 +3,7 @@
   "info": {
     "title": "DollarGuru API",
     "description": "Personal finance intelligence for Canadian households. Read-only: DollarGuru never moves money. Errors are `{code, message}`; money is a decimal string.",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "paths": {
     "/v1/auth/challenge": {
@@ -8633,6 +8633,341 @@
         }
       }
     },
+    "/v1/account-sharing": {
+      "get": {
+        "tags": [
+          "ledger"
+        ],
+        "summary": "List Account Sharing",
+        "description": "Level, owners and your own choice for every account you can see.",
+        "operationId": "listAccountSharing",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSharingList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account_id}/sharing": {
+      "put": {
+        "tags": [
+          "ledger"
+        ],
+        "summary": "Set Account Sharing",
+        "description": "Your own choice for an account you own. Every phone of the household loads again.",
+        "operationId": "setAccountSharing",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSharingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account_id}/owners": {
+      "put": {
+        "tags": [
+          "ledger"
+        ],
+        "summary": "Set Account Owners",
+        "description": "The complete list of owners and their shares; an owner you add sees all of the account.",
+        "operationId": "setAccountOwners",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Retry-safe key (8-200 chars); a retry returns the first response",
+              "title": "Idempotency-Key"
+            },
+            "description": "Retry-safe key (8-200 chars); a retry returns the first response"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnersIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSharingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in failed or the token is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
     "/v1/budgets": {
       "get": {
         "tags": [
@@ -11188,6 +11523,32 @@
         ],
         "title": "AccountOut"
       },
+      "AccountOwnerOut": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "share_bps": {
+            "type": "integer",
+            "title": "Share Bps"
+          },
+          "signs_in": {
+            "type": "boolean",
+            "title": "Signs In",
+            "description": "Has a login, so only they can remove themselves"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "person_id",
+          "share_bps",
+          "signs_in"
+        ],
+        "title": "AccountOwnerOut"
+      },
       "AccountRoute": {
         "properties": {
           "connection_id": {
@@ -11220,6 +11581,73 @@
           "history_from"
         ],
         "title": "AccountRoute"
+      },
+      "AccountSharingList": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountSharingOut"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "new_accounts": {
+            "$ref": "#/components/schemas/Level",
+            "description": "How an account you add starts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "accounts",
+          "new_accounts"
+        ],
+        "title": "AccountSharingList"
+      },
+      "AccountSharingOut": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Level",
+            "description": "In force: the strictest choice of its owners"
+          },
+          "mine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Level"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your own choice; null when you don't own the account"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/AccountOwnerOut"
+            },
+            "type": "array",
+            "title": "Owners"
+          },
+          "can_edit_owners": {
+            "type": "boolean",
+            "title": "Can Edit Owners"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account_id",
+          "visibility",
+          "mine",
+          "owners",
+          "can_edit_owners"
+        ],
+        "title": "AccountSharingOut"
       },
       "AccountUpdate": {
         "properties": {
@@ -15197,6 +15625,14 @@
         ],
         "title": "LedgerTxnPage"
       },
+      "Level": {
+        "type": "string",
+        "enum": [
+          "shared",
+          "balance_only",
+          "private"
+        ]
+      },
       "LinkAccountIn": {
         "properties": {
           "id": {
@@ -15685,10 +16121,11 @@
             "type": "string",
             "enum": [
               "shared",
+              "balance_only",
               "private"
             ],
             "title": "Visibility",
-            "default": "shared"
+            "description": "Left out: Shared in a household of one, Private once two people sign in"
           },
           "opened_on": {
             "anyOf": [
@@ -16245,6 +16682,25 @@
           "share_bps"
         ],
         "title": "OwnerIn"
+      },
+      "OwnersIn": {
+        "properties": {
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerIn"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Owners"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "owners"
+        ],
+        "title": "OwnersIn"
       },
       "PasskeyOut": {
         "properties": {
@@ -17557,6 +18013,19 @@
           "household_id"
         ],
         "title": "SelectHouseholdRequest"
+      },
+      "SharingIn": {
+        "properties": {
+          "visibility": {
+            "$ref": "#/components/schemas/Level"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "visibility"
+        ],
+        "title": "SharingIn"
       },
       "Size": {
         "type": "string",

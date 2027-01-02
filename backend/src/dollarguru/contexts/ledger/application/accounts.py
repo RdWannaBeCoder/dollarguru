@@ -42,6 +42,8 @@ REGISTERED_PLANS = frozenset(
         "401K", "IRA", "ROTH_IRA", "HSA", "529",
     }
 )  # fmt: skip
+# Who sees an account (the `visibility` enum), from open to strict (docs/specs/M1.12.md §3.1).
+LEVELS = ("shared", "balance_only", "private")
 LIABILITY_KINDS = frozenset(
     {"credit_card", "line_of_credit", "loan", "mortgage", "other_liability"}
 )
@@ -160,9 +162,14 @@ class AccountPatch:
 
 class LedgerStore(VersionStore, Places, Protocol):
     async def create_account(self, new: NewAccount) -> None: ...
-    async def accounts_for_matching(self) -> list[tuple[UUID, UUID | None, str, str, bool]]:
-        """(id, institution_id, currency, kind, closed) for every account."""
+    async def accounts_for_matching(
+        self, person_id: UUID | None
+    ) -> list[tuple[UUID, UUID | None, str, str, bool]]:
+        """(id, institution_id, currency, kind, closed) of every account a login or file of this
+        person may be joined with: none whose transactions they can't see (M1.12 §3.3)."""
         ...
+
+    async def account_currencies(self) -> Mapping[UUID, str]: ...
 
     async def accounts(self, account_id: UUID | None = None) -> list[AccountRow]: ...
     async def update_account(self, account_id: UUID, patch: AccountPatch) -> bool: ...

@@ -5,7 +5,7 @@
 {% set a = view.account %}
 <p><a href="/console/accounts">All accounts</a></p>
 <h1>{{ a.nickname or a.name }}</h1>
-<p class="muted">{{ a.kind|replace("_", " ") }}{% if a.registered_plan %} · {{ a.registered_plan|replace("_", " ") }}{% endif %} · {{ a.currency }}{% if a.balance %} · balance {{ a.balance.to_json()["amount"] }} as of {{ a.balance_as_of|dt }}{% endif %}{% for r in routes %} · {{ r[1] }}{% endfor %}</p>
+<p class="muted">{{ a.kind|replace("_", " ") }}{% if a.registered_plan %} · {{ a.registered_plan|replace("_", " ") }}{% endif %} · {{ a.currency }}{% if a.balance %} · balance {{ a.balance.to_json()["amount"] }} as of {{ a.balance_as_of|dt }}{% endif %}{% for r in routes %} · {{ r[1] }}{% endfor %} · <a href="/console/accounts/{{ a.account_id }}/sharing">Who sees it</a></p>
 {% if guessed %}
 <section class="card check warn">
   <h3>We don't recognise this account type</h3>
@@ -35,7 +35,7 @@
         {% endif %}</td>
       </tr>
     {% else %}
-      <tr><td colspan="5">No transactions.</td></tr>
+      <tr><td colspan="5">{% if a.visibility == "balance_only" %}Only its owners see the transactions of this account.{% else %}No transactions.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

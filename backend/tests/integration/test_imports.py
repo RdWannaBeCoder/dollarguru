@@ -11,7 +11,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -19,25 +19,28 @@ from typing import Any
 
 import psycopg
 import pytest
+import yaml
 from alembic import command
 from fastapi.testclient import TestClient
 
-from dollarguru.contexts.connectivity.application import imports, sync
+from dollarguru.contexts.connectivity.application import entries, imports, sync
 from dollarguru.contexts.connectivity.application.import_ports import BatchRow, WorkerTools
 from dollarguru.contexts.connectivity.infrastructure.credentials import NoCredentials
 from dollarguru.contexts.connectivity.infrastructure.parse_sandbox import SandboxParser
 from dollarguru.contexts.documents.application.extraction import LlmSettings
 from dollarguru.contexts.documents.application.ports import ReaderAnswer
+from dollarguru.contexts.ledger.application.accounts import InvalidInputError
 from dollarguru.contexts.ledger.application.classification import classify
 from dollarguru.contexts.ledger.infrastructure.classify_store import SqlClassifyStore
 from dollarguru.contexts.platform.application.keys import IntakeOpener, Kek
 from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.db.engine import make_engine, make_session_factory
-from dollarguru.db.session import household_scope
+from dollarguru.db.session import job_scope
 from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import Principal, current_principal
 from dollarguru.entrypoints.api import create_app
 from dollarguru.entrypoints.connectivity import (
+    RIVERA,
     SqlWorkspace,
     bind_file_source,
     build_adapters,
@@ -46,10 +49,14 @@ from dollarguru.entrypoints.connectivity import (
 from support import investment_statements as inv
 from support import statements as st
 from support.db import Households, Urls, alembic_config
+from support.privacy import set_level
 
 KEK = Kek({1: bytes(range(32))})
 NOW = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
 CREDS = NoCredentials()
+_IDS = uuid.UUID(yaml.safe_load(RIVERA.read_text())["meta"]["id_namespace"])
+ALEX, SAM = uuid.uuid5(_IDS, "user:alex_user"), uuid.uuid5(_IDS, "user:sam_user")
+ACTOR = f"user:{ALEX}"
 
 
 class Clock:
@@ -110,11 +117,18 @@ class Rig:
     clock: Clock
 
     @property
+    def actor(self) -> str:
+        return f"user:{self.api.user_id}"
+
+    def as_user(self, user: uuid.UUID) -> Rig:
+        return replace(self, api=self.api.as_user(user))
+
+    @property
     def hh(self) -> uuid.UUID:
         return self.env.hh.a
 
     async def upload(self, data: bytes, **kw: Any) -> BatchRow:
-        return await imports.upload(self.api, self.hh, data, actor="user:test", **kw)
+        return await imports.upload(self.api, self.hh, data, actor=self.actor, **kw)
 
     async def parse(self, batch: BatchRow) -> str:
         return await imports.parse_batch(self.worker, self.tools, self.hh, batch.batch_id)
@@ -140,12 +154,12 @@ class Rig:
         unanswered = {k: v for k, v in targets.items() if k not in (b.options.get("targets") or {})}
         if unanswered:
             b = await imports.answer(
-                self.api, self.hh, b.batch_id, imports.Answers(targets=unanswered), actor="u"
+                self.api, self.hh, b.batch_id, imports.Answers(targets=unanswered), actor=self.actor
             )
         return await self.commit_and_sync(b)
 
     async def commit_and_sync(self, b: BatchRow, force: bool = False) -> BatchRow:
-        b = await imports.commit(self.api, self.hh, b.batch_id, actor="user:test", force=force)
+        b = await imports.commit(self.api, self.hh, b.batch_id, actor=self.actor, force=force)
         assert b.connection_id is not None
         out = await sync.run_sync(self.worker, CREDS, self.hh, b.connection_id, "import")
         assert out.outcome == "success", out
@@ -164,12 +178,14 @@ async def rig(env: Env, tmp_path: Path) -> AsyncIterator[Rig]:
     sessions = make_session_factory(engine)
     clock = Clock(NOW)
     api = SqlWorkspace(sessions, None, build_adapters({}), clock=clock, blobs_root=tmp_path)
-    worker = SqlWorkspace(sessions, KEK, build_adapters({}), clock=clock, blobs_root=tmp_path)
+    worker = SqlWorkspace(
+        sessions, KEK, build_adapters({}), clock=clock, blobs_root=tmp_path, jobs=True
+    )
     bind_file_source(worker)
     opener = IntakeOpener(KEK)
     await publish_intake_key(sessions, opener)
     tools = WorkerTools(opener, SandboxParser(), None, LlmSettings())
-    yield Rig(api, worker, tools, env, clock)
+    yield Rig(api.as_user(ALEX), worker, tools, env, clock)
     await engine.dispose()
 
 
@@ -217,7 +233,7 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
 
     keys = await rig.account_keys(b)
     b = await imports.answer(
-        rig.api, rig.hh, b.batch_id, imports.Answers(targets={keys[0]: imports.NEW}), actor="u"
+        rig.api, rig.hh, b.batch_id, imports.Answers(targets={keys[0]: imports.NEW}), actor=ACTOR
     )
     assert b.status == "ready"
     [(txns_before,)] = q(rig.env, "SELECT count(*) FROM txn")
@@ -257,7 +273,7 @@ async def test_csv_import_end_to_end_and_reimport_creates_nothing(rig: Rig) -> N
     assert txns_overlap - txns_after == 1
 
     # Undo the overlap: only its own new row is voided; rows the first file vouches for stay.
-    undone = await imports.undo(rig.api, rig.hh, over.batch_id, actor="u")
+    undone = await imports.undo(rig.api, rig.hh, over.batch_id, actor=ACTOR)
     assert undone.status == "undone"
     assert undone.counts["voided_txns"] == 1
     [(voided,)] = q(rig.env, "SELECT count(*) FROM txn WHERE void_reason = 'import_undone'")
@@ -280,12 +296,12 @@ async def _ready_as_new(rig: Rig, data: bytes) -> tuple[BatchRow, str]:
     b = await rig.batch(b.batch_id)
     [key] = await rig.account_keys(b)
     targets = imports.Answers(targets={key: imports.NEW})
-    return await imports.answer(rig.api, rig.hh, b.batch_id, targets, actor="u"), key
+    return await imports.answer(rig.api, rig.hh, b.batch_id, targets, actor=rig.actor), key
 
 
 async def _new_account(rig: Rig, b: BatchRow, names: dict[str, str] | None = None) -> str:
     """Commit, and return the name of the account the import created."""
-    b = await imports.commit(rig.api, rig.hh, b.batch_id, actor="u", names=names)
+    b = await imports.commit(rig.api, rig.hh, b.batch_id, actor=rig.actor, names=names)
     [mapped] = b.options["accounts"].values()
     [(name,)] = q(rig.env, "SELECT name FROM account WHERE id = %s", (mapped["account_id"],))
     return name
@@ -310,10 +326,10 @@ async def test_new_accounts_from_pdfs_get_names_that_tell_them_apart(rig: Rig) -
 async def test_a_new_account_can_be_named_when_importing(rig: Rig) -> None:
     b, key = await _ready_as_new(rig, st.rbc_chequing_pdf(opening=Decimal("7000.00")))
     with pytest.raises(imports.ImportFlowError) as unknown:
-        await imports.commit(rig.api, rig.hh, b.batch_id, actor="u", names={"9": "Bills"})
+        await imports.commit(rig.api, rig.hh, b.batch_id, actor=ACTOR, names={"9": "Bills"})
     assert unknown.value.code == "unknown_account_key"
     with pytest.raises(imports.ImportFlowError) as blank:
-        await imports.commit(rig.api, rig.hh, b.batch_id, actor="u", names={key: "  "})
+        await imports.commit(rig.api, rig.hh, b.batch_id, actor=ACTOR, names={key: "  "})
     assert blank.value.code == "bad_name"
     assert await _new_account(rig, b, {key: "  Joint   chequing "}) == "Joint chequing"
 
@@ -325,9 +341,9 @@ async def test_importing_into_an_existing_account_never_renames_it(rig: Rig) -> 
     [mapped] = (await rig.batch(b.batch_id)).options["accounts"].values()
     again, key = await _ready_as_new(rig, st.rbc_chequing_pdf(opening=Decimal("8100.00")))
     targets = imports.Answers(targets={key: mapped["account_id"]})
-    again = await imports.answer(rig.api, rig.hh, again.batch_id, targets, actor="u")
+    again = await imports.answer(rig.api, rig.hh, again.batch_id, targets, actor=ACTOR)
     with pytest.raises(imports.ImportFlowError) as refused:
-        await imports.commit(rig.api, rig.hh, again.batch_id, actor="u", names={key: "Other"})
+        await imports.commit(rig.api, rig.hh, again.batch_id, actor=ACTOR, names={key: "Other"})
     assert refused.value.code == "name_needs_new_account"
 
 
@@ -343,7 +359,7 @@ async def test_ofx_statement_balance_and_undo_voids_it(rig: Rig) -> None:
     )
     assert current == int(st.closing() * 100)
     assert certainty in ("verified", "reported")
-    await imports.undo(rig.api, rig.hh, b.batch_id, actor="u")
+    await imports.undo(rig.api, rig.hh, b.batch_id, actor=ACTOR)
     [(left,)] = q(
         rig.env,
         "SELECT count(*) FROM balance_observation WHERE source_ref LIKE %s AND voided_at IS NULL",
@@ -368,7 +384,7 @@ async def test_undo_refused_after_an_annotation(rig: Rig) -> None:
             (txn_id, rig.hh),
         )
     with pytest.raises(imports.ImportConflictError) as err:
-        await imports.undo(rig.api, rig.hh, b.batch_id, actor="u")
+        await imports.undo(rig.api, rig.hh, b.batch_id, actor=ACTOR)
     assert err.value.code == "annotated"
 
 
@@ -381,10 +397,10 @@ async def test_automatic_categories_do_not_block_undo(rig: Rig) -> None:
         "WHERE r.import_batch_id = %s",
         (b.batch_id,),
     )
-    async with household_scope(rig.api.sessions, HouseholdId(rig.hh)) as session:
+    async with job_scope(rig.api.sessions, HouseholdId(rig.hh)) as session:
         store = SqlClassifyStore(session)
         assert (await classify(store, (date.min, date.max), now=datetime.now(UTC))).changed
-    await imports.undo(rig.api, rig.hh, b.batch_id, actor="u")
+    await imports.undo(rig.api, rig.hh, b.batch_id, actor=ACTOR)
     [(payload,)] = q(
         rig.env,
         "SELECT payload FROM outbox_event WHERE type = 'ledger.transactions_changed' "
@@ -405,7 +421,7 @@ async def test_ambiguous_dates_ask_then_reparse(rig: Rig) -> None:
     assert b.status == "needs_input"
     assert b.needs == "date_format"
     b = await imports.answer(
-        rig.api, rig.hh, b.batch_id, imports.Answers(date_format="DD/MM/YYYY"), actor="u"
+        rig.api, rig.hh, b.batch_id, imports.Answers(date_format="DD/MM/YYYY"), actor=ACTOR
     )
     assert b.status == "parsing"
     assert await rig.parse(b) == "parsed"
@@ -427,10 +443,10 @@ async def test_discard_and_document_delete(rig: Rig) -> None:
     assert await rig.parse(b) == "parsed"
     b = await rig.batch(b.batch_id)
     assert b.document_id is not None
-    await imports.discard(rig.api, rig.hh, b.batch_id, actor="u")
+    await imports.discard(rig.api, rig.hh, b.batch_id, actor=ACTOR)
     assert (await rig.batch(b.batch_id)).status == "discarded"
     [(blob_id,)] = q(rig.env, "SELECT blob_id FROM document WHERE id = %s", (b.document_id,))
-    await imports.delete_document(rig.api, rig.hh, b.document_id, actor="u")
+    await imports.delete_document(rig.api, rig.hh, b.document_id, actor=ACTOR)
     [(gone, deleted)] = q(
         rig.env, "SELECT blob_id, deleted_at FROM document WHERE id = %s", (b.document_id,)
     )
@@ -485,7 +501,7 @@ async def test_unknown_pdf_needs_consent_then_claude_reads_it_for_review(rig: Ri
     assert b.status == "needs_input"
     assert b.needs == "unknown_pdf"
     limits = imports.ClaudeLimits(True, LlmSettings())
-    b = await imports.request_claude(rig.api, rig.hh, b.batch_id, actor="u", tools=limits)
+    b = await imports.request_claude(rig.api, rig.hh, b.batch_id, actor=ACTOR, tools=limits)
     assert b.status == "extracting"
     [(consents,)] = q(
         rig.env, "SELECT count(*) FROM consent WHERE kind = 'llm_document_extraction'"
@@ -520,7 +536,7 @@ async def test_claude_cap_is_enforced(rig: Rig) -> None:
     assert await rig.parse(b) == "parsed"
     tight = imports.ClaudeLimits(True, LlmSettings(monthly_cap_micros=1))
     with pytest.raises(imports.ImportConflictError) as err:
-        await imports.request_claude(rig.api, rig.hh, b.batch_id, actor="u", tools=tight)
+        await imports.request_claude(rig.api, rig.hh, b.batch_id, actor=ACTOR, tools=tight)
     assert err.value.code == "cap_reached"
 
 
@@ -532,7 +548,7 @@ async def _read(rig: Rig, pdf: bytes, data: dict[str, Any], *, new: bool = True)
     b = await rig.upload(pdf)
     assert await rig.parse(b) == "parsed"
     limits = imports.ClaudeLimits(True, LlmSettings())
-    await imports.request_claude(rig.api, rig.hh, b.batch_id, actor="u", tools=limits)
+    await imports.request_claude(rig.api, rig.hh, b.batch_id, actor=ACTOR, tools=limits)
     tools = WorkerTools(rig.tools.opener, rig.tools.parser, FakeReader(data), LlmSettings())
     assert await imports.extract_batch(rig.worker, tools, rig.hh, b.batch_id) == "extracted"
     b = await rig.batch(b.batch_id)
@@ -540,13 +556,13 @@ async def _read(rig: Rig, pdf: bytes, data: dict[str, Any], *, new: bool = True)
         return b
     targets = dict.fromkeys(await rig.account_keys(b), imports.NEW)
     return await imports.answer(
-        rig.api, rig.hh, b.batch_id, imports.Answers(targets=targets), actor="u"
+        rig.api, rig.hh, b.batch_id, imports.Answers(targets=targets), actor=ACTOR
     )
 
 
 async def _commit(rig: Rig, b: BatchRow, *, keep: bool, force: bool = False) -> BatchRow:
     b = await imports.commit(
-        rig.api, rig.hh, b.batch_id, actor="u", include_positions=keep, force=force
+        rig.api, rig.hh, b.batch_id, actor=ACTOR, include_positions=keep, force=force
     )
     assert b.connection_id is not None
     out = await sync.run_sync(rig.worker, CREDS, rig.hh, b.connection_id, "import")
@@ -603,7 +619,7 @@ async def test_fund_statement_books_only_what_crosses_the_account(rig: Rig) -> N
     assert _booked(rig.env, b) == [("CONTRIBUTION", 25_000, "transfer", "INVESTMENT_CONTRIBUTION")]
     assert _holdings(rig.env, b) == 1
     # Undone: the kept position still points at an import marked undone.
-    undone = await imports.undo(rig.api, rig.hh, b.batch_id, actor="u")
+    undone = await imports.undo(rig.api, rig.hh, b.batch_id, actor=ACTOR)
     assert undone.status == "undone"
     assert _booked(rig.env, b) == []
     [(status,)] = q(
@@ -621,11 +637,11 @@ async def test_resp_grant_and_a_purchase_paid_from_outside(rig: Rig) -> None:
     b = await _read(rig, *inv.resp_statement())
     with pytest.raises(imports.ImportFlowError) as wrong:
         await imports.answer(
-            rig.api, rig.hh, b.batch_id, imports.Answers(outside_rows=[0]), actor="u"
+            rig.api, rig.hh, b.batch_id, imports.Answers(outside_rows=[0]), actor=ACTOR
         )
     assert wrong.value.code == "not_a_purchase"
     b = await imports.answer(
-        rig.api, rig.hh, b.batch_id, imports.Answers(outside_rows=[1]), actor="u"
+        rig.api, rig.hh, b.batch_id, imports.Answers(outside_rows=[1]), actor=ACTOR
     )
     b = await _commit(rig, b, keep=False)
     assert _new(rig.env, b) == ("investment", "RESP", 300_000)
@@ -685,22 +701,13 @@ def test_consents_for_single_files_stay_out_of_the_consent_list(env: Env, tmp_pa
 # ------------------------------------------------------------------ HTTP API
 
 
-def _user(key: str) -> uuid.UUID:
-    import yaml  # noqa: PLC0415 - only the API tests need the seed's namespace
-
-    data = yaml.safe_load(
-        (Path(__file__).parents[3] / "seed" / "rivera_household.yaml").read_text()
-    )
-    return uuid.uuid5(uuid.UUID(data["meta"]["id_namespace"]), f"user:{key}")
-
-
 @contextmanager
 def _client(
     env: Env, blobs: Path, household: uuid.UUID, role: str = "owner"
 ) -> Iterator[TestClient]:
     app = create_app(DatabaseSettings(app_url=env.urls.app))
     app.dependency_overrides[current_principal] = lambda: Principal(
-        UserId(_user("alex_user")), HouseholdId(household), role=role
+        UserId(ALEX), HouseholdId(household), role=role
     )
     with TestClient(app) as client:
         app.state.connectivity = SqlWorkspace(
@@ -721,6 +728,7 @@ def _worker(env: Env, blobs: Path, job: Callable[[SqlWorkspace, WorkerTools], An
                 build_adapters({}),
                 clock=Clock(NOW),
                 blobs_root=blobs,
+                jobs=True,
             )
             bind_file_source(ws)
             opener = IntakeOpener(KEK)
@@ -804,7 +812,7 @@ def read_with_claude(
     async def job(ws: SqlWorkspace, tools: WorkerTools) -> None:
         assert await imports.parse_batch(ws, tools, hh, batch) == "parsed"
         limits = imports.ClaudeLimits(True, LlmSettings())
-        await imports.request_claude(ws, hh, batch, actor="u", tools=limits)
+        await imports.request_claude(ws, hh, batch, actor=ACTOR, tools=limits)
         reading = WorkerTools(tools.opener, tools.parser, FakeReader(data), LlmSettings())
         assert await imports.extract_batch(ws, reading, hh, batch) == "extracted"
 
@@ -1000,8 +1008,171 @@ async def test_stack_e2e_import_script(
     assert await imports.parse_batch(rig.worker, rig.tools, hh, batch) == "parsed"
     assert await script.main("status", hh, batch) in {"needs_input", "ready"}
     assert await script.main("commit", hh, batch) == "committed"
-    b = await rig.batch_in(hh, batch)
+    async with rig.worker.tx(hh) as tx:  # the script uploads as nobody in particular
+        b = await tx.imports.batch(batch)
+    assert b is not None
     assert b.connection_id is not None
     out = await sync.run_sync(rig.worker, CREDS, hh, b.connection_id, "import")
     assert out.outcome == "success", out
     assert await script.main("count", hh, batch) == "3"
+
+
+# ------------------------------------------------------------------ two people (M1.12 §3.3)
+
+
+def _person(env: Env, user: uuid.UUID | None) -> uuid.UUID:
+    [(found,)] = q(
+        env,
+        "SELECT id FROM person WHERE household_id = %s AND user_id IS NOT DISTINCT FROM %s",
+        (env.hh.a, user),
+    )
+    return found
+
+
+def _level(env: Env, b: BatchRow) -> tuple[str, list[uuid.UUID]]:
+    """Level and owners of the one account the import went to."""
+    [mapped] = b.options["accounts"].values()
+    [(level, owners)] = q(
+        env,
+        "SELECT a.visibility::text, ARRAY(SELECT person_id FROM account_ownership "
+        "WHERE account_id = a.id) FROM account a WHERE a.id = %s",
+        (mapped["account_id"],),
+    )
+    return level, owners
+
+
+@pytest.mark.anyio
+async def test_an_imported_account_starts_private_with_the_person_who_imported_it(rig: Rig) -> None:
+    sam = rig.as_user(SAM)
+    b = await sam.import_new(st.ofx(acctid="5550001"))
+    assert _level(rig.env, b) == ("private", [_person(rig.env, SAM)])
+
+
+@pytest.mark.anyio
+async def test_the_same_file_twice_is_one_persons_business(rig: Rig) -> None:
+    """Alex uploads a file Sam has too: no hint of it, and deleting one keeps the other."""
+    data = st.rbc_csv(account="05555-7654321")
+    sam = rig.as_user(SAM)
+    theirs = await sam.upload(data)
+    assert await sam.parse(theirs) == "parsed"
+    mine = await rig.upload(data)
+    assert await rig.parse(mine) == "parsed"
+    assert await rig.parse(await rig.upload(data)) == "duplicate_file"
+
+    mine, theirs = await rig.batch(mine.batch_id), await sam.batch(theirs.batch_id)
+    assert mine.document_id is not None
+    await imports.delete_document(rig.api, rig.hh, mine.document_id, actor=rig.actor)
+    assert theirs.document_id is not None
+    [(blob,)] = q(rig.env, "SELECT blob_id FROM document WHERE id = %s", (theirs.document_id,))
+    assert list((rig.api.blobs_root / str(rig.hh)).rglob(blob))
+    await imports.delete_document(sam.api, rig.hh, theirs.document_id, actor=sam.actor)
+    assert not list((rig.api.blobs_root / str(rig.hh)).rglob(blob))
+
+
+@pytest.mark.anyio
+async def test_a_file_is_matched_only_with_accounts_its_person_can_open(rig: Rig) -> None:
+    sam = rig.as_user(SAM)
+    data = st.ofx(acctid="5550002")
+    theirs = await sam.import_new(data)
+    [mapped] = theirs.options["accounts"].values()
+    for level in ("private", "balance_only"):
+        set_level(rig.env.urls, rig.hh, SAM, uuid.UUID(mapped["account_id"]), level)
+        mine = await rig.upload(data + b"\n" * (1 if level == "private" else 2))
+        assert await rig.parse(mine) == "parsed"
+        mine = await rig.batch(mine.batch_id)
+        assert mine.options["targets"] == {}
+        [key] = await rig.account_keys(mine)
+        answer = imports.Answers(targets={key: mapped["account_id"]})
+        with pytest.raises(imports.ImportFlowError, match="unknown_target_account"):
+            await imports.answer(rig.api, rig.hh, mine.batch_id, answer, actor=rig.actor)
+
+
+@pytest.mark.anyio
+async def test_commit_refuses_an_account_closed_since_the_preview(rig: Rig) -> None:
+    sam = rig.as_user(SAM)
+    data = st.ofx(acctid="5550003")
+    theirs = await sam.import_new(data)
+    [mapped] = theirs.options["accounts"].values()
+    account = uuid.UUID(mapped["account_id"])
+    set_level(rig.env.urls, rig.hh, SAM, account, "shared")
+    mine = await rig.upload(data + b"\n\n\n")
+    assert await rig.parse(mine) == "parsed"
+    mine = await rig.batch(mine.batch_id)
+    assert mine.status == "ready"
+    set_level(rig.env.urls, rig.hh, SAM, account, "private")
+    with pytest.raises(imports.ImportConflictError, match="that account is gone"):
+        await imports.commit(rig.api, rig.hh, mine.batch_id, actor=rig.actor)
+
+
+@pytest.mark.anyio
+async def test_undo_is_refused_once_the_account_is_closed_to_the_importer(rig: Rig) -> None:
+    sam = rig.as_user(SAM)
+    theirs = await sam.import_new(st.ofx(acctid="5550004"))
+    [mapped] = theirs.options["accounts"].values()
+    account = uuid.UUID(mapped["account_id"])
+    set_level(rig.env.urls, rig.hh, SAM, account, "shared")
+    mine = await rig.upload(st.ofx(lines(st.Line(date(2026, 12, 9), "NEW", Decimal("-1.00"))),
+                                   acctid="5550004"))  # fmt: skip
+    assert await rig.parse(mine) == "parsed"
+    mine = await rig.commit_and_sync(await rig.batch(mine.batch_id))
+    set_level(rig.env.urls, rig.hh, SAM, account, "balance_only")
+    with pytest.raises(imports.ImportConflictError, match=r"an account you can.t see"):
+        await imports.undo(rig.api, rig.hh, mine.batch_id, actor=rig.actor)
+
+
+@pytest.mark.anyio
+async def test_nobody_imports_in_the_name_of_someone_who_signs_in(rig: Rig) -> None:
+    sam, child = _person(rig.env, SAM), _person(rig.env, None)
+    with pytest.raises(imports.ImportFlowError, match="accounts of their own"):
+        await rig.upload(st.ofx(acctid="5550005"), person_id=sam)
+    b = await rig.upload(st.ofx(acctid="5550005"), person_id=child)
+    assert b.person_id == child
+    with pytest.raises(imports.ImportFlowError, match="accounts of their own"):
+        await rig.upload(st.ofx(acctid="5550006"), person_id=uuid.uuid4())
+
+
+@pytest.mark.anyio
+async def test_two_people_import_for_a_child_through_one_route(rig: Rig) -> None:
+    """Numbering goes on across both people's files, though neither sees the other's."""
+    child = _person(rig.env, None)
+    seqs: list[int | None] = []
+    for who, number in ((rig, "5550007"), (rig.as_user(SAM), "5550008")):
+        b = await who.upload(st.ofx(acctid=number), person_id=child)
+        assert await who.parse(b) == "parsed"
+        b = await who.batch(b.batch_id)
+        [key] = await who.account_keys(b)
+        targets = imports.Answers(targets={key: imports.NEW})
+        b = await imports.answer(who.api, rig.hh, b.batch_id, targets, actor=who.actor)
+        b = await who.commit_and_sync(b)
+        assert _level(rig.env, b) == ("shared", [child])
+        seqs.append(b.seq)
+    assert seqs[1] == (seqs[0] or 0) + 1
+
+
+@pytest.mark.anyio
+async def test_who_sees_a_manual_account_and_who_owns_it(rig: Rig) -> None:
+    alex, sam = _person(rig.env, ALEX), _person(rig.env, SAM)
+
+    async def make(**kw: Any) -> tuple[str, list[tuple[uuid.UUID, str]]]:
+        spec = entries.ManualAccount(name="Cash", kind="cash", currency="CAD", **kw)
+        made = await entries.create_account(rig.api, rig.hh, spec, actor=rig.actor)
+        owners = q(
+            rig.env,
+            "SELECT person_id, visibility::text FROM account_ownership WHERE account_id = %s "
+            "ORDER BY person_id = %s DESC",
+            (made, alex),
+        )
+        [(level,)] = q(rig.env, "SELECT visibility::text FROM account WHERE id = %s", (made,))
+        return level, [(p, v) for p, v in owners]
+
+    half = [(alex, 5000), (sam, 5000)]
+    assert await make() == ("private", [(alex, "private")])
+    assert await make(visibility="shared") == ("shared", [(alex, "shared")])
+    assert await make(visibility="balance_only", owners=half) == (
+        "balance_only",
+        [(alex, "balance_only"), (sam, "shared")],
+    )
+    # Sam's account, filed by Alex: Sam can close it, Alex can't do that for them.
+    assert await make(owners=[(sam, 10_000)]) == ("shared", [(sam, "shared")])
+    with pytest.raises(InvalidInputError, match="only an owner"):
+        await make(owners=[(sam, 10_000)], visibility="private")

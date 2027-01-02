@@ -72,6 +72,9 @@ MESSAGES = {
     "cap_reached": "This month's Claude reading budget is used up.",
     "claude_disabled": "Reading statements with Claude is turned off on this server.",
     "checks_failed": "A statement check failed. Review the flagged rows, then commit anyway.",
+    "out_of_sight": "Some of these transactions are in an account you can't see.",
+    "not_your_login": "Only they can add accounts of their own.",
+    "unknown_target_account": "That account is gone. Choose another one.",
     "annotated": "Some rows have a note, split or transfer link. Remove those first.",
     "syncing": "This connection is syncing right now. Try again in a moment.",
     "not_found": "Not found.",
@@ -392,7 +395,7 @@ class ManualAccountForm(_In):
     kind: str
     currency: str = PydanticField(pattern=r"^[A-Z]{3}$")
     owner: UUID | None = None
-    visibility: Literal["shared", "private"] = "shared"
+    visibility: Literal["shared", "balance_only", "private"] | None = None
     opening_balance: str | None = PydanticField(default=None, pattern=_AMOUNT)
     opening_on: date | None = None
 
@@ -409,6 +412,13 @@ class TxnForm(_In):
     kind: str | None = None
 
 
+LEVEL_CHOICES = [
+    ("shared", "Shared: everyone sees the account and its transactions"),
+    ("balance_only", "Balance only: others see the balance, not the transactions"),
+    ("private", "Private: others don't see that it exists"),
+]
+
+
 def account_spec(people: list[tuple[str, str]]) -> FormSpec:
     kinds = [(k, k.replace("_", " ").capitalize()) for k in sorted(ACCOUNT_KINDS)]
     return FormSpec(
@@ -419,9 +429,10 @@ def account_spec(people: list[tuple[str, str]]) -> FormSpec:
             Field("kind", "Kind", kind="select", required=True, choices=kinds),
             Field("currency", "Currency", kind="select", required=True,
                   choices=[(c, c) for c in sorted(DEFAULT_CURRENCIES)]),
-            Field("owner", "Owner", kind="select", choices=[("", "Joint / household"), *people]),
-            Field("visibility", "Visibility", kind="select",
-                  choices=[("shared", "Shared"), ("private", "Private")]),
+            Field("owner", "Owner", kind="select", choices=[("", "You"), *people],
+                  help="Joint? Add the other owner on the account's page."),
+            Field("visibility", "Who sees it", kind="select",
+                  choices=[("", "As your new accounts start"), *LEVEL_CHOICES]),
             Field("opening_balance", "Opening balance", help="Optional, e.g. 2500.00"),
             Field("opening_on", "Balance date", kind="date"),
         ],
