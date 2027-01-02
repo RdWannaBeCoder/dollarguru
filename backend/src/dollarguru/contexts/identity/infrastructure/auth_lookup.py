@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from dollarguru.contexts.identity.application.ports import (
     Challenge,
+    CodeRef,
     PasskeyRow,
     RefreshRow,
     ResolvedSession,
@@ -63,6 +64,11 @@ _REFRESH = text(
 _PASSKEY = text(
     "SELECT id, user_id, credential_id, public_key, sign_count, "
     "(revoked_at IS NOT NULL) AS revoked FROM webauthn_credential WHERE credential_id = :cid"
+)
+_INVITATION = text(
+    "SELECT id, household_id FROM household_invitation WHERE code_hash = :hash "
+    "AND closed_at IS NULL AND expires_at > :now "
+    "AND (claimed_by IS NULL OR claimed_by = :user)"
 )
 _PURGE_CHALLENGES = text("DELETE FROM auth_challenge WHERE expires_at < :cutoff")
 _PURGE_KEYS = text("DELETE FROM idempotency_key WHERE expires_at < :now")
@@ -174,6 +180,15 @@ class SqlAuthLookup:
             int(r.sign_count),
             r.revoked,
         )
+
+    async def invitation_by_code(
+        self, code_hash: bytes, *, user_id: UUID, now: datetime
+    ) -> CodeRef | None:
+        async with self._factory() as s, s.begin():
+            r = (
+                await s.execute(_INVITATION, {"hash": code_hash, "user": user_id, "now": now})
+            ).first()
+        return None if r is None else CodeRef(r.id, r.household_id)
 
     async def purge(self, now: datetime) -> int:
         async with self._factory() as s, s.begin():

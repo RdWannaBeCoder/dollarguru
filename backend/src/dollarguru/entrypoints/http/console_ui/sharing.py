@@ -33,7 +33,7 @@ LEVELS = (
 )  # fmt: skip
 NAMES = {value: name for value, name, _ in LEVELS}
 _PEOPLE = text(
-    "SELECT id, display_name, user_id IS NOT NULL AS signs_in FROM person "
+    "SELECT id, display_name, user_id IS NOT NULL AND left_at IS NULL AS signs_in FROM person "
     "WHERE household_id = app_household() ORDER BY user_id IS NULL, display_name, id"
 )
 

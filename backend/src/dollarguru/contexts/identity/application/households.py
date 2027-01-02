@@ -1,7 +1,7 @@
 """Households, people and consents (docs/specs/M0.4.md §3.2; FR-080 partial, NFR-010/013).
 
 Any signed-in user can create a household and becomes its owner; nothing here assumes a user
-has only one. Joining by invitation arrives in M1.12.
+has only one. Joining by invitation is in `members.py` (M1.12).
 """
 
 from __future__ import annotations
@@ -351,7 +351,7 @@ async def claude_consents(tx: Tx, actor: Actor) -> list[ClaudeConsent]:
     return [
         ClaudeConsent(p.id, p.display_name, since.get(p.id), p.user_id == actor.user_id)
         for p in await tx.repo.persons()
-        if p.user_id is not None
+        if p.user_id is not None and p.left_at is None
     ]
 
 

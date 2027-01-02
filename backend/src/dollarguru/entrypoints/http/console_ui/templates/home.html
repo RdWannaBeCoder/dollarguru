@@ -9,10 +9,14 @@
     <p><strong>{{ current.household_name }}</strong> · your role: {{ current.role.value }}</p>
     <p><a href="/console/household">People and consents</a> · <a href="/console/audit">Audit log</a></p>
     {% elif me.memberships %}
-    <p>You belong to {{ me.memberships|length }} households. Choose one in the app.</p>
+    <p>Choose which household to work in.</p>
     {% else %}
-    <p>You are not in a household yet. Create one in the app.</p>
+    <p>You are not in a household yet. Create one in the app, or join one.</p>
     {% endif %}
+    {% for m in me.memberships if not current or m.household_id != current.household_id %}
+    <form method="post" action="/console/household/select"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="household_id" value="{{ m.household_id }}"><button type="submit" class="small secondary">Switch to {{ m.household_name }}</button></form>
+    {% endfor %}
+    <p><a href="/console/join">Join a household with a code</a></p>
   </section>
   <section class="card">
     <h2>Security</h2>

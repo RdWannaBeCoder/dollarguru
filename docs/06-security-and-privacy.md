@@ -25,6 +25,8 @@ Maps to PRD NFR-001…NFR-018 and the risk register. The scope is personal use (
 - **Sign in with Apple.** RS256 only, Apple JWKS by `kid` (cached, refetched at most once a minute), `iss`/`aud`/`exp`/`iat` checked, nonce = SHA-256 of a single-use server challenge.
 - **Console.** Web SIWA (`form_post`, `__Host-` state cookie) then a `__Host-dg_console` cookie (Secure, HttpOnly, SameSite=Strict); passkeys with user verification; adding a passkey needs a sign-in in the last 5 minutes; strict CSP; Origin check on every cookie-authenticated unsafe request.
 - **Abuse limits.** Per-IP rate limits on challenge, sign-in and refresh; `DG_SIGNUP=paused` stops new users; generic error messages never say whether a user exists.
+- **Joining a household (M1.12).** An invitation code has 80 random bits, is stored only as a hash, is shown once, works for one person and expires after 7 days. Attempts are limited per person (10 a minute) and per address, and wrong, used, expired and cancelled codes get the same answer. The code alone opens nothing: an owner compares a 6-digit number with the person and confirms. Inviting is off unless `DG_INVITES=on`.
+- **Leaving (M1.12).** Membership, consents and open bank-login sessions end in one transaction, and a job disconnects their banks and deletes the stored access. The database hides accounts that were theirs alone and not Shared.
 - **Logging.** A log-record redaction filter masks bearer tokens, `dg?_` tokens and cookies.
 
 ## 1b. Statement files (M1.2, `docs/specs/M1.2.md`)

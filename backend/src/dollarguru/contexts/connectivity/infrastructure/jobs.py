@@ -22,6 +22,7 @@ PARSE_IMPORT_TASK = "connectivity:parse_import"
 EXTRACT_IMPORT_TASK = "connectivity:extract_import"
 LINK_TOKEN_TASK = "connectivity:create_link_token"  # noqa: S105  # nosec B105 - a task name, not a secret
 COMPLETE_LINK_TASK = "connectivity:complete_link"
+MEMBER_LEFT_TASK = "connectivity:disconnect_member"
 LINK_QUEUE = "link"  # its own queue: a person is waiting on the phone (M1.3 §3.3)
 SYNC_QUEUE = "sync"
 IMPORT_QUEUE = "imports"
@@ -63,6 +64,12 @@ class SqlConnectivityJobs:
             connection_id=connection_id,
             trigger=trigger,
         )
+
+    async def disconnect_member(self, household_id: UUID, person_id: UUID) -> int | None:
+        return await defer(
+            self._queue, MEMBER_LEFT_TASK, queue=SYNC_QUEUE,
+            household_id=household_id, person_id=person_id,
+        )  # fmt: skip
 
     async def reproject(
         self, household_id: UUID, connection_id: UUID, *, since: datetime | None = None

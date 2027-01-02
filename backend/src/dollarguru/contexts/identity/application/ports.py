@@ -151,6 +151,7 @@ class PersonView:
     relationship: Relationship
     is_tax_filer: bool
     user_id: UUID | None
+    left_at: datetime | None = None  # once a member, no longer (M1.12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,6 +277,112 @@ class RateLimiter(Protocol):
 # ───────────── persistence
 
 
+@dataclass(frozen=True, slots=True)
+class CodeRef:
+    """What an entered code points to, before the person belongs to the household."""
+
+    invitation_id: UUID
+    household_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class InvitationRow:
+    id: UUID
+    household_id: UUID
+    household_name: str
+    role: Role
+    person_id: UUID | None
+    display_name: str
+    relationship: Relationship
+    invited_by: UUID
+    invited_by_name: str
+    created_at: datetime
+    expires_at: datetime
+    claimed_by: UUID | None
+    claimed_at: datetime | None
+    match_number: str | None
+    outcome: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class NewInvitation:
+    row: InvitationRow
+    code_hash: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class MemberRow:
+    user_id: UUID
+    person_id: UUID | None
+    display_name: str
+    role: Role
+    joined_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LeftRow:
+    person_id: UUID
+    display_name: str
+    left_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class WithdrawnConsent:
+    id: UUID
+    kind: str
+    person_id: UUID
+
+
+class PeopleRepository(Protocol):
+    """Members and invitations (M1.12), as dg_app in the caller's scope."""
+
+    async def members(self) -> list[MemberRow]: ...
+    async def lock_members(self) -> dict[UUID, Role]:
+        """Everyone's role, held until the transaction ends."""
+        ...
+
+    async def left(self) -> list[LeftRow]: ...
+    async def set_role(self, user_id: UUID, role: Role) -> None: ...
+    async def end_membership(self, user_id: UUID, now: datetime) -> list[WithdrawnConsent]:
+        """Access, consents and open invitations of this person end; their place stays."""
+        ...
+
+    async def place_of(self, user_id: UUID) -> UUID | None:
+        """The person this login is, or was, in the household."""
+        ...
+
+    async def take_place(self, person_id: UUID, user_id: UUID) -> None: ...
+    async def household_empty(self) -> bool: ...
+    async def delete_household(self) -> None: ...
+
+    async def add_invitation(self, new: NewInvitation) -> None: ...
+    async def invitations(self) -> list[InvitationRow]:
+        """The household's, newest first."""
+        ...
+
+    async def invitation(self, invitation_id: UUID) -> InvitationRow | None:
+        """Locked until the transaction ends."""
+        ...
+
+    async def my_requests(self, user_id: UUID) -> list[InvitationRow]:
+        """Invitations this login entered the code of, in any household."""
+        ...
+
+    async def claim(
+        self,
+        invitation_id: UUID,
+        *,
+        user_id: UUID,
+        match_number: str,
+        now: datetime,
+        expires_at: datetime,
+    ) -> None: ...
+
+    async def close_invitation(
+        self, invitation_id: UUID, *, outcome: str, by: UUID, now: datetime
+    ) -> None: ...
+
+
 class AuthLookup(Protocol):
     """Runs as dg_auth: the only questions asked before a user is known."""
 
@@ -311,12 +418,18 @@ class AuthLookup(Protocol):
 
     async def passkey(self, credential_id: bytes) -> PasskeyRow | None: ...
 
+    async def invitation_by_code(
+        self, code_hash: bytes, *, user_id: UUID, now: datetime
+    ) -> CodeRef | None:
+        """An open invitation nobody else has claimed."""
+        ...
+
     async def purge(self, now: datetime) -> int:
         """Delete expired challenges and idempotency keys; return how many rows went."""
         ...
 
 
-class IdentityRepository(Protocol):
+class IdentityRepository(PeopleRepository, Protocol):
     """Runs as dg_app inside a scope opened by the caller."""
 
     # console (M0.8)

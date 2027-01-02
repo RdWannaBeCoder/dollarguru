@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Invitation{% endblock %}
+{% block main %}
+<section class="card narrow">
+  <h1>Code for {{ i.display_name }}</h1>
+  <p class="mono big">{{ code }}</p>
+  <p><strong>This is the only time you see it.</strong> Send it to {{ i.display_name }} in a message. It works for one person, until {{ i.expires_at|dt }}.</p>
+  <p>They sign in with Apple, choose "Join a household" and enter it. Then you both see the same number. Compare it with them before you let them in under <a href="/console/members">Members</a>. Until then they see nothing.</p>
+  <p class="muted">Lost it? Cancel the invitation and make a new one. Reloading this page would do that too, without cancelling this one.</p>
+</section>
+{% endblock %}

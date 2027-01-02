@@ -15,7 +15,7 @@ from dollarguru.contexts.ledger.infrastructure.search_store import SqlSearchStor
 
 _SHARING = text(
     "SELECT a.id, a.visibility::text AS level, o.person_id, o.share_bps, "
-    "p.user_id IS NOT NULL AS signs_in, "
+    "p.user_id IS NOT NULL AND p.left_at IS NULL AS signs_in, "
     "CASE WHEN o.person_id = app_person() THEN o.visibility::text END AS mine "
     "FROM account a LEFT JOIN account_ownership o ON o.account_id = a.id "
     "LEFT JOIN person p ON p.id = o.person_id "

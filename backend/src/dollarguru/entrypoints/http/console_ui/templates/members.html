@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import guard, button %}
+{% block title %}Members{% endblock %}
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
+{% macro role_choice(chosen) %}<select name="role" aria-label="Role">{% for value, name, _ in roles %}<option value="{{ value }}" {% if value == chosen %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>{% endmacro %}
+{% block main %}
+<h1>Members</h1>
+<p class="muted">Who signs in to this household. People without a sign-in are on the <a href="/console/household">Household</a> page. <a href="/console/household/activity">Who changed what</a></p>
+{% if not recent %}
+<section class="card"><p>To change anything here, first <a href="/console/step-up?next=/console/members">confirm it's you</a>.</p></section>
+{% endif %}
+{% for i in waiting %}
+<section class="card">
+  <h3>{{ i.row.display_name }} asks to join</h3>
+  <p>Someone entered the code you made for {{ i.row.display_name }}. Ask them which number they see. Only let them in if it is:</p>
+  <p class="mono big">{{ i.row.match_number }}</p>
+  <p>They become {{ role_names[i.row.role.value] }}. Until {{ i.row.expires_at|dt }}.</p>
+  {% if recent %}
+  <form method="post" action="/console/members/invitations/{{ i.row.id }}/confirm" class="inline">{{ token() }}<input type="hidden" name="match_number" value="{{ i.row.match_number }}"><button type="submit">The number matches, let them in</button></form>
+  {% endif %}
+  {{ button("/console/members/invitations/" ~ i.row.id ~ "/decline", "It differs, turn them away", csrf, fresh_key(), class="danger") }}
+</section>
+{% endfor %}
+<section class="card">
+  <table>
+    <thead><tr><th>Name</th><th>Role</th><th>Since</th><th></th></tr></thead>
+    <tbody>
+    {% for m in found.members %}
+      <tr>
+        <td>{{ m.display_name }}{% if m.user_id == me %} <span class="pill">you</span>{% endif %}</td>
+        <td>{% if manages and recent and m.role.value in role_names %}<form method="post" action="/console/members/{{ m.user_id }}/role" class="inline">{{ token() }}{{ role_choice(m.role.value) }} <button type="submit" class="small secondary">Save</button></form>{% else %}{{ role_names.get(m.role.value, m.role.value) }}{% endif %}</td>
+        <td>{{ m.joined_at|dt }}</td>
+        <td>{% if recent and (manages or m.user_id == me) %}<form method="post" action="/console/members/{{ m.user_id }}/remove" class="inline">{{ token() }}<label><input type="checkbox" name="sure"> I'm sure</label> <button type="submit" class="small danger">{{ "Leave" if m.user_id == me else "Remove" }}</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    {% for p in found.left %}
+      <tr><td>{{ p.display_name }}</td><td><span class="muted">Left</span></td><td>{{ p.left_at|dt }}</td><td></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <ul class="muted">{% for _, name, meaning in roles %}<li>{{ name }}: {{ meaning }}.</li>{% endfor %}</ul>
+  <p class="muted">Whoever leaves or is removed loses access at once, and their bank logins are disconnected. Shared accounts stay as history and joint ones stay with the other owner. Their other accounts are sealed: nobody sees them until the same Apple sign-in comes back.</p>
+</section>
+{% if manages %}
+<section class="card">
+  <h3>Invite someone</h3>
+  {% if not invites %}
+  <p>Inviting is not switched on for this server yet.</p>
+  {% else %}
+  <h4>What they will see</h4>
+  <p>The list shows what they see of each account. One they own themselves they always see in full. Accounts that someone else keeps private are not listed here, and they won't see those either. <a href="/console/sharing">Change who sees what</a> first if something is wrong.</p>
+  <table>
+    <thead><tr><th>Account</th><th>Owners</th><th>They see</th></tr></thead>
+    <tbody>
+    {% for a in accounts %}
+      <tr><td>{{ account_names[a.account_id] }}</td><td>{% for o in a.owners %}{{ people.get(o.person_id, "?") }}{% if not loop.last %}, {% endif %}{% endfor %}</td><td>{{ "Nothing (private)" if a.level == "private" else level_names[a.level] }}</td></tr>
+    {% else %}
+      <tr><td colspan="3">No accounts yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if recent %}
+  <form method="post" action="/console/members/invite" class="form">
+    {{ token() }}
+    <div class="field"><label for="i-who">Who</label><select id="i-who" name="who"><option value="new">Someone new</option>{% for p in can_invite %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="i-name">Name</label><input id="i-name" name="display_name" maxlength="200"><small>Only for someone new.</small></div>
+    <div class="field"><label for="i-rel">Relationship</label><select id="i-rel" name="relationship"><option value="partner">Partner</option><option value="child">Child</option><option value="other">Other</option></select><small>Only for someone new.</small></div>
+    <div class="field"><label>Role {{ role_choice("adult") }}</label></div>
+    <button type="submit">Make a code</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% if others %}
+  <h4>Invitations</h4>
+  <table>
+    <thead><tr><th>For</th><th>Role</th><th>Made</th><th>Until</th><th></th><th></th></tr></thead>
+    <tbody>
+    {% for i in others %}
+      <tr><td>{{ i.row.display_name }}</td><td>{{ role_names[i.row.role.value] }}</td><td>{{ i.row.created_at|dt }}</td><td>{{ i.row.expires_at|dt }}</td>
+        <td><span class="pill {{ statuses[i.status.value][1] }}">{{ statuses[i.status.value][0] }}</span></td>
+        <td>{% if i.status.value == "sent" %}{{ button("/console/members/invitations/" ~ i.row.id ~ "/cancel", "Cancel", csrf, fresh_key()) }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% if recent and found.members|length == 1 %}
+<section class="card">
+  <h3>Delete this household</h3>
+  <p>For one made by mistake. It works only without accounts, connections and files.</p>
+  <form method="post" action="/console/members/delete-household" class="inline">{{ token() }}<label><input type="checkbox" name="sure"> I'm sure</label> <button type="submit" class="danger">Delete household</button></form>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

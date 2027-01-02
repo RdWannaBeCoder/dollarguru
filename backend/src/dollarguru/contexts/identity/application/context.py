@@ -43,6 +43,7 @@ class IdentityConfig:
     environment: Environment = Environment.PROD
     signup: SignupMode = SignupMode.OPEN
     max_owned_households: int = 3
+    invites: bool = False  # off until every phone has the screens to join (M1.12 §10)
     policy: SessionPolicy = field(default_factory=SessionPolicy)
 
     @property

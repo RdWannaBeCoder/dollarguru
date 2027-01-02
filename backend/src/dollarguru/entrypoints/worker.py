@@ -71,6 +71,7 @@ from dollarguru.secretstore import from_env as secret_store_from_env
 
 # Consumers register here as contexts add them (budgets, recurring, detectors … from M1).
 REGISTRY = ConsumerRegistry()
+connectivity_tasks.register(REGISTRY)
 ledger_tasks.register(REGISTRY)
 
 log = logging.getLogger(__name__)

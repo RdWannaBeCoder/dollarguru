@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Who changed what{% endblock %}
+{% block main %}
+<p><a href="/console/members">Members</a></p>
+<h1>Who changed what</h1>
+<p class="muted">Changes to accounts you can't see are left out. To undo an edit to transactions, go to <a href="/console/activity">Activity</a>.</p>
+<section class="card">
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th>About</th></tr></thead>
+    <tbody>
+    {% for e in page.entries %}
+      <tr><td>{{ e.at|dt }}</td><td>{{ e.by or "DollarGuru" }}</td><td>{{ words[e.action] }}</td><td>{{ e.subject or "" }}</td></tr>
+    {% else %}
+      <tr><td colspan="4">Nothing yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if page.next_before %}<p><a href="?before={{ page.next_before }}">Older</a></p>{% endif %}
+</section>
+{% endblock %}

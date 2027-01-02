@@ -65,6 +65,7 @@ HOUSEHOLD_TABLES = [
     "email_route",
     "extraction",
     "financial_event",
+    "household_invitation",
     "import_batch",
     "import_profile",
     "insight",

@@ -4,6 +4,17 @@ All notable changes, one entry per milestone. Format: [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added — M1.12 Household sharing, PR 2: people, backend and console (`docs/specs/M1.12.md` §14)
+- **Invite someone** with a 16-character code that works for one person and expires after 7 days. They enter it, you both see the same 6-digit number, and they get in only when you confirm it. The server keeps only a hash of the code.
+- **Inviting is switched off** until `DG_INVITES=on`. Leave it off until the iPhone part (PR 3) is installed.
+- **Roles** Owner, Adult and Viewer can be changed. A household always keeps an owner.
+- **Leaving and removing** end access at once, withdraw that person's consents and disconnect their bank logins. Shared and joint accounts stay. Their other accounts are sealed: nobody sees them until the same Apple sign-in comes back.
+- **Who changed what**: one page for changes to accounts, transactions, rules, budgets, connections, imports, people and roles, without entries about accounts you can't see.
+- **Delete a household** made by mistake, if it has no accounts, connections, files or other members.
+- Console pages **Members**, **Join a household** and **Who changed what**, and a button to switch between households. Changing members needs a sign-in or passkey check in the last 5 minutes.
+- API 0.11.0, additions only: `/v1/members`, `/v1/invitations`, `/v1/join`, `/v1/activity`, `DELETE /v1/household`. New permission `members.manage` for owners.
+- Migration `0017_people` (table `household_invitation`, `person.left_at`). It can't be undone while there are sealed accounts.
+
 ### Added — M1.12 Household sharing, PR 1: privacy, backend and console (`docs/specs/M1.12.md` §13)
 - **Three levels per account**: Shared, Balance only (others see the balance, not the transactions) and Private (others see nothing). Only an account's own owners can change its level or open it, whatever anyone's role. With several owners the strictest choice applies. Until now the level was stored but not enforced.
 - **Enforced by the database**: a second row-level security policy hides the rows, and hides them too when no person is named. Background jobs ask for everything explicitly, and a test keeps that out of the API.

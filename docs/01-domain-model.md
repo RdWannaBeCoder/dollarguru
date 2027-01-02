@@ -56,8 +56,9 @@ erDiagram
 |---|---|---|---|
 | `User` | id, apple_sub, email, passkey_credentials[], locale (`en-CA`/`fr-CA`), created_at | Sign in with Apple + passkeys (ADR-018). | 0 |
 | `Household` | id, name, base_currency (default `CAD`), home_jurisdiction (`CA-ON`), created_at | The tenant. All data rows reference it. | 0 |
-| `Person` | id, household_id, display_name, birth_date, user_id?, relationship (`self`,`partner`,`child`,`other`), is_tax_filer | Birth date drives CPP/OAS, RESP and FHSA rules. | 0 |
+| `Person` | id, household_id, display_name, birth_date, user_id?, relationship (`self`,`partner`,`child`,`other`), is_tax_filer, left_at? (M1.12) | Birth date drives CPP/OAS, RESP and FHSA rules. | 0 |
 | `Membership` | user_id, household_id, role (`owner`,`adult`,`viewer`,`advisor`) | FR-080, FR-088. | 0 (single owner), 1 (invites) |
+| `HouseholdInvitation` (M1.12) | id, household_id, role, person_id? or display_name and relationship, invited_by, code_hash (SHA-256; the code is shown once), expires_at, claimed_by?, match_number?, outcome? (`confirmed`,`declined`,`cancelled`) | Entering the code only asks. An owner compares the number and confirms, and only then is there a membership. | 1 |
 | `AccessGrant` | id, household_id, grantee_user_id, scope (`read_all`,`read_tax`,`read_selected_accounts`), account_ids[], expires_at, revoked_at | Read-only accountant/advisor access (Module 23, FR-390–395). | 4 |
 | `Consent` | id, person_id, kind (`account_access`,`ai_access`,`ai_memory`,`email_ingest`,`advisor_share`), granted_at, revoked_at, scope_json | `llm_document_extraction` consents are per file (one active per `scope.document_id`) and not listed as settings. NFR-010, NFR-013, FR-286. Checked at runtime before AI or connector access. | 0 |
 
@@ -75,6 +76,7 @@ A user may belong to several households and can create one (up to `DG_MAX_OWNED_
 
 **Invariants**
 - A household has at least one `owner` membership (deferred constraint trigger; deleting the household itself is allowed).
+- A person who once signed in keeps that `user_id` for good, also after leaving (trigger, M1.12). Leaving deletes the membership and sets `left_at`. Accounts that are theirs alone and not Shared are then **sealed**: the `person_view` policy hides them from everyone else until the same user is a member again.
 - At most one active consent per (household, person, kind); consents are revoked, never edited or deleted.
 - `AccessGrant` is always read-only. Grantees never see `visibility=private` accounts unless those accounts are named in `account_ids`.
 - Revoking `ai_access` consent hides the household from the agent's tools on the next call. Every tool call checks it.

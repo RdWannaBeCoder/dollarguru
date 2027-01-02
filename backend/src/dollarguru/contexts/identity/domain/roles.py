@@ -1,7 +1,8 @@
 """Household roles and what each may do (FR-088 groundwork).
 
-The `member_role` enum is owner, adult, viewer, advisor (docs/01 §3). M0.4 only creates owners;
-M1.12 adds invites and the other roles. Every write route asks `require(role, permission)`.
+The `member_role` enum is owner, adult, viewer, advisor (docs/01 §3). Creating a
+household makes an owner; an invitation names the other roles (M1.12). Every write
+route asks `require(role, permission)`.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ class Permission(StrEnum):
     BUDGETS_EDIT = "budgets.edit"  # create and change budgets (M1.9, FR-088)
     # Assign accounts whose owners can't sign in (M1.12). Your own accounts need no permission.
     SHARING_EDIT = "sharing.edit"
+    MEMBERS_MANAGE = "members.manage"  # invite, remove, change roles (M1.12, FR-080, FR-088)
 
 
 _GRANTS: dict[Role, frozenset[Permission]] = {
