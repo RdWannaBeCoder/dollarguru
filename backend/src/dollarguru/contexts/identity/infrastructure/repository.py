@@ -29,12 +29,13 @@ from dollarguru.contexts.identity.domain.attest import KeyKind
 from dollarguru.contexts.identity.domain.errors import NotFoundError
 from dollarguru.contexts.identity.domain.household import ConsentKind, Relationship
 from dollarguru.contexts.identity.domain.roles import Role
+from dollarguru.contexts.identity.infrastructure.people import SqlPeopleRepository
 from dollarguru.core.ids import HouseholdId, UserId
 from dollarguru.db.engine import SessionFactory
 from dollarguru.db.session import household_scope, user_scope
 
 _PERSON_SELECT = (
-    "SELECT id, display_name, birth_date, relationship, is_tax_filer, user_id FROM person"
+    "SELECT id, display_name, birth_date, relationship, is_tax_filer, user_id, left_at FROM person"
 )
 # Consents for one file (Claude reading a statement, M1.2 §3.8) belong to that import and are not
 # settings: neither this context nor the installed apps know that kind.
@@ -51,8 +52,9 @@ def _q(sql: str) -> Any:
 
 def _person(r: Any) -> PersonView:
     return PersonView(
-        r.id, r.display_name, r.birth_date, Relationship(r.relationship), r.is_tax_filer, r.user_id
-    )
+        r.id, r.display_name, r.birth_date, Relationship(r.relationship), r.is_tax_filer,
+        r.user_id, r.left_at,
+    )  # fmt: skip
 
 
 def _consent(r: Any) -> ConsentView:
@@ -63,10 +65,7 @@ def _passkey(r: Any) -> PasskeyView:
     return PasskeyView(r.id, r.name, r.created_at, r.last_used_at, r.backed_up)
 
 
-class SqlIdentityRepository:
-    def __init__(self, session: AsyncSession) -> None:
-        self._s = session
-
+class SqlIdentityRepository(SqlPeopleRepository):
     async def _one(self, sql: str, **params: object) -> Any:
         return (await self._s.execute(_q(sql), params)).first()
 

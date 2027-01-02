@@ -74,15 +74,13 @@ Internal testers must be users on your App Store Connect team (up to 100):
 3. App Store Connect → DollarGuru → **TestFlight** → **Household** group → **Testers +** → tick them → Add.
 4. They get a TestFlight email and do §2 on their phone.
 
-### 5.3 Signing in: wait for household sharing
-**Joining an existing household isn't built yet.** You can already choose who
-sees each account ([household.md](household.md)); invites come with the next parts of milestone M1.12. Until then, anyone who signs in
-with a new Apple ID gets **Set up your household**, and Create would make a second, separate,
-empty household. So for now:
-- A second adult can install Tailscale and the app, but should **not** tap Create. Close the app
-  until M1.12 ships, then sign in again and accept your invite.
-- If someone already created a household by mistake, nothing is lost. M1.12 will need a way to
-  merge or leave it. Note it, and mention it when that milestone is specced.
+### 5.3 Signing in: wait for the next app version
+**The iPhone can't enter an invitation code yet** (M1.12 PR 3). Anyone who signs in with a new
+Apple ID gets **Set up your household**, and Create would make a second, separate, empty household.
+- A second adult can install Tailscale and the app, but should **not** tap Create. Inviting works
+  like this: [household.md](household.md) §3.
+- If someone already created a household by mistake, nothing is lost. They can still join yours, and
+  delete the empty one in the console under **Members**.
 
 ## 6. Checklist for each phone
 

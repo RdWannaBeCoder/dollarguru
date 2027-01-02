@@ -64,8 +64,12 @@ ACCOUNTS = text("SELECT id, kind::text, registered_plan::text FROM account")
 _AI_ACCOUNTS = text(
     "WITH agreed AS (SELECT person_id FROM consent WHERE kind = 'llm_categorization' "
     "AND revoked_at IS NULL AND person_id IS NOT NULL), "
-    "login AS (SELECT id FROM person WHERE user_id IS NOT NULL) "
+    "login AS (SELECT id FROM person WHERE user_id IS NOT NULL AND left_at IS NULL) "
     "SELECT a.id FROM account a WHERE NOT a.ai_excluded AND EXISTS (SELECT 1 FROM login) "
+    # Someone who left agrees to nothing, so accounts that are theirs alone are never asked about.
+    "AND (EXISTS (SELECT 1 FROM account_ownership o JOIN login l ON l.id = o.person_id "
+    "WHERE o.account_id = a.id) OR NOT EXISTS (SELECT 1 FROM account_ownership o "
+    "JOIN person g ON g.id = o.person_id WHERE o.account_id = a.id AND g.left_at IS NOT NULL)) "
     "AND NOT EXISTS (SELECT 1 FROM login p "
     "WHERE NOT EXISTS (SELECT 1 FROM agreed g WHERE g.person_id = p.id) "
     "AND (EXISTS (SELECT 1 FROM account_ownership o "

@@ -21,6 +21,7 @@ from dollarguru.db.settings import DatabaseSettings
 from dollarguru.db.web import session_factory
 from dollarguru.entrypoints.connectivity import SqlWorkspace, build_adapters
 from dollarguru.entrypoints.http import (
+    activity,
     auth,
     budgets,
     connectivity,
@@ -31,6 +32,7 @@ from dollarguru.entrypoints.http import (
     imports,
     ledger,
     linking,
+    members,
     redaction,
     reference,
     sharing,
@@ -43,7 +45,7 @@ from dollarguru.entrypoints.http.wiring import (
     identity_config_from_env,
 )
 
-API_VERSION = "0.10.0"
+API_VERSION = "0.11.0"
 
 
 class Health(BaseModel):
@@ -113,7 +115,18 @@ def create_app(
         lifespan=lifespan,
     )
     errors.install(app)
-    for part in (auth, households, connectivity, linking, imports, ledger, sharing, budgets):
+    for part in (
+        auth,
+        households,
+        members,
+        activity,
+        connectivity,
+        linking,
+        imports,
+        ledger,
+        sharing,
+        budgets,
+    ):
         app.include_router(part.router)
     app.include_router(console.api)
     console_ui.install(app)

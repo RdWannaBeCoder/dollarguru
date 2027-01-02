@@ -16,6 +16,8 @@ from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from dollarguru.contexts.platform.application.ops import (
+    ActivityEntry,
+    ActivityPage,
     AuditFilter,
     AuditPage,
     AuditRowView,
@@ -58,7 +60,8 @@ _AUDIT_PAGE = text(
 # (M1.12 §3.3). Each EXISTS runs under the reader's own row policies. A kind that isn't named
 # here counts as out of sight, so a new one has to be added on purpose.
 _OPEN_KINDS = (
-    "'household', 'person', 'category', 'budget', 'app_user', 'auth_device', 'auth_session', "
+    "'household', 'person', 'membership', 'household_invitation', 'category', 'budget', "
+    "'app_user', 'auth_device', 'auth_session', "
     "'auth_session_family', 'webauthn_credential', 'console_page'"
 )
 _LOOKED_UP = (
@@ -93,6 +96,25 @@ _HOUSEHOLD_AUDIT_PAGE = text(
     "AND (CAST(:action AS text) IS NULL OR g.action = CAST(:action AS text)) "
     "AND (CAST(:tk AS text) IS NULL OR g.target_kind = CAST(:tk AS text)))) "
     "ORDER BY g.id DESC LIMIT :limit"
+)
+# The names come from rows this person may read, so a hidden one stays without a name.
+_ACTIVITY = text(
+    "SELECT g.id, g.at, g.action, who.display_name AS by, CASE g.target_kind "  # noqa: S608  # nosec B608
+    "WHEN 'membership' THEN (SELECT p.display_name FROM person p WHERE p.user_id::text = "
+    "g.target_id AND p.household_id = g.household_id) "
+    "WHEN 'person' THEN (SELECT p.display_name FROM person p WHERE p.id::text = g.target_id) "
+    "WHEN 'household_invitation' THEN (SELECT i.display_name FROM household_invitation i "
+    "WHERE i.id::text = g.target_id AND i.household_id = g.household_id) "
+    "WHEN 'account' THEN (SELECT COALESCE(a.nickname, a.name) FROM account a "
+    "WHERE a.id::text = g.target_id) "
+    "WHEN 'connection' THEN (SELECT c.display_name FROM connection c "
+    "WHERE c.id::text = g.target_id) "
+    "WHEN 'budget' THEN (SELECT b.name FROM budget b WHERE b.id::text = g.target_id) "
+    "END AS subject FROM audit_log g LEFT JOIN person who "
+    "ON who.household_id = g.household_id AND g.actor = 'user:' || who.user_id::text "
+    "WHERE g.household_id = app_household() AND g.action = ANY (:actions) "
+    "AND (CAST(:before AS bigint) IS NULL OR g.id < CAST(:before AS bigint)) "
+    f"AND {_IN_SIGHT} ORDER BY g.id DESC LIMIT :limit"
 )
 _WINDOWS = {"1h": timedelta(hours=1), "24h": timedelta(hours=24), "7d": timedelta(days=7)}
 
@@ -249,6 +271,17 @@ class SqlAuditReader:
                 for r in rows
             ],
             before,
+        )
+
+    async def activity(
+        self, actions: Sequence[str], *, before: int | None, limit: int
+    ) -> ActivityPage:
+        """What people did, newest first, as far as the signed-in person may know of it."""
+        params = {"actions": list(actions), "before": before, "limit": limit + 1}
+        rows = (await self._s.execute(_ACTIVITY, params)).all()
+        return ActivityPage(
+            [ActivityEntry(r.id, r.at, r.by, r.action, r.subject) for r in rows[:limit]],
+            rows[limit - 1].id if len(rows) > limit else None,
         )
 
     async def _rows(self, query: TextClause, flt: AuditFilter) -> tuple[Sequence[Any], int | None]:

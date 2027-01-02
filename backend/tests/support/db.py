@@ -124,6 +124,15 @@ def populate_extras(admin: str, household: uuid.UUID) -> None:
             (uuid.uuid4(), household, i["connection"], sync_run),
         )
         conn.execute(
+            "INSERT INTO household_invitation (id, household_id, role, display_name, relationship, "
+            "household_name, invited_by, invited_by_name, code_hash, created_at, expires_at) "
+            "SELECT gen_random_uuid(), h.id, 'adult', 'Guest', 'other', h.name, (SELECT user_id "
+            "FROM membership WHERE household_id = h.id ORDER BY user_id LIMIT 1), 'Owner', "
+            "sha256(h.id::text::bytea), now(), now() + interval '7 days' "
+            "FROM household h WHERE h.id = %s",
+            (household,),
+        )
+        conn.execute(
             "INSERT INTO financial_event (id, household_id, kind, source_engine) "
             "VALUES (%s, %s, 'bill_due', 'test')",
             (uuid.uuid4(), household),

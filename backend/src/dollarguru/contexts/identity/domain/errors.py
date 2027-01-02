@@ -76,6 +76,28 @@ class HouseholdRequiredError(ConflictError):
     code = "household_required"
 
 
+class LastOwnerError(ConflictError):
+    code = "last_owner"
+
+
+class OtherSignInError(ConflictError):
+    code = "other_sign_in"
+
+
+class HouseholdNotEmptyError(ConflictError):
+    code = "household_not_empty"
+
+
+class InvitesOffError(PermissionDeniedError):
+    code = "invites_off"
+
+
+class InvitationNotValidError(NotFoundError):
+    """Wrong, used, expired or cancelled: the answer never says which."""
+
+    code = "invitation_not_valid"
+
+
 class ConsentActiveError(ConflictError):
     code = "consent_already_active"
 

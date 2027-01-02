@@ -145,6 +145,7 @@ services:
       DG_APPLE_WEB_SERVICES_ID: ${DG_APPLE_WEB_SERVICES_ID:-}
       DG_SIGNUP: ${DG_SIGNUP:-open}
       DG_MAX_OWNED_HOUSEHOLDS: ${DG_MAX_OWNED_HOUSEHOLDS:-3}
+      DG_INVITES: ${DG_INVITES:-off}
     mem_limit: ${DG_API_MEM_LIMIT:-512m}
     networks: [db, edge, egress]
     volumes:

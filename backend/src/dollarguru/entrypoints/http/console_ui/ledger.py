@@ -49,6 +49,7 @@ from dollarguru.db.idempotency import (
 from dollarguru.db.session import household_scope
 from dollarguru.entrypoints import planning
 from dollarguru.entrypoints.connectivity import SqlWorkspace
+from dollarguru.entrypoints.http.activity import LEDGER_ACTIONS
 from dollarguru.entrypoints.http.console_ui.security import ConsoleUser, User, render
 from dollarguru.entrypoints.ledger import desk as make_desk
 
@@ -518,27 +519,6 @@ async def change_rule(
 # ───────────── activity and undo
 
 
-_ACTIONS = {
-    "categorize": "Changed a category",
-    "annotate": "Changed a note, tag or flag",
-    "bulk_categorize": "Changed a category for several",
-    "review": "Decided in Review",
-    "undo": "Undid a change",
-    "link_transfer": "Linked a transfer",
-    "confirm_transfer": "Confirmed a transfer",
-    "unlink_transfer": "Said it is not a transfer",
-    "create_rule": "Made a rule",
-    "change_rule": "Changed a rule",
-    "accept_rule": "Accepted a proposed rule",
-    "dismiss_rule": "Dismissed a proposed rule",
-    "order_rules": "Changed the order of rules",
-    "create_category": "Added a category",
-    "change_category": "Changed a category's name or visibility",
-    "exclude_from_ai": "Kept an account away from Claude",
-    "include_in_ai": "Let Claude see an account again",
-}
-
-
 @router.get("/activity")
 async def activity_page(
     request: Request,
@@ -553,7 +533,7 @@ async def activity_page(
         rows = await SqlSearchStore(session).edits(after, PAGE + 1)
     return render(
         "activity.html",
-        rows=[(e, _ACTIONS.get(e.action, e.action.replace("_", " ")), edits.undoable(e))
+        rows=[(e, LEDGER_ACTIONS.get(e.action, e.action.replace("_", " ")), edits.undoable(e))
               for e in rows[:PAGE]],
         older=rows[PAGE - 1] if len(rows) > PAGE else None,
         **_base(user, "activity"),

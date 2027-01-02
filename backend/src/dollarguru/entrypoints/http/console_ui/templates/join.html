@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros/ledger.html" import button %}
+{% block title %}Join a household{% endblock %}
+{% block main %}
+<h1>Join a household</h1>
+{% for i in asked %}
+<section class="card">
+  <h3>{{ i.row.household_name }} <span class="pill {{ statuses[i.status.value][1] }}">{{ statuses[i.status.value][0] }}</span></h3>
+  <p>{{ i.row.invited_by_name }} invited you as {{ role_names[i.row.role.value] }}.</p>
+  {% if i.status.value == "waiting" %}
+  <p>Tell {{ i.row.invited_by_name }} this number, by phone or in person. They see the same one and then let you in:</p>
+  <p class="mono big">{{ i.row.match_number }}</p>
+  <p><a href="/console/join">Check again</a></p>
+  {% elif i.status.value == "confirmed" %}
+  <form method="post" action="/console/household/select" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="household_id" value="{{ i.row.household_id }}"><button type="submit">Open</button></form>
+  {% endif %}
+</section>
+{% endfor %}
+<section class="card narrow">
+  <form method="post" action="/console/join" class="form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field"><label for="j-code">The code you received</label><input id="j-code" name="code" required maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"></div>
+    <button type="submit">Ask to join</button>
+  </form>
+  <p class="muted">You see nothing of the household until the person who invited you lets you in. Your own accounts start Private there, so the others don't see them unless you share them. Whoever runs the server can technically still reach its database and backups.</p>
+</section>
+{% endblock %}

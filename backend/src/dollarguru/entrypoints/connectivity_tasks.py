@@ -8,6 +8,7 @@
 | forget_credential | deferred (disconnect): Plaid /item/remove first (M1.3 §3.8) | dg_cred |
 | create_link_token | deferred (link session, M1.3 §3.3) | dg_app; dg_cred in update mode |
 | complete_link | deferred (link session) | dg_app + dg_cred |
+| disconnect_member | outbox `MemberLeft` (M1.12 §4.3) | dg_app |
 
 They live in `entrypoints/` because the sync and forget jobs read and delete credentials, and
 only process wiring may open dg_cred. Job arguments are ids and the trigger, never payloads.
@@ -25,8 +26,9 @@ from uuid import UUID
 
 import procrastinate
 from procrastinate import exceptions as procrastinate_errors
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from dollarguru.contexts.connectivity.application import imports, linking, sync
+from dollarguru.contexts.connectivity.application import health, imports, linking, sync
 from dollarguru.contexts.connectivity.application.import_ports import WorkerTools
 from dollarguru.contexts.connectivity.application.link_ports import Linker
 from dollarguru.contexts.connectivity.infrastructure.credentials import CredentialStore
@@ -34,12 +36,17 @@ from dollarguru.contexts.connectivity.infrastructure.jobs import (
     IMPORT_QUEUE,
     LINK_QUEUE,
     SYNC_QUEUE,
+    SqlConnectivityJobs,
     sync_lock,
 )
 from dollarguru.contexts.connectivity.infrastructure.scheduler import due_connections
+from dollarguru.contexts.platform.application.outbox import ConsumerRegistry
+from dollarguru.contexts.platform.domain.outbox import OutboxEvent
 from dollarguru.contexts.platform.infrastructure import ops_store
+from dollarguru.contexts.platform.infrastructure.jobs import SqlJobQueue
 from dollarguru.db.engine import SessionFactory
 from dollarguru.db.session import system_scope
+from dollarguru.engines.connection_health import ConnStatus
 from dollarguru.entrypoints.connectivity import SqlWorkspace
 
 log = logging.getLogger(__name__)
@@ -55,6 +62,7 @@ PARSE_IMPORT_TASK = "parse_import"
 EXTRACT_IMPORT_TASK = "extract_import"
 LINK_TOKEN_TASK = "create_link_token"  # noqa: S105  # nosec B105 - a task name, not a secret
 COMPLETE_LINK_TASK = "complete_link"
+MEMBER_LEFT_TASK = "disconnect_member"
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +149,35 @@ async def forget_credential(household_id: str, connection_id: str) -> None:
     async with rt.workspace.tx(hh) as tx:
         await tx.linking.revoke_consent(conn_id, rt.workspace.clock.now())
     log.info("credential of %s %s", connection_id, out)
+
+
+@blueprint.task(
+    name=MEMBER_LEFT_TASK,
+    queue=SYNC_QUEUE,
+    retry=procrastinate.RetryStrategy(max_attempts=5, exponential_wait=60),
+)
+async def disconnect_member(household_id: str, person_id: str) -> None:
+    """Someone left the household: their bank logins stop and the credentials are deleted. It
+    takes the full view, as their connections can be hidden from everyone else."""
+    ws, hh = runtime().workspace, UUID(household_id)
+    async with ws.tx(hh) as tx:
+        theirs = [c for c in await tx.store.connections() if c.person_id == UUID(person_id)]
+    for conn in theirs:
+        if conn.status is not ConnStatus.DISABLED:
+            await health.disconnect(ws, hh, conn.connection_id, actor="system:member_left")
+    log.info("disconnected %d connections of a former member", len(theirs))
+
+
+async def member_left(session: AsyncSession, event: OutboxEvent) -> None:
+    person = event.payload.get("person_id")
+    if event.household_id is not None and isinstance(person, str):
+        await SqlConnectivityJobs(session, SqlJobQueue(session)).disconnect_member(
+            event.household_id, UUID(person)
+        )
+
+
+def register(registry: ConsumerRegistry) -> None:
+    registry.register("MemberLeft", "connectivity.member_left", member_left)
 
 
 def _linker() -> Linker:

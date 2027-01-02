@@ -74,6 +74,8 @@ READS: dict[str, dict[str, Any]] = {
     "/v1/review": {},
     "/v1/rules": {},
     "/v1/edits": {},
+    "/v1/activity": {},
+    "/v1/members": {},
     "/v1/merchants": {"q": "zebra"},
     "/v1/ai-exclusions": {},
     "/v1/account-sharing": {},
@@ -96,6 +98,10 @@ NOTHING_TO_TELL = {
     "POST /v1/console/auth/options", "POST /v1/console/auth/verify", "POST /v1/console/sign-out",
     "POST /v1/console/passkeys/options", "POST /v1/console/passkeys/verify",
     "GET /v1/console/passkeys", "DELETE /v1/console/passkeys/{passkey_id}",
+    "GET /v1/invitations", "POST /v1/invitations", "DELETE /v1/invitations/{invitation_id}",
+    "POST /v1/invitations/{invitation_id}/confirm", "POST /v1/invitations/{invitation_id}/decline",
+    "POST /v1/join", "GET /v1/join", "PATCH /v1/members/{user_id}", "DELETE /v1/members/{user_id}",
+    "DELETE /v1/household",
     "POST /v1/console/step-up/options", "POST /v1/console/step-up/verify",
 }  # fmt: skip
 # Writes that can't name a hidden thing; what they answer is the caller's own doing.
@@ -179,7 +185,7 @@ CONSOLE_READS = {
     "/console/sharing", "/console/transactions", "/console/review", "/console/rules",
     "/console/categories", "/console/budgets", "/console/budgets/{budget_id}",
     "/console/activity", "/console/imports", "/console/audit", "/console/devices",
-    "/console/passkeys",
+    "/console/passkeys", "/console/members", "/console/join", "/console/household/activity",
 }  # fmt: skip
 CONSOLE_NOTHING_TO_TELL = {
     "/console/static/{name}", "/console/sign-in", "/console/step-up", "/console/ops/health",

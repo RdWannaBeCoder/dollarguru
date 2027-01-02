@@ -10,6 +10,7 @@ from dollarguru.entrypoints.http.console_ui import (
     connectivity,
     imports,
     ledger,
+    members,
     ops,
     pages,
     sharing,
@@ -51,3 +52,4 @@ def install(app: FastAPI) -> None:
     app.include_router(ledger.router)
     app.include_router(budgets.router)
     app.include_router(sharing.router)
+    app.include_router(members.router)

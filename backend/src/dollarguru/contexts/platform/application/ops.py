@@ -71,6 +71,21 @@ class AuditRowView:
 
 
 @dataclass(frozen=True, slots=True)
+class ActivityEntry:
+    id: int
+    at: datetime
+    by: str | None
+    action: str
+    subject: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ActivityPage:
+    entries: list[ActivityEntry]
+    next_before: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class AuditPage:
     rows: Sequence[AuditRowView]
     next_before_id: int | None

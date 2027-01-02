@@ -47,7 +47,7 @@ CREATE OR REPLACE FUNCTION public.account_level(p_account uuid)
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
-  SELECT COALESCE(max(o.visibility), 'shared')
+  SELECT COALESCE(max(o.visibility) FILTER (WHERE p.left_at IS NULL), max(o.visibility), 'shared')
   FROM account_ownership o JOIN person p ON p.id = o.person_id
   WHERE o.account_id = p_account AND p.user_id IS NOT NULL
 $function$;
@@ -66,6 +66,17 @@ BEGIN
   NEW.visibility := account_level(NEW.id);
   RETURN NEW;
 END $function$;
+
+CREATE OR REPLACE FUNCTION public.account_sealed(p_account uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT COALESCE(bool_and(p.left_at IS NOT NULL), false)
+  FROM account_ownership o JOIN person p ON p.id = o.person_id
+  WHERE o.account_id = p_account AND p.user_id IS NOT NULL
+$function$;
 
 CREATE OR REPLACE FUNCTION public.account_sharing_changed(p_account uuid)
  RETURNS void
@@ -133,6 +144,37 @@ AS $function$
                AND (e.detail ->> 'account_id')::uuid = ANY (app_hidden_accounts())))
 $function$;
 
+CREATE OR REPLACE FUNCTION public.app_end_membership(p_user uuid, p_at timestamp with time zone)
+ RETURNS TABLE(consent_id uuid, kind text, person_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+#variable_conflict use_column
+DECLARE gone uuid;
+BEGIN
+  IF p_user IS DISTINCT FROM app_user_id() AND NOT EXISTS (SELECT 1 FROM membership m
+      WHERE m.household_id = app_household() AND m.user_id = app_user_id() AND m.role = 'owner') THEN
+    RAISE EXCEPTION 'only an owner may remove someone' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  SELECT p.id INTO gone FROM person p WHERE p.household_id = app_household() AND p.user_id = p_user;
+  -- Joint accounts keep the level in force as the choice of whoever stays.
+  UPDATE account_ownership o SET visibility = a.visibility
+  FROM account a, person p
+  WHERE a.id = o.account_id AND a.household_id = app_household() AND o.person_id <> gone
+    AND p.id = o.person_id AND p.user_id IS NOT NULL AND p.left_at IS NULL
+    AND o.visibility <> a.visibility
+    AND EXISTS (SELECT 1 FROM account_ownership g WHERE g.account_id = a.id AND g.person_id = gone);
+  UPDATE person SET left_at = p_at WHERE id = gone;
+  UPDATE household_invitation i SET closed_at = p_at, outcome = 'cancelled', closed_by = app_user_id()
+  WHERE i.household_id = app_household() AND i.invited_by = p_user AND i.closed_at IS NULL;
+  DELETE FROM link_session l WHERE l.household_id = app_household() AND l.user_id = p_user;
+  DELETE FROM membership m WHERE m.household_id = app_household() AND m.user_id = p_user;
+  RETURN QUERY UPDATE consent c SET revoked_at = p_at
+    WHERE c.household_id = app_household() AND c.person_id = gone AND c.revoked_at IS NULL
+    RETURNING c.id, c.kind::text, c.person_id;
+END $function$;
+
 CREATE OR REPLACE FUNCTION public.app_file_route(p_institution uuid, p_person uuid)
  RETURNS uuid
  LANGUAGE sql
@@ -173,7 +215,11 @@ CREATE OR REPLACE FUNCTION public.app_hidden_accounts()
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
   SELECT CASE WHEN app_full_view() THEN '{}'::uuid[]
-    ELSE accounts_closed_to(app_person(), '{private}') END
+    ELSE accounts_closed_to(app_person(), '{private}') || ARRAY(
+      SELECT a.id FROM account a WHERE a.household_id = app_household()
+        AND a.visibility = 'balance_only' AND account_sealed(a.id)
+        AND NOT EXISTS (SELECT 1 FROM account_ownership o
+                        WHERE o.account_id = a.id AND o.person_id = app_person())) END
 $function$;
 
 CREATE OR REPLACE FUNCTION public.app_hidden_connections()
@@ -197,6 +243,19 @@ CREATE OR REPLACE FUNCTION public.app_household()
  LANGUAGE sql
  STABLE PARALLEL SAFE
 AS $function$ SELECT NULLIF(current_setting('app.household_id', true), '')::uuid $function$;
+
+CREATE OR REPLACE FUNCTION public.app_household_empty()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT NOT EXISTS (SELECT 1 FROM account WHERE household_id = app_household())
+    AND NOT EXISTS (SELECT 1 FROM connection WHERE household_id = app_household())
+    AND NOT EXISTS (SELECT 1 FROM document WHERE household_id = app_household())
+    AND NOT EXISTS (SELECT 1 FROM import_batch WHERE household_id = app_household())
+    AND (SELECT count(*) FROM membership WHERE household_id = app_household()) <= 1
+$function$;
 
 CREATE OR REPLACE FUNCTION public.app_import_out_of_sight(p_batch uuid)
  RETURNS boolean
@@ -522,6 +581,15 @@ BEGIN
     PERFORM account_sharing_changed(NEW.account_id);
   END IF;
   RETURN NULL;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.person_keeps_login()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'a person''s sign-in cannot be given to someone else'
+    USING ERRCODE = 'check_violation', CONSTRAINT = 'person_keeps_login';
 END $function$;
 
 CREATE OR REPLACE FUNCTION public.person_login_changed()
@@ -1726,6 +1794,49 @@ ALTER TABLE household ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE household FORCE ROW LEVEL SECURITY;
 
+CREATE TABLE household_invitation (
+  id uuid NOT NULL,
+  household_id uuid NOT NULL,
+  role member_role NOT NULL,
+  person_id uuid,
+  display_name text NOT NULL,
+  relationship text NOT NULL,
+  household_name text NOT NULL,
+  invited_by uuid NOT NULL,
+  invited_by_name text NOT NULL,
+  code_hash bytea NOT NULL,
+  created_at timestamp with time zone NOT NULL,
+  expires_at timestamp with time zone NOT NULL,
+  claimed_by uuid,
+  claimed_at timestamp with time zone,
+  match_number text,
+  closed_at timestamp with time zone,
+  outcome text,
+  closed_by uuid,
+  CONSTRAINT household_invitation_check CHECK ((expires_at > created_at)),
+  CONSTRAINT household_invitation_check1 CHECK ((((claimed_by IS NULL) = (claimed_at IS NULL)) AND ((claimed_by IS NULL) = (match_number IS NULL)))),
+  CONSTRAINT household_invitation_check2 CHECK (((closed_at IS NULL) = (outcome IS NULL))),
+  CONSTRAINT household_invitation_check3 CHECK (((outcome IS DISTINCT FROM 'confirmed'::text) OR (claimed_by IS NOT NULL))),
+  CONSTRAINT household_invitation_claimed_by_fkey FOREIGN KEY (claimed_by) REFERENCES app_user(id),
+  CONSTRAINT household_invitation_closed_by_fkey FOREIGN KEY (closed_by) REFERENCES app_user(id),
+  CONSTRAINT household_invitation_code_hash_check CHECK ((length(code_hash) = 32)),
+  CONSTRAINT household_invitation_code_hash_key UNIQUE (code_hash),
+  CONSTRAINT household_invitation_display_name_check CHECK (((length(display_name) >= 1) AND (length(display_name) <= 200))),
+  CONSTRAINT household_invitation_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
+  CONSTRAINT household_invitation_id_household_id_key UNIQUE (id, household_id),
+  CONSTRAINT household_invitation_invited_by_fkey FOREIGN KEY (invited_by) REFERENCES app_user(id),
+  CONSTRAINT household_invitation_match_number_check CHECK ((match_number ~ '^[0-9]{6}$'::text)),
+  CONSTRAINT household_invitation_outcome_check CHECK ((outcome = ANY (ARRAY['confirmed'::text, 'declined'::text, 'cancelled'::text]))),
+  CONSTRAINT household_invitation_person_id_household_id_fkey FOREIGN KEY (person_id, household_id) REFERENCES person(id, household_id) ON DELETE CASCADE,
+  CONSTRAINT household_invitation_pkey PRIMARY KEY (id),
+  CONSTRAINT household_invitation_relationship_check CHECK ((relationship = ANY (ARRAY['partner'::text, 'child'::text, 'other'::text]))),
+  CONSTRAINT household_invitation_role_check CHECK ((role = ANY (ARRAY['owner'::member_role, 'adult'::member_role, 'viewer'::member_role])))
+);
+
+ALTER TABLE household_invitation ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE household_invitation FORCE ROW LEVEL SECURITY;
+
 CREATE TABLE idempotency_key (
   user_id uuid NOT NULL,
   key text NOT NULL,
@@ -2137,9 +2248,11 @@ CREATE TABLE person (
   user_id uuid,
   relationship text NOT NULL,
   is_tax_filer boolean NOT NULL DEFAULT false,
+  left_at timestamp with time zone,
   CONSTRAINT person_birth_date_plausible CHECK (((birth_date IS NULL) OR (birth_date >= '1900-01-01'::date))),
   CONSTRAINT person_household_id_fkey FOREIGN KEY (household_id) REFERENCES household(id) ON DELETE CASCADE,
   CONSTRAINT person_id_household_id_key UNIQUE (id, household_id),
+  CONSTRAINT person_left_had_a_login CHECK (((left_at IS NULL) OR (user_id IS NOT NULL))),
   CONSTRAINT person_one_per_user UNIQUE (household_id, user_id),
   CONSTRAINT person_pkey PRIMARY KEY (id),
   CONSTRAINT person_relationship_check CHECK ((relationship = ANY (ARRAY['self'::text, 'partner'::text, 'child'::text, 'other'::text]))),
@@ -2602,6 +2715,10 @@ CREATE UNIQUE INDEX document_content ON public.document USING btree (household_i
 
 CREATE INDEX email_route_person ON public.email_route USING btree (household_id, person_id);
 
+CREATE INDEX household_invitation_claimed ON public.household_invitation USING btree (claimed_by) WHERE (claimed_by IS NOT NULL);
+
+CREATE INDEX household_invitation_household ON public.household_invitation USING btree (household_id, created_at DESC);
+
 CREATE INDEX idempotency_key_expiry ON public.idempotency_key USING btree (expires_at);
 
 CREATE INDEX import_batch_recent ON public.import_batch USING btree (household_id, created_at DESC);
@@ -2856,6 +2973,16 @@ CREATE POLICY household_access ON household AS PERMISSIVE FOR ALL TO public
 
 CREATE POLICY household_invariant_read ON household AS PERMISSIVE FOR SELECT TO dg_owner
   USING (true);
+
+CREATE POLICY auth_lookup ON household_invitation AS PERMISSIVE FOR SELECT TO dg_auth
+  USING (true);
+
+CREATE POLICY claimant_read ON household_invitation AS PERMISSIVE FOR SELECT TO dg_app
+  USING ((claimed_by = app_user_id()));
+
+CREATE POLICY hh_isolation ON household_invitation AS PERMISSIVE FOR ALL TO public
+  USING ((household_id = app_household()))
+  WITH CHECK ((household_id = app_household()));
 
 CREATE POLICY auth_lookup ON idempotency_key AS PERMISSIVE FOR ALL TO dg_auth
   USING (true)
@@ -3149,7 +3276,9 @@ CREATE TRIGGER merchant_category_check BEFORE INSERT OR UPDATE OF default_catego
 
 CREATE TRIGGER outbox_notify AFTER INSERT ON public.outbox_event FOR EACH STATEMENT EXECUTE FUNCTION outbox_notify();
 
-CREATE TRIGGER person_login_changed AFTER UPDATE OF user_id ON public.person FOR EACH ROW WHEN ((old.user_id IS DISTINCT FROM new.user_id)) EXECUTE FUNCTION person_login_changed();
+CREATE TRIGGER person_keeps_login BEFORE UPDATE OF user_id ON public.person FOR EACH ROW WHEN (((old.user_id IS NOT NULL) AND (old.user_id IS DISTINCT FROM new.user_id))) EXECUTE FUNCTION person_keeps_login();
+
+CREATE TRIGGER person_login_changed AFTER UPDATE OF user_id, left_at ON public.person FOR EACH ROW WHEN (((old.user_id IS DISTINCT FROM new.user_id) OR (old.left_at IS DISTINCT FROM new.left_at))) EXECUTE FUNCTION person_login_changed();
 
 CREATE TRIGGER sync_log AFTER INSERT OR DELETE OR UPDATE ON public.person FOR EACH ROW EXECUTE FUNCTION sync_log('person', 'household_id', 'id');
 
@@ -3229,6 +3358,8 @@ GRANT DELETE, INSERT, SELECT, UPDATE ON financial_event TO dg_app;
 GRANT SELECT ON fx_rate TO dg_app;
 
 GRANT DELETE, INSERT, SELECT, UPDATE ON household TO dg_app;
+
+GRANT INSERT, SELECT, UPDATE ON household_invitation TO dg_app;
 
 GRANT DELETE, INSERT, SELECT ON idempotency_key TO dg_app;
 
@@ -3373,6 +3504,8 @@ GRANT UPDATE (consumed_at) ON auth_challenge TO dg_auth;
 GRANT SELECT (id, key_id, key_kind, public_key, revoked_at, sign_count, user_id) ON auth_device TO dg_auth;
 
 GRANT UPDATE (last_seen_at) ON auth_session TO dg_auth;
+
+GRANT SELECT (claimed_by, closed_at, code_hash, expires_at, household_id, id) ON household_invitation TO dg_auth;
 
 GRANT SELECT (expires_at) ON idempotency_key TO dg_auth;
 

@@ -104,6 +104,7 @@ def identity_config_from_env(env: Mapping[str, str] | None = None) -> IdentityCo
         environment=Environment(env.get("DG_ENV", "prod")),
         signup=SignupMode(env.get("DG_SIGNUP", "open")),
         max_owned_households=int(env.get("DG_MAX_OWNED_HOUSEHOLDS", "3")),
+        invites=env.get("DG_INVITES", "off") == "on",
     )
 
 
